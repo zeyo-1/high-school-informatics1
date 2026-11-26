@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Webサイトが表示されるまでの流れ</title>
+<style>
+:root{
+  --ink:#14162B; --ink2:#2B3050; --muted:#6B7290; --faint:#9AA0BC;
+  --bg:#F6F7FC; --surface:#FFFFFF; --sunk:#F1F3FA;
+  --line:#E4E7F2; --line2:#D3D8EA;
+  --accent:#5B5BD6; --accent-bg:#EEEDFC; --accent-dk:#3F3FAF;
+  --req:#2E9E86; --req-bg:#E2F4F0;
+  --res:#E0607A; --res-bg:#FCE9ED;
+  --ok:#0E8A6A; --ok-bg:#E3F5EE;
+  --warn:#C4552C; --warn-bg:#FBEDE7;
+  --paper:#F3EFE3;
+  --r:14px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.6}
+.wrap{max-width:1180px;margin:0 auto;padding:22px 20px 44px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:27px;margin:0;letter-spacing:-.02em;font-weight:700}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.ghost{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);
+  font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px}
+.ghost[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:14px}
+.ttl{font-size:14px;margin:0 0 11px;font-weight:700;color:var(--ink2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ttl i{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
+  border-radius:6px;background:var(--accent-bg);color:var(--accent-dk);font-style:normal;font-size:12px;font-weight:700}
+.tag{font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:999px;
+  background:var(--accent-bg);color:var(--accent-dk);white-space:nowrap}
+.tag.hide{display:none}
+.tag.req{background:var(--req-bg);color:#1F6E5D}
+.tag.res{background:var(--res-bg);color:#A8394F}
+
+/* ---------- つかみ ---------- */
+#guess .qtxt{font-size:16px;font-weight:700;margin-bottom:4px}
+#guess .qsub{font-size:13px;color:var(--muted);margin-bottom:13px}
+.gbtns{display:flex;gap:10px;flex-wrap:wrap}
+.gbtns button{flex:1;min-width:120px;background:var(--surface);border:1px solid var(--line2);
+  border-radius:12px;padding:16px 10px;font-size:17px;font-weight:700}
+.gbtns button:hover{border-color:var(--accent);background:var(--accent-bg);color:var(--accent-dk)}
+
+.cols{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+
+/* ---------- HTMLソース ---------- */
+.src{font-family:var(--mono);font-size:12px;line-height:1.85;background:#171A32;color:#B9C0E8;
+  border-radius:10px;padding:12px 13px;overflow:auto;max-height:290px;white-space:pre}
+.src .t{color:#7E88C4}
+.src .a{color:#8FD3C4}
+.src .ref{background:rgba(224,96,122,.24);color:#FFC2CE;border-radius:4px;padding:1px 3px}
+.src .ref.got{background:rgba(46,158,134,.24);color:#9BE8D6}
+.src.empty{color:#5B6396;font-family:inherit;font-size:13px;white-space:normal;line-height:1.7}
+
+.asks{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+.ask{display:flex;align-items:center;gap:9px;background:var(--surface);border:1px solid var(--line2);
+  border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:600;text-align:left;width:100%}
+.ask:hover:not(:disabled){border-color:var(--req);background:var(--req-bg)}
+.ask:disabled{opacity:.45;cursor:default}
+.ask .fn{font-family:var(--mono);font-size:13px}
+.ask .why{font-size:11px;color:var(--muted);font-weight:400;margin-left:auto;white-space:nowrap}
+.ask.first{border-color:var(--req);background:var(--req-bg);color:#1F6E5D}
+.hintline{font-size:12.5px;color:var(--muted);margin-top:11px;line-height:1.7}
+
+/* ---------- ブラウザ画面 ---------- */
+.chrome{border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--surface)}
+.chrome .bar{display:flex;align-items:center;gap:8px;padding:8px 11px;background:var(--sunk);
+  border-bottom:1px solid var(--line)}
+.dots{display:flex;gap:4px}
+.dots i{width:9px;height:9px;border-radius:50%;background:#D8DCEC;display:block}
+.addr{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:7px;
+  padding:3px 9px;font-family:var(--mono);font-size:11.5px;color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid var(--line2);
+  border-top-color:var(--accent);animation:sp .7s linear infinite;display:none}
+.spin.on{display:block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.view{padding:12px;background:#EFF1F8;min-height:352px}
+
+/* ---------- 育っていくページ ---------- */
+.pg{background:#fff;min-height:328px;padding:0;font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,serif;
+  border:1px solid #E6E9F4}
+.pg .hd{background:#EDEDED;padding:9px 12px;display:flex;align-items:center;gap:10px;min-height:46px}
+.pg .body{padding:12px}
+.pg .art h2{font-size:17px;margin:0 0 6px;font-weight:700}
+.pg .art p{font-size:12.5px;margin:0 0 9px;color:#3A3A44;line-height:1.75}
+.pg .side{margin-top:12px}
+.pg .side .mi{background:#EDEDED;height:15px;border-radius:3px;margin-bottom:5px}
+.pg .side .mtx{font-size:11.5px;padding:5px 8px;background:#F4F1E6;border-radius:4px;margin-bottom:4px;color:#4A4636}
+.slot{border:1.5px dashed #CFD4E6;border-radius:5px;background:#FAFBFF;
+  display:flex;align-items:center;justify-content:center;color:#B3BAD4;font-size:10.5px;
+  font-family:var(--mono);text-align:center;padding:4px}
+.slot.bad{border-color:#CFD4E6;background:#EEF2FB;color:#6B7290;border-style:solid}
+.slot.logo{width:112px;height:30px}
+.slot.banner{flex:1;height:30px}
+.slot.photo{width:100%;height:132px}
+.pg .logo{width:112px;height:30px;display:flex;align-items:center}
+.pg .banner{flex:1;height:30px;border-radius:4px;background:#EEF2FB;border:1px solid #CFD4E6}
+
+/* style.css 適用後 */
+.pg.styled{font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif}
+.pg.styled .hd{background:#F0913C}
+.pg.styled .body{display:flex;gap:12px}
+.pg.styled .art{flex:1;min-width:0}
+.pg.styled .side{margin-top:0;width:104px;flex:none}
+.pg.styled .art h2{color:#B4560F;border-bottom:2px solid #F0913C;padding-bottom:4px}
+
+.stats{display:flex;gap:9px;flex-wrap:wrap;margin-top:11px}
+.stat{background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:7px 12px;flex:1;min-width:96px}
+.stat b{display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.25;font-variant-numeric:tabular-nums}
+.stat span{font-size:10.5px;color:var(--muted);font-weight:700}
+
+/* ---------- やりとりの記録（教科書の図） ---------- */
+.tapewrap{position:relative;background:var(--paper);border:1px solid #E2DCCB;border-radius:12px;
+  padding:14px 0 10px;overflow-x:auto;overflow-y:hidden}
+.tape{position:relative;display:flex;align-items:flex-start;gap:0;min-height:324px;padding:0 16px;width:max-content;min-width:100%}
+.tape .lane{position:absolute;left:0;height:3px;background:#22242F;z-index:1}
+.tape .lane.a{top:134px} .tape .lane.b{top:216px}
+.ex{position:relative;z-index:2;width:196px;flex:none}
+.ex .thumb{width:172px;height:112px;overflow:hidden;border:1px solid #C9C3B2;border-radius:6px;
+  background:#fff;margin:0 auto 8px;position:relative;box-shadow:0 2px 6px rgba(40,36,24,.09)}
+.ex .thumb .pg{width:520px;min-height:340px;transform:scale(.331);transform-origin:0 0;border:none;pointer-events:none}
+.ex .thumb .cap{position:absolute;left:0;right:0;bottom:0;background:rgba(23,26,50,.78);color:#fff;
+  font-size:9.5px;font-weight:700;padding:2px 5px;text-align:center;transform:none}
+.ex .arrows{display:flex;gap:10px;justify-content:center;height:96px;padding-top:14px}
+.ar{width:74px;position:relative}
+.ar .stem{position:absolute;left:50%;transform:translateX(-50%);width:5px;border-radius:2px;
+  height:0;transition:height .42s ease}
+.ar.down .stem{top:0} .ar.up .stem{bottom:0}
+.ar.down .stem{background:var(--req)} .ar.up .stem{background:var(--res)}
+.ar .head{position:absolute;left:50%;transform:translateX(-50%);width:0;height:0;opacity:0;
+  transition:opacity .2s}
+.ar.down .head{bottom:-1px;border-left:8px solid transparent;border-right:8px solid transparent;
+  border-top:11px solid var(--req)}
+.ar.up .head{top:-1px;border-left:8px solid transparent;border-right:8px solid transparent;
+  border-bottom:11px solid var(--res)}
+.ar .lbl{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(.9);
+  width:80px;padding:6px 4px;border-radius:5px;color:#fff;font-size:11px;font-weight:700;
+  text-align:center;line-height:1.35;opacity:0;transition:opacity .25s,transform .25s;z-index:3}
+.ar.down .lbl{background:var(--req)} .ar.up .lbl{background:var(--res)}
+.ar.on .stem{height:100%} .ar.on .head{opacity:1}
+.ar.on .lbl{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.ar .code{position:absolute;left:50%;transform:translateX(-50%);bottom:-17px;font-family:var(--mono);
+  font-size:10px;font-weight:700;color:var(--muted);opacity:0;transition:opacity .25s;white-space:nowrap}
+.ar.on .code{opacity:1}
+.ar .code.ng{color:var(--warn)}
+.ex .file{width:96px;margin:36px auto 0;position:relative;opacity:0;transition:opacity .3s}
+.ex.got .file{opacity:1}
+.ex .file .doc{border:1.5px solid #9AA0BC;border-radius:2px;padding:16px 4px;font-family:var(--mono);
+  font-size:10.5px;text-align:center;word-break:break-all;color:#3A3F5C;position:relative}
+.ex .file .doc:after{content:"";position:absolute;right:0;bottom:0;border-width:0 0 11px 11px;
+  border-style:solid;border-color:transparent transparent #fff #9AA0BC}
+.ex.f-html .doc{background:#D9E9F7} .ex.f-css .doc{background:#E4E0F7}
+.ex.f-img .doc{background:#DFF0DC} .ex.f-js .doc{background:#FBF3CF}
+.ex.f-ng .doc{background:#F6E2DC;border-style:dashed;color:#C4552C}
+.tape .empty{color:#8A836F;font-size:13px;padding:120px 8px;text-align:center;width:100%}
+
+.ctl{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:none;background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;
+  padding:7px 13px;border-radius:8px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(20,22,43,.10)}
+.ctl .lb{font-size:12px;font-weight:700;color:var(--muted)}
+.primary{background:var(--accent);color:#fff;border:none;font-size:14px;font-weight:600;
+  padding:10px 20px;border-radius:10px}
+.primary:hover{background:var(--accent-dk)}
+.primary:disabled{background:var(--line2);cursor:default}
+.reset{background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;text-decoration:underline}
+
+.punch{margin-top:13px;border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.8;display:none}
+.punch.on{display:block}
+.punch.mid{background:var(--warn-bg);color:var(--warn)}
+.punch.end{background:var(--ok-bg);color:var(--ok)}
+.punch b{font-size:20px}
+
+.term{font-size:13px;color:var(--ink2);margin-top:12px;line-height:1.8;display:none;
+  background:var(--accent-bg);border-radius:10px;padding:12px 14px}
+.term.on{display:block}
+.term b{color:var(--accent-dk)}
+
+.quiz .q{border-top:1px solid var(--line);padding:13px 0 3px}
+.quiz .q:first-of-type{border-top:none;padding-top:2px}
+.qt{font-size:14px;font-weight:700;margin-bottom:9px}
+.qb{display:flex;gap:8px;flex-wrap:wrap}
+.qb button{background:var(--surface);border:1px solid var(--line2);border-radius:10px;
+  padding:9px 14px;font-size:13px;font-weight:600;text-align:left}
+.qb button:hover:not(:disabled){border-color:var(--accent);background:var(--accent-bg)}
+.qb button:disabled{opacity:.55;cursor:default}
+.fb{display:none;margin-top:9px;font-size:13px;border-radius:10px;padding:10px 12px;line-height:1.65}
+.fb.on{display:block}
+.fb.y{background:var(--ok-bg);color:var(--ok)}
+.fb.n{background:var(--warn-bg);color:var(--warn)}
+.score{font-size:13px;font-weight:700;color:var(--muted)}
+.hd2{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:11px}
+.hd2 .ttl{margin:0}
+.hide{display:none !important}
+
+/* ---------- いま何をするか（案内バー） ---------- */
+.steer{position:sticky;top:0;z-index:20;background:var(--ink);color:#fff;border-radius:14px;
+  padding:13px 16px;margin-bottom:12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  box-shadow:0 6px 20px rgba(20,22,43,.18)}
+.steer .cell{display:flex;align-items:center;gap:9px;min-width:0}
+.steer .cell.grow{flex:1;min-width:240px}
+.badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;
+  letter-spacing:.04em;flex:none}
+.badge.do{background:var(--accent);color:#fff}
+.badge.see{background:var(--req);color:#fff}
+.steer .txt{font-size:14.5px;font-weight:700;line-height:1.5}
+.steer .txt em{font-style:normal;color:#FFD98A}
+.steer .sml{font-size:13px;font-weight:600;color:#C4CAEC;line-height:1.5}
+.dots6{display:flex;gap:5px;flex:none;margin-left:auto}
+.dots6 span{width:11px;height:11px;border-radius:50%;background:#3B3F66;
+  border:1.5px solid #565C8E;transition:background .3s,border-color .3s}
+.dots6 span.on{background:var(--req);border-color:var(--req)}
+@media (max-width:700px){.steer{position:static}.dots6{margin-left:0}}
+
+/* ---------- どこを操作し、どこを見るか ---------- */
+.panel{position:relative}
+.pin{position:absolute;top:-10px;left:18px;font-size:11px;font-weight:700;padding:3px 11px;
+  border-radius:999px;color:#fff;display:none;z-index:5;white-space:nowrap}
+.pin.on{display:block}
+.pin.a{background:var(--accent)} .pin.w{background:var(--req)}
+.panel.act{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,91,214,.15)}
+.panel.watch{border-color:var(--req);box-shadow:0 0 0 3px rgba(46,158,134,.17)}
+.panel .cap2{font-size:12px;color:var(--muted);margin:-4px 0 9px;line-height:1.6}
+
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(46,158,134,.45)}50%{box-shadow:0 0 0 8px rgba(46,158,134,0)}}
+.ask.pulse{animation:pulse 1.8s ease-out infinite}
+.ask{position:relative}
+.ask .go{flex:none;width:22px;height:22px;border-radius:7px;background:var(--req);color:#fff;
+  font-size:11px;line-height:22px;text-align:center;font-weight:700}
+.ask:disabled .go{background:var(--line2)}
+
+/* ---------- 変わった場所を指す ---------- */
+.view{position:relative}
+.chg{outline:3px solid var(--req);outline-offset:2px;border-radius:4px}
+.chg.bad{outline-color:var(--warn)}
+
+@media (prefers-reduced-motion:reduce){
+  .ask.pulse{animation:none}
+  .spin{animation:none}
+  .ar .stem,.ar .head,.ar .lbl{transition:none}
+}
+
+.resline{font-size:13.5px;font-weight:700;border-radius:10px;padding:10px 13px;margin-bottom:9px;line-height:1.6}
+.resline.empty{background:var(--sunk);border:1px solid var(--line);color:var(--faint);font-weight:400}
+.resline.ok{background:var(--req-bg);color:#1F6E5D;border:1px solid #BEE6DC}
+.resline.ok b{font-family:var(--mono)}
+.resline.bad{background:var(--warn-bg);color:var(--warn);border:1px solid #EAC6B8}
+.resimg{border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--surface);
+  display:flex;align-items:center;justify-content:center;min-height:120px}
+.resimg svg{max-width:100%;height:auto}
+.reslabel{font-size:11px;color:var(--muted);font-weight:700;margin:0 0 6px;font-family:var(--mono)}
+
+.ask-done{opacity:.6;background:var(--req-bg);border-color:#BEE6DC;color:#1F6E5D}
+.ask-done .go{background:var(--req)}
+.ask-done .why{color:#4C9385}
+.ask-locked{opacity:.42;background:var(--sunk);border-color:var(--line);color:var(--faint);cursor:not-allowed}
+.ask-locked .go{background:var(--line2)}
+.ask-locked .fn{color:var(--faint)}
+
+.board{display:grid;grid-template-columns:minmax(0,404px) minmax(0,1fr);gap:14px;align-items:start;margin-bottom:14px}
+.colL{display:flex;flex-direction:column;gap:14px;min-width:0}
+.colR{min-width:0}
+/* Webサイト表示は幅を固定して、内容が変わってもレイアウトが動かないようにする */
+.colR .chrome{width:100%}
+.colR .view{height:420px;overflow:auto}
+.colR .pg{min-height:100%}
+@media (max-width:860px){.board{grid-template-columns:1fr}.colR .view{height:360px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>Webサイトが表示されるまでの流れ</h1>
+    <div class="sub">きみがブラウザになって、1往復ずつ進める。Webサイトは、その分だけ完成に近づく。</div>
+  </div>
+  <button class="ghost" id="reveal" aria-pressed="false">言葉の名前をあかす</button>
+</header>
+
+<section class="panel" id="guess">
+  <div class="qtxt">Webサイトを表示するのに、ブラウザ（自分のPC）とサーバ（サイトのデータが保存されているPC）は、何回やり取りするだろうか？</div>
+  <div class="qsub">まず予想してから始めよう。あとで答え合わせをする。</div>
+  <div class="gbtns">
+    <button data-v="1">1回</button>
+    <button data-v="2">2回</button>
+    <button data-v="3">3回</button>
+    <button data-v="10">10回以上</button>
+  </div>
+</section>
+
+<div id="main" class="hide">
+
+<div class="steer">
+  <div class="cell grow">
+    <span class="badge do">やること</span>
+    <span class="txt" id="todo">―</span>
+  </div>
+  <div class="dots6" id="dots6" aria-hidden="true"></div>
+</div>
+
+
+<div class="board">
+  <div class="colL">
+    <section class="panel" style="margin:0">
+      <span class="pin a" id="pinA">ここを操作する</span>
+      <h2 class="ttl"><i>1</i>リクエスト</h2>
+      <div class="cap2">サーバは、リクエストされたものしか送ってこない。何をリクエストするかは、きみが決める。</div>
+      <div class="asks" id="asks"></div>
+      <div class="hintline" id="hint">まずは、住所に書かれたページ本体（index.html）をリクエストしよう。</div>
+    </section>
+
+    <section class="panel" style="margin:0">
+      <h2 class="ttl"><i>2</i>レスポンス</h2>
+      <div class="resline empty" id="resline">まだ何も返ってきていない。</div>
+    </section>
+  </div>
+
+  <div class="colR">
+    <section class="panel" style="margin:0">
+      <h2 class="ttl"><i>3</i>表示されたWebサイト</h2>
+      <div class="cap2">リクエストを送るたびに、Webサイトが完成していく。</div>
+      <div class="chrome">
+        <div class="bar">
+          <div class="dots"><i></i><i></i><i></i></div>
+          <div class="addr">https://neko-nikki.example.jp/index.html</div>
+          <div class="spin" id="spin"></div>
+        </div>
+        <div class="view"><div class="pg" id="pg"></div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="stRt">0</b><span>往復した回数</span></div>
+        <div class="stat"><b id="stKb">0 KB</b><span>受け取った量</span></div>
+        <div class="stat"><b id="stLeft">―</b><span>まだリクエストしていない</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="punch" id="punch"></div>
+
+<section class="panel">
+  <div class="hd2">
+    <h2 class="ttl"><i>4</i>やりとりの記録
+      <span class="tag req hide" data-tag>リクエスト</span>
+      <span class="tag res hide" data-tag>レスポンス</span></h2>
+    <div class="ctl">
+      <button class="primary" id="auto">残りを一気に</button>
+      <button class="reset" id="reset">最初から</button>
+    </div>
+  </div>
+  <div class="tapewrap">
+    <div class="tape" id="tape"><div class="empty">左でリクエストを押すと、ここに1往復ずつ記録されていく。</div></div>
+  </div>
+  <div class="term" id="term"></div>
+</section>
+
+<section class="panel quiz hide" id="quizPanel">
+  <div class="hd2">
+    <h2 class="ttl"><i>5</i>確認クイズ</h2>
+    <span class="score" id="score">0 / 4 問</span>
+  </div>
+  <div id="qs"></div>
+</section>
+
+</div>
+</div>
+
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+
+/* ================= サーバに置いてあるもの ================= */
+var FILES = {
+  "index.html": { k:"html", kb:3,   why:"ページ本体" },
+  "style.css":  { k:"css",  kb:9,   why:"見た目の指定" },
+  "logo.png":   { k:"img",  kb:14,  why:"ヘッダの絵" },
+  "banner.png": { k:"ng",   kb:0,   why:"お知らせの絵" },
+  "photo.jpg":  { k:"img",  kb:318, why:"本文の写真" },
+  "menu.js":    { k:"js",   kb:7,   why:"メニューの動き" }
+};
+var REFS = ["style.css", "logo.png", "banner.png", "photo.jpg", "menu.js"];
+var SPEED = { slow:1, mid:0.55, fast:0.25 };
+var RESMSG = {
+  "index.html": "index.html が送られてきた。まず、文字だけ表示された。",
+  "style.css":  "style.css が送られてきた。見た目と並び方が変わった。",
+  "logo.png":   "logo.png が送られてきた。ロゴが表示された。",
+  "banner.png": "banner.png はサーバに無かった（404）。ここだけ表示されなかった。",
+  "photo.jpg":  "photo.jpg が送られてきた。写真が表示された。",
+  "menu.js":    "menu.js が送られてきた。メニューの文字が表示された。"
+};
+
+var st = { guess:0, have:{}, asked:{}, rt:0, kb:0, busy:false, speed:"slow", ended:false };
+var TOTAL = 6;
+
+/* ================= いま何をするか ================= */
+function steer(todo){
+  $("todo").innerHTML = todo;
+}
+function spot(which){
+  var L = $("asks").closest(".panel"), R = $("pg").closest(".panel");
+  L.classList.toggle("act", which === "act");
+  R.classList.toggle("watch", which === "watch");
+  $("pinA").classList.toggle("on", which === "act");
+}
+function dots(){
+  var box = $("dots6");
+  if (!box.children.length){
+    for (var i = 0; i < TOTAL; i++) box.appendChild(document.createElement("span"));
+  }
+  for (var j = 0; j < TOTAL; j++){
+    box.children[j].className = (j < st.rt) ? "on" : "";
+  }
+}
+var CHG = {
+  "index.html": ["text", "まず文字だけ出た"],
+  "style.css":  ["page", "見た目と並び方が変わった"],
+  "logo.png":   ["logo", "ロゴが入った"],
+  "photo.jpg":  ["photo", "写真が入った"],
+  "menu.js":    ["menu", "メニューが文字になった"],
+  "banner.png": ["banner", "ここだけ出なかった"]
+};
+var chgTimer = null;
+function markChange(f){
+  var c = CHG[f]; if (!c) return;
+  var bad = (f === "banner.png");
+  var el = (c[0] === "page") ? $("pg") : $("pg").querySelector('[data-part="' + c[0] + '"]');
+  if (el) el.classList.add("chg", bad ? "bad" : "chg");
+  if (el && bad) el.classList.add("bad");
+  if (chgTimer) clearTimeout(chgTimer);
+  chgTimer = setTimeout(function(){
+    Array.prototype.forEach.call($("pg").parentNode.querySelectorAll(".chg"), function(x){
+      x.classList.remove("chg", "bad");
+    });
+    $("pg").classList.remove("chg", "bad");
+  }, 3600);
+}
+
+/* ================= HTMLソースの表示 ================= */
+var SRC = [
+  ['<!DOCTYPE html>', null],
+  ['<html>', null],
+  ['<head>', null],
+  ['  <title>ねこ日記</title>', null],
+  ['  <link rel="stylesheet" href="', 'style.css'],
+  ['<body>', null],
+  ['  <header>', null],
+  ['    <img src="', 'logo.png'],
+  ['    <img src="', 'banner.png'],
+  ['  </header>', null],
+  ['  <article>', null],
+  ['    <h2>きょうのねこ</h2>', null],
+  ['    <p>ひなたで ずっと ねていた。</p>', null],
+  ['    <img src="', 'photo.jpg'],
+  ['  </article>', null],
+  ['  <aside><ul id="menu"></ul></aside>', null],
+  ['  <script src="', 'menu.js'],
+  ['</body>', null],
+  ['</html>', null]
+];
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function htmlSource(){
+  return SRC.map(function(row){
+    var head = esc(row[0]);
+    if (!row[1]) return '<span class="t">' + head + "</span>";
+    var cls = st.have[row[1]] ? "ref got" : "ref";
+    var tail = (row[1] === "menu.js") ? '"&gt;&lt;/script&gt;' : '"&gt;';
+    return '<span class="t">' + head + '</span><span class="' + cls + '">' + row[1] + "</span><span class=\"t\">" + tail + "</span>";
+  }).join("\n");
+}
+function drawResponse(f){
+  var line = $("resline");
+  if (!f){
+    line.className = "resline empty";
+    line.textContent = "まだ何も返ってきていない。";
+    return;
+  }
+  var miss = (FILES[f].k === "ng");
+  line.className = "resline " + (miss ? "bad" : "ok");
+  line.textContent = RESMSG[f] || "";
+}
+
+/* ================= 頼むボタン ================= */
+var ORDER = ["index.html", "style.css", "logo.png", "banner.png", "photo.jpg", "menu.js"];
+function askState(f){
+  if (st.asked[f]) return "done";                 // 取得済み
+  if (f === "index.html") return "ready";          // 最初から押せる
+  if (st.have["index.html"]) return "ready";       // HTML取得後は押せる
+  return "locked";                                 // まだ押せない
+}
+function drawAsks(){
+  var box = $("asks");
+  box.innerHTML = "";
+  ORDER.forEach(function(f){ box.appendChild(askBtn(f, askState(f))); });
+  if (!st.have["index.html"]){
+    $("hint").textContent = "まずは、住所に書かれたページ本体（index.html）をリクエストしよう。";
+  } else if (REFS.some(function(f){ return !st.asked[f]; })){
+    $("hint").textContent = "レスポンスの中で赤く光っている名前が、まだ持っていないもの。どれからリクエストしてもよい。";
+  } else {
+    $("hint").textContent = "すべてリクエストし終えた。";
+  }
+  pulse();
+}
+function pulse(){
+  if (st.busy) return;
+  Array.prototype.forEach.call($("asks").querySelectorAll(".ask-ready:not(:disabled)"), function(b){
+    b.classList.add("pulse");
+  });
+}
+function askBtn(f, state){
+  var b = document.createElement("button");
+  b.className = "ask ask-" + state;
+  b.setAttribute("data-f", f);
+  var mark = state === "done" ? "✓" : "▶";
+  var suffix = state === "done" ? '<span class="why">取得ずみ</span>'
+                                : '<span class="why">' + FILES[f].why + "</span>";
+  b.innerHTML = '<span class="go">' + mark + '</span><span class="fn">' + f + "</span>" + suffix;
+  if (state === "ready" && !st.busy){
+    b.addEventListener("click", function(){ ask(f); });
+  } else {
+    b.disabled = true;
+  }
+  return b;
+}
+
+/* ================= ページを描く ================= */
+function pageHTML(){
+  if (!st.have["index.html"]) return "";
+  var logo = st.have["logo.png"]
+    ? '<div class="logo" data-part="logo">' + logoSVG(true) + '</div>'
+    : '<div class="slot logo" data-part="logo">logo.png</div>';
+  var ban = st.have["banner.png"] ? '<div class="banner" data-part="banner"></div>'
+    : '<div class="slot banner' + (st.asked["banner.png"] ? " bad" : "") + '" data-part="banner">banner.png</div>';
+  var photo = st.have["photo.jpg"]
+    ? '<div class="photo" data-part="photo" style="width:100%;border-radius:5px;overflow:hidden">' + catSVG(true) + '</div>'
+    : '<div class="slot photo" data-part="photo">photo.jpg</div>';
+  var menu = st.have["menu.js"]
+    ? '<div class="mtx">きょうのねこ</div><div class="mtx">きのうのねこ</div><div class="mtx">ねこの本</div>'
+    : '<div class="mi"></div><div class="mi"></div><div class="mi"></div>';
+  return '<div class="hd">' + logo + ban + '</div>' +
+    '<div class="body"><div class="art" data-part="text"><h2>きょうのねこ</h2>' +
+    '<p>ひなたで ずっと ねていた。おなかを 上に むけて、ときどき しっぽだけ うごく。</p>' +
+    photo + '</div><div class="side" data-part="menu">' + menu + "</div></div>";
+}
+/* ロゴ（ネコの肉球アイコン＋ワードマーク）。onDark=trueでヘッダ内の白抜き、falseでレスポンス欄の濃色 */
+function logoSVG(onDark){
+  var main = onDark ? "#FFFFFF" : "#2C2F63";
+  var accent = onDark ? "#FFD98A" : "#E88A2B";
+  return '<svg viewBox="0 0 150 34" width="130" height="30" aria-label="NEKO NIKKI ロゴ">' +
+    '<g fill="' + accent + '">' +
+      '<ellipse cx="18" cy="22" rx="8.5" ry="7.5"/>' +
+      '<ellipse cx="8.5" cy="15" rx="2.4" ry="3.4"/>' +
+      '<ellipse cx="14" cy="11.5" rx="2.5" ry="3.6"/>' +
+      '<ellipse cx="22" cy="11.5" rx="2.5" ry="3.6"/>' +
+      '<ellipse cx="27.5" cy="15" rx="2.4" ry="3.4"/>' +
+    '</g>' +
+    '<text x="38" y="17" font-size="15" font-weight="800" letter-spacing="1" ' +
+      'font-family="Verdana,Arial,sans-serif" fill="' + main + '">NEKO</text>' +
+    '<text x="38" y="30" font-size="9" font-weight="600" letter-spacing="3.5" ' +
+      'font-family="Verdana,Arial,sans-serif" fill="' + accent + '">N I K K I</text>' +
+  '</svg>';
+}
+
+/* 写真（窓辺で昼寝するネコ。輪郭をはっきりさせた分かりやすいイラスト） */
+function catSVG(){
+  return '<svg viewBox="0 0 240 150" width="100%" preserveAspectRatio="xMidYMid meet" aria-label="窓辺のネコの写真">' +
+    '<rect width="240" height="150" fill="#CDE7F2"/>' +
+    // 窓枠と外の景色
+    '<rect x="18" y="10" width="204" height="92" rx="4" fill="#EAF6FB"/>' +
+    '<circle cx="188" cy="34" r="15" fill="#FFE9A8"/>' +
+    '<path d="M18 78 q40 -26 78 -6 q42 22 92 -4 v34 H18 Z" fill="#BFE3C4"/>' +
+    '<rect x="115" y="10" width="10" height="92" fill="#DCEAF0"/>' +
+    '<rect x="18" y="52" width="204" height="9" fill="#DCEAF0"/>' +
+    // 窓台
+    '<rect x="0" y="100" width="240" height="50" fill="#E8CBA0"/>' +
+    '<rect x="0" y="100" width="240" height="7" fill="#D8B886"/>' +
+    // ネコ本体（丸まって寝ている）
+    '<ellipse cx="120" cy="128" rx="74" ry="20" fill="#3A3A44" opacity=".12"/>' +
+    '<path d="M52 128 q-4 -40 40 -46 q34 -5 58 10 q30 16 26 40 q-2 12 -20 12 H70 q-16 0 -18 -16 Z" fill="#F0A94A"/>' +
+    '<path d="M60 118 q22 10 60 8 q34 -2 56 -12" fill="none" stroke="#D98B2A" stroke-width="2.5" opacity=".5"/>' +
+    // しっぽ
+    '<path d="M170 126 q34 -2 24 -30" fill="none" stroke="#F0A94A" stroke-width="15" stroke-linecap="round"/>' +
+    '<path d="M170 126 q34 -2 24 -30" fill="none" stroke="#D98B2A" stroke-width="4" stroke-linecap="round" opacity=".4"/>' +
+    // 頭
+    '<circle cx="86" cy="104" r="27" fill="#F7C06A"/>' +
+    '<path d="M66 88 L60 68 L82 80 Z" fill="#F7C06A"/><path d="M106 88 L112 68 L90 80 Z" fill="#F7C06A"/>' +
+    '<path d="M69 85 L66 74 L78 81 Z" fill="#F4A6A0"/><path d="M103 85 L106 74 L94 81 Z" fill="#F4A6A0"/>' +
+    // 目（閉じて寝ている）・鼻・口
+    '<path d="M74 104 q5 5 10 0" fill="none" stroke="#4A3B2A" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M92 104 q5 5 10 0" fill="none" stroke="#4A3B2A" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<path d="M86 110 l-3 3 h6 Z" fill="#E58B8B"/>' +
+    '<path d="M86 113 q-4 4 -8 2 M86 113 q4 4 8 2" fill="none" stroke="#4A3B2A" stroke-width="2" stroke-linecap="round"/>' +
+    // ひげ
+    '<path d="M58 102 h20 M58 110 h20 M114 102 h-20 M114 110 h-20" stroke="#EAD3A8" stroke-width="1.6" stroke-linecap="round"/>' +
+  '</svg>';
+}
+function drawPage(){
+  var p = $("pg");
+  p.className = "pg" + (st.have["style.css"] ? " styled" : "");
+  p.innerHTML = pageHTML();
+}
+
+/* ================= 記録テープ ================= */
+function tapeAdd(f){
+  var t = $("tape");
+  var e = t.querySelector(".empty");
+  if (e) { t.innerHTML = '<div class="lane a"></div><div class="lane b"></div>'; }
+  var miss = (FILES[f].k === "ng");
+  var d = document.createElement("div");
+  d.className = "ex f-" + FILES[f].k;
+  d.innerHTML =
+    '<div class="thumb"><div class="pg"></div><div class="cap">この時点の画面</div></div>' +
+    '<div class="arrows">' +
+      '<div class="ar down"><div class="stem"></div><div class="head"></div>' +
+        '<div class="lbl">' + f + '<br>を送って</div></div>' +
+      '<div class="ar up"><div class="stem"></div><div class="head"></div>' +
+        '<div class="lbl">' + (miss ? "そんな物は<br>ありません" : f + "<br>を送ります") + '</div>' +
+        '<div class="code' + (miss ? " ng" : "") + '">' + (miss ? "404" : "200") + "</div></div>" +
+    "</div>" +
+    '<div class="file"><div class="doc">' + f + "</div></div>";
+  t.appendChild(d);
+  var lanes = t.querySelectorAll(".lane");
+  Array.prototype.forEach.call(lanes, function(l){ l.style.width = t.scrollWidth + "px"; });
+  return d;
+}
+function shot(el){
+  var c = $("pg").cloneNode(true);
+  c.removeAttribute("id");
+  var box = el.querySelector(".thumb");
+  box.insertBefore(c, box.firstChild);
+  box.removeChild(box.children[1]);
+}
+function scrollEnd(){
+  var w = $("tape").parentNode;
+  w.scrollLeft = w.scrollWidth;
+}
+
+function updateSteer(){
+  if (st.busy) return;
+  if (!st.have["index.html"]){
+    steer('左の <em>▶ index.html を送って</em> を押す');
+    spot("act"); return;
+  }
+  var rest = REFS.filter(function(f){ return !st.asked[f]; });
+  if (rest.length){
+    steer('左の緑のリクエストを押す（あと <em>' + rest.length + '</em> 個）');
+    spot("act"); return;
+  }
+  steer('下の <em>確認クイズ</em> に進む');
+  spot(null);
+}
+
+/* ================= 1往復 ================= */
+function ask(f){
+  if (st.busy || st.asked[f]) return;
+  st.busy = true;
+  st.asked[f] = true;
+  drawAsks();
+  $("spin").classList.add("on");
+  if (st.watchTimer) clearTimeout(st.watchTimer);
+  steer("<em>待つ</em>　サーバが返事をしている");
+  spot("watch");
+
+  var s = SPEED[st.speed];
+  var ex = tapeAdd(f);
+  var down = ex.querySelector(".ar.down"), up = ex.querySelector(".ar.up");
+  scrollEnd();
+
+  setTimeout(function(){ down.classList.add("on"); scrollEnd(); }, 30);
+  setTimeout(function(){ up.classList.add("on"); }, 520 * s + 60);
+  setTimeout(function(){
+    if (FILES[f].k !== "ng"){
+      st.have[f] = true;
+      st.kb += FILES[f].kb;
+    }
+    st.rt++;
+    ex.classList.add("got");
+    $("spin").classList.remove("on");
+    drawPage(); drawResponse(f); stats();
+    shot(ex);
+    scrollEnd();
+    st.busy = false;
+    drawAsks();
+    step(f);
+    markChange(f);
+    dots();
+    steer("<em>右の画面を見よう</em>");
+    spot("watch");
+    st.watchTimer = setTimeout(updateSteer, 2600);
+  }, 1020 * s + 120);
+}
+
+function stats(){
+  $("stRt").textContent = String(st.rt);
+  $("stKb").textContent = st.kb + " KB";
+  var left = st.have["index.html"] ? REFS.filter(function(f){ return !st.asked[f]; }).length : "―";
+  $("stLeft").textContent = (left === "―") ? "―" : left + " 個";
+}
+
+function say(cls, html){
+  var p = $("punch");
+  p.className = "punch on " + cls;
+  p.innerHTML = html;
+}
+
+function step(f){
+  var rest = REFS.filter(function(x){ return !st.asked[x]; });
+  if (!rest.length && st.have["index.html"]){ finish(""); }
+}
+
+function finish(prefix){
+  if (st.ended) return;
+  st.ended = true;
+  var g = st.guess === 10 ? "10回以上" : st.guess + "回";
+  say("end", (prefix || "") +
+    "完成。ここまでに <b>" + st.rt + "</b> 回のやりとりをした。きみの予想は「" + g + "」。<br>" +
+    "ブラウザは、これを<b>0.5秒ほど</b>で、自分で全部やっている。ふつうのサイトなら、1ページで50回や100回を超えることも多い。");
+  $("auto").disabled = true;
+  $("quizPanel").classList.remove("hide");
+  if (st.watchTimer) clearTimeout(st.watchTimer);
+  steer('下の <em>確認クイズ</em> に進む');
+  spot(null);
+}
+
+/* ================= 一気に ================= */
+$("auto").addEventListener("click", function(){
+  if (st.busy) return;
+  var rest = st.have["index.html"]
+    ? REFS.filter(function(f){ return !st.asked[f]; })
+    : ["index.html"].concat(REFS);
+  if (!rest.length) return;
+  st.speed = "fast";
+  var i = 0;
+  var gap = 1120 * SPEED.fast + 200;
+  (function next(){
+    if (i >= rest.length){ st.speed = "slow"; return; }
+    ask(rest[i++]);
+    setTimeout(next, gap);
+  })();
+});
+
+/* ================= 速さ・やり直し ================= */
+$("reset").addEventListener("click", function(){
+  if (st.busy) return;
+  st.have = {}; st.asked = {}; st.rt = 0; st.kb = 0; st.ended = false;
+  $("tape").innerHTML = '<div class="empty">左でリクエストを押すと、ここに1往復ずつ記録されていく。</div>';
+  drawResponse(null);
+  $("punch").className = "punch";
+  $("auto").disabled = false;
+  if (st.watchTimer) clearTimeout(st.watchTimer);
+  drawPage(); drawAsks(); stats(); dots(); updateSteer();
+});
+
+/* ================= つかみ ================= */
+Array.prototype.forEach.call($("guess").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    st.guess = parseInt(b.getAttribute("data-v"), 10);
+    $("guess").classList.add("hide");
+    $("main").classList.remove("hide");
+    drawPage(); drawAsks(); stats(); dots(); updateSteer();
+  });
+});
+
+/* ================= 言葉の名前をあかす ================= */
+var revealed = false;
+$("reveal").addEventListener("click", function(){
+  revealed = !revealed;
+  this.setAttribute("aria-pressed", String(revealed));
+  this.textContent = revealed ? "言葉の名前をかくす" : "言葉の名前をあかす";
+  Array.prototype.forEach.call(document.querySelectorAll("[data-tag]"), function(t){
+    t.classList.toggle("hide", !revealed);
+  });
+  $("term").className = "term" + (revealed ? " on" : "");
+  $("term").innerHTML =
+    "きみが押していた「送って」が <b>リクエスト</b>、返ってきたものが <b>レスポンス</b>。" +
+    "この1往復の書き方の約束を <b>HTTP</b> という。<br>" +
+    "返事の先頭には必ず番号が付いていて、うまくいけば <b>200</b>、頼まれた物が無ければ <b>404</b>。" +
+    "この番号を <b>ステータスコード</b> という。banner.png のときに出ていた数字が、それ。<br>" +
+    "そして、この往復の中身を暗号にしてから送る約束が <b>HTTPS</b>。約束の形はそのまま、包み方だけが変わる。";
+});
+
+/* ================= たしかめる ================= */
+var QUIZ = [
+  { t:"1枚のページを開くのに、やりとりが何度も必要なのはなぜ？",
+    o:["データが大きすぎて分けて送るから","HTMLを読むまで、他に何が必要かが分からないから","サーバが1回に1つしか送れない決まりだから"], a:1,
+    w:"最初に届くのはHTMLだけ。その中に書かれた名前を読んで、初めて次に頼むものが決まる。だから往復が連鎖する。" },
+  { t:"サーバは、頼まれていない画像を勝手に送ってくれる？",
+    o:["送ってくれる","送ってこない"], a:1,
+    w:"サーバは頼まれたものだけを返す。頼み忘れれば、その場所は空いたままになる。" },
+  { t:"banner.png のときに返ってきた「404」は、何を意味していた？",
+    o:["通信が途中で切れた","サーバは応えたが、その名前の物が無かった","サーバが壊れていた"], a:1,
+    w:"サーバまでは届いていて、返事もきちんと返っている。「無い」という返事だった、というだけ。" },
+  { t:"style.css が届く前と後で、いちばん変わったのは？",
+    o:["文章の内容","見た目と並び方","画像の枚数"], a:1,
+    w:"文章はHTMLの中にすでに入っていた。あとから届いた指定によって、色や並び方だけが変わった。" }
+];
+var hit = 0;
+QUIZ.forEach(function(q, i){
+  var d = document.createElement("div");
+  d.className = "q";
+  var bs = q.o.map(function(o, k){ return '<button data-k="' + k + '">' + o + "</button>"; }).join("");
+  d.innerHTML = '<div class="qt">' + (i + 1) + ". " + q.t + '</div><div class="qb">' + bs + '</div><div class="fb"></div>';
+  $("qs").appendChild(d);
+  var btns = d.querySelectorAll("button"), fb = d.querySelector(".fb");
+  Array.prototype.forEach.call(btns, function(b){
+    b.addEventListener("click", function(){
+      if (b.disabled) return;
+      var ok = (parseInt(b.getAttribute("data-k"), 10) === q.a);
+      Array.prototype.forEach.call(btns, function(x){ x.disabled = true; });
+      fb.className = "fb on " + (ok ? "y" : "n");
+      fb.textContent = (ok ? "そのとおり。" : "正解は「" + q.o[q.a] + "」。") + q.w;
+      if (ok) hit++;
+      $("score").textContent = hit + " / " + QUIZ.length + " 問";
+    });
+  });
+});
+
+drawPage(); drawAsks(); stats();
+</script>
+</body>
+</html>

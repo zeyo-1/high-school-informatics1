@@ -1,0 +1,2229 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安全な情報通信 ― 4つの方式</title>
+<style>
+:root{
+  --ink:#14162B; --ink2:#2B3050; --muted:#6B7290; --faint:#9AA0BC;
+  --bg:#F6F7FC; --surface:#FFFFFF; --sunk:#F1F3FA;
+  --line:#E4E7F2; --line2:#D3D8EA;
+  --plain:#2B3050; --plain-bg:#FFFFFF;
+  --cipher:#C0392B; --cipher-bg:#FBE9E7;
+  --common:#2E75B6; --common-bg:#E4EFF9; --common-dk:#1C4E7E;
+  --pub:#D24E8E; --pub-bg:#FBE7F1; --pub-dk:#9E2E68;
+  --priv:#2E9E86; --priv-bg:#E2F4F0; --priv-dk:#1F6E5D;
+  --net:#CC8A26; --net-bg:#FBF3E4; --net-dk:#8A5D12;
+  --ok:#0E8A6A; --ok-bg:#E3F5EE;
+  --warn:#C4552C; --warn-bg:#FBEDE7;
+  --r:14px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.6}
+.wrap{max-width:1080px;margin:0 auto;padding:22px 20px 44px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--common);outline-offset:2px}
+
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:26px;margin:0;letter-spacing:-.02em;font-weight:700}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.ghost{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);
+  font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px}
+.ghost[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+.ghost:disabled{cursor:default;opacity:.85}
+
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;background:var(--sunk);
+  padding:5px;border-radius:14px;border:1px solid var(--line)}
+.tab{flex:1;min-width:150px;border:none;background:transparent;border-radius:10px;
+  padding:11px 12px;font-size:13.5px;font-weight:700;color:var(--muted);position:relative;
+  display:flex;flex-direction:column;align-items:center;gap:3px;line-height:1.3}
+.tab .no{font-size:10.5px;font-weight:700;opacity:.7}
+.tab:hover:not(.locked){color:var(--ink2)}
+.tab[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(20,22,43,.12)}
+.tab.locked{opacity:.5;cursor:not-allowed}
+.tab.locked:after{content:"🔒";position:absolute;top:6px;right:9px;font-size:10px}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:14px;position:relative}
+.ttl{font-size:15px;margin:0 0 3px;font-weight:700;color:var(--ink)}
+.lead{font-size:13px;color:var(--muted);margin:0;line-height:1.7}
+
+.steer{background:var(--ink);color:#fff;border-radius:12px;padding:11px 15px;margin:14px 0 0;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.steer .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--common);color:#fff;flex:none}
+.steer .txt{font-size:14px;font-weight:700;flex:1;min-width:200px;line-height:1.5}
+.steer .txt em{font-style:normal;color:#FFD98A}
+
+.msgrow{margin-top:16px}
+.msgrow label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.msgrow input{font-family:var(--mono);font-size:16px;letter-spacing:.04em;padding:11px 13px;
+  border:1px solid var(--line2);border-radius:10px;width:100%;max-width:340px;background:var(--surface);text-transform:uppercase}
+.msgrow input:disabled{background:var(--sunk);color:var(--muted)}
+.msgrow .note{font-size:11px;color:var(--faint);margin-top:5px}
+
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.btn{border:none;font-size:14px;font-weight:700;padding:11px 20px;border-radius:10px;color:#fff}
+.btn.enc:not(:disabled){background:var(--common)} .btn.enc:hover:not(:disabled){background:var(--common-dk)}
+.btn.send:not(:disabled){background:var(--net)} .btn.send:hover:not(:disabled){background:var(--net-dk)}
+.btn.dec:not(:disabled){background:var(--priv)} .btn.dec:hover:not(:disabled){background:var(--priv-dk)}
+.btn:disabled{background:var(--line2);cursor:default}
+.btn.pulse{animation:pulse 1.7s ease-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(46,117,182,.4)}50%{box-shadow:0 0 0 8px rgba(46,117,182,0)}}
+.reset{background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;text-decoration:underline;margin-left:auto}
+
+.stage{background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:18px 14px;position:relative;overflow:hidden;margin-top:16px}
+.actors{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:start}
+@media (max-width:760px){.actors{grid-template-columns:1fr}}
+.who{text-align:center}
+.who .badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 12px;border-radius:999px;margin-bottom:10px}
+.who.snd .badge{background:var(--common-bg);color:var(--common-dk)}
+.who.rcv .badge{background:var(--priv-bg);color:var(--priv-dk)}
+
+.keyrow{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:12px;min-height:34px;flex-wrap:wrap}
+.keyicon{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;
+  font-size:12px;font-weight:700;border:1.5px solid}
+.keyicon .k{font-size:15px}
+.keyicon.common{background:var(--common-bg);border-color:var(--common);color:var(--common-dk)}
+
+.docpair{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap}
+.doc{background:var(--surface);border:1px solid var(--line2);border-radius:8px;width:92px;min-height:110px;
+  padding:9px 6px;position:relative;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:5px;transition:opacity .3s}
+.doc .icon{font-size:23px;line-height:1}
+.doc .lb{font-size:10.5px;font-weight:700}
+.doc .content{font-family:var(--mono);font-size:10.5px;line-height:1.45;word-break:break-all;text-align:center}
+.doc.plain{background:var(--plain-bg)} .doc.plain .lb{color:var(--plain)} .doc.plain .content{color:var(--ink2)}
+.doc.cipher{background:var(--cipher-bg);border-color:#F0C4BC} .doc.cipher .lb{color:var(--cipher)} .doc.cipher .content{color:var(--cipher);font-weight:700}
+.doc.empty{visibility:hidden}
+.arrowmid{font-size:19px;color:var(--muted);flex:none}
+.arrowmid.key{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:12px;color:var(--common-dk);font-weight:700}
+.arrowmid.key .big{font-size:19px}
+.arrowmid.hidden{visibility:hidden}
+.arrowmid.reveal{animation:arrpop .5s ease}
+
+.netcol{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
+  min-width:150px;padding:0 6px}
+@media (max-width:760px){.netcol{padding:20px 0}}
+.cloud{background:var(--surface);border:1px solid var(--line2);border-radius:999px;padding:9px 18px;
+  font-size:12px;font-weight:700;color:var(--net-dk)}
+.cloud .ci{font-size:15px}
+.wire{width:100%;height:2px;background:var(--line2)}
+.transit{min-height:22px}
+
+.mover{position:absolute;font-size:20px;opacity:0;z-index:5;pointer-events:none;
+  transition:left .8s cubic-bezier(.4,0,.2,1),top .8s cubic-bezier(.4,0,.2,1),opacity .25s}
+
+.logbox{margin-top:16px}
+.logttl{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:7px}
+.log{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.logrow{font-size:12.5px;line-height:1.55;padding:8px 12px;border-top:1px solid var(--line);color:var(--ink2);
+  display:flex;gap:9px;align-items:baseline}
+.logrow:first-child{border-top:none}
+.logrow .n{flex:none;width:18px;height:18px;border-radius:50%;background:var(--common-bg);color:var(--common-dk);
+  font-size:11px;font-weight:700;text-align:center;line-height:18px}
+.logrow.hl{background:transparent}
+.log .empty{font-size:12.5px;color:var(--faint);padding:10px 12px}
+
+.quizbox{margin-top:16px;border-radius:12px;padding:16px 17px;display:none}
+.quizbox.on{display:block}
+.quizbox.q1{background:var(--common-bg);border:1px solid #BCD6EE}
+.quizbox.q2{background:var(--warn-bg);border:1px solid #EAC6B8}
+.quizbox .qh{font-size:13px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:7px}
+.quizbox.q1 .qh{color:var(--common-dk)} .quizbox.q2 .qh{color:var(--warn)}
+.quizbox .qt{font-size:14px;font-weight:700;color:var(--ink);margin-bottom:11px;line-height:1.6}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{background:var(--surface);border:1px solid var(--line2);border-radius:10px;
+  padding:11px 14px;font-size:13.5px;font-weight:600;text-align:left}
+.opts button:hover:not(:disabled){border-color:var(--common)}
+.quizbox.q2 .opts button:hover:not(:disabled){border-color:var(--warn)}
+.opts button:disabled{cursor:default}
+.opts button.correct{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.opts button.wrong{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.opts button.correct::before,.opts button.wrong::before{
+  display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
+  border-radius:50%;margin-right:8px;font-size:13px;font-weight:800;flex:none;vertical-align:-4px}
+.opts button.correct::before{content:"○";background:var(--ok);color:#fff}
+.opts button.wrong::before{content:"✕";background:var(--warn);color:#fff}
+.opts button{display:flex;align-items:center}
+.fb{font-size:13px;line-height:1.7;margin-top:11px;padding:11px 13px;border-radius:10px;display:none}
+.fb.on{display:block}
+.fb.y{background:var(--ok-bg);color:var(--ok)} .fb.n{background:var(--surface);color:var(--ink2);border:1px solid var(--line)}
+.gonext{background:var(--warn);color:#fff;border:none;border-radius:10px;padding:10px 18px;font-size:13.5px;font-weight:700;margin-top:13px;display:none}
+.gonext.on{display:inline-block}
+.gonext:hover{filter:brightness(.94)}
+
+.reveal-box{border-radius:12px;padding:14px 16px;margin-top:14px;display:none;line-height:1.8;
+  background:var(--common-bg);border:1px solid #BCD6EE;color:var(--common-dk);font-size:13px}
+.reveal-box.on{display:block}
+.reveal-box b{color:var(--common-dk);font-weight:800}
+
+.tabpage{display:none}
+.tabpage.on{display:block}
+.placeholder{text-align:center;color:var(--faint);padding:60px 20px;font-size:14px;line-height:1.8}
+.placeholder .lock{font-size:36px;margin-bottom:10px}
+.hide{display:none !important}
+
+/* 図の変化を強調する演出 */
+@keyframes materialize{
+  0%{opacity:0;transform:scale(.6) translateY(6px)}
+  60%{opacity:1;transform:scale(1.08) translateY(0)}
+  100%{opacity:1;transform:scale(1) translateY(0)}
+}
+@keyframes flashring{
+  0%{box-shadow:0 0 0 0 rgba(46,117,182,.55)}
+  100%{box-shadow:0 0 0 14px rgba(46,117,182,0)}
+}
+@keyframes flashring-p{
+  0%{box-shadow:0 0 0 0 rgba(46,158,134,.55)}
+  100%{box-shadow:0 0 0 14px rgba(46,158,134,0)}
+}
+.doc.appear{animation:materialize .5s cubic-bezier(.2,.7,.3,1)}
+.doc.flash{animation:materialize .5s cubic-bezier(.2,.7,.3,1),flashring .8s ease-out .1s}
+.doc.flash-p{animation:materialize .5s cubic-bezier(.2,.7,.3,1),flashring-p .8s ease-out .1s}
+/* 矢印が「いま動いた」ことを示す */
+@keyframes arrpop{0%{transform:scale(.7);opacity:.3}50%{transform:scale(1.25)}100%{transform:scale(1);opacity:1}}
+.arrowmid.act{animation:arrpop .5s ease}
+.arrowmid.act .big{color:var(--common)}
+.arrowmid.act-p .big{color:var(--priv)}
+/* 変化直後の枠を少し持ち上げる */
+.doc.justmade{border-width:2px}
+.doc.plain.justmade{border-color:var(--common)}
+.doc.cipher.justmade{border-color:var(--cipher)}
+
+
+/* ===== 公開鍵タブ（配色は共通鍵タブと共通の青系にそろえる） ===== */
+.keyicon.pub{background:var(--common-bg);border-color:var(--common);color:var(--common-dk)}
+.keyicon.priv{background:var(--priv-bg);border-color:var(--priv);color:var(--priv-dk)}
+.keyicon.empty2{opacity:0;visibility:hidden}
+.keyicon.pop{animation:materialize .5s cubic-bezier(.2,.7,.3,1)}
+.arrowmid.key1{color:var(--common-dk)} .arrowmid.key1 .big{color:var(--common)}
+.arrowmid.key1.act .big{color:var(--common)}
+.arrowmid.key1r{color:var(--priv-dk)} .arrowmid.key1r .big{color:var(--priv)}
+.arrowmid.key1r.act .big{color:var(--priv)}
+.doc.flash-pub{animation:materialize .5s cubic-bezier(.2,.7,.3,1),flashring .8s ease-out .1s}
+.btn.makekey:not(:disabled){background:var(--priv)} .btn.makekey:hover:not(:disabled){background:var(--priv-dk)}
+.btn.dist:not(:disabled){background:var(--common)} .btn.dist:hover:not(:disabled){background:var(--common-dk)}
+.btn.enc1:not(:disabled){background:var(--common)} .btn.enc1:hover:not(:disabled){background:var(--common-dk)}
+.btn.makekey.pulse{animation:pulse-priv 1.7s ease-out infinite}
+.btn.dist.pulse,.btn.enc1.pulse{animation:pulse 1.7s ease-out infinite}
+@keyframes pulse-priv{0%,100%{box-shadow:0 0 0 0 rgba(46,158,134,.4)}50%{box-shadow:0 0 0 8px rgba(46,158,134,0)}}
+.steer1 .badge.b1{background:var(--common)}
+.quizbox .qh.th1{color:var(--common-dk)}
+.quizbox.q1try{background:var(--common-bg);border:1px solid #BCD6EE}
+.quizbox.q1try .opts button:hover:not(:disabled){border-color:var(--common)}
+.quizbox .qh.h1{color:var(--common-dk)}
+.gonext.gn1{background:var(--common)}
+
+/* ===== ハイブリッドタブ ===== */
+.keyicon.common2{background:var(--common-bg);border-color:var(--common);color:var(--common-dk)}
+.btn.mkck:not(:disabled){background:var(--priv)} .btn.mkck:hover:not(:disabled){background:var(--priv-dk)}
+.btn.wrap2:not(:disabled){background:var(--common)} .btn.wrap2:hover:not(:disabled){background:var(--common-dk)}
+.btn.unwrap2:not(:disabled){background:var(--priv)} .btn.unwrap2:hover:not(:disabled){background:var(--priv-dk)}
+.btn.talk2:not(:disabled){background:var(--net)} .btn.talk2:hover:not(:disabled){background:var(--net-dk)}
+.btn.mkck.pulse{animation:pulse-priv 1.7s ease-out infinite}
+.btn.wrap2.pulse{animation:pulse 1.7s ease-out infinite}
+.btn.unwrap2.pulse{animation:pulse-priv 1.7s ease-out infinite}
+.btn.talk2.pulse{animation:pulse-net 1.7s ease-out infinite}
+@keyframes pulse-net{0%,100%{box-shadow:0 0 0 0 rgba(204,138,38,.4)}50%{box-shadow:0 0 0 8px rgba(204,138,38,0)}}
+
+/* 本文通信ライン */
+.talkline{margin-top:14px;border-top:1px dashed var(--line2);padding-top:12px;display:none}
+.talkline.on{display:block}
+.talkinner{display:flex;align-items:center;gap:10px;justify-content:center;flex-wrap:wrap}
+.tl-badge{font-size:11px;font-weight:700;color:var(--net-dk);background:var(--net-bg);
+  border:1px solid #EAD9B4;border-radius:999px;padding:4px 12px;flex:none}
+.tl-msg{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.tl-bubble{background:var(--common-bg);border:1px solid #BCD6EE;border-radius:12px;padding:7px 13px;
+  font-size:12.5px;font-weight:600;color:var(--common-dk);opacity:0;transform:translateY(6px);
+  transition:opacity .3s,transform .3s}
+.tl-bubble.on{opacity:1;transform:none}
+.tl-bubble .arrow{font-size:11px;opacity:.6;margin:0 4px}
+
+.tl-head{text-align:center;margin-bottom:10px}
+.tl-actors{position:relative}
+.talkline{position:relative}
+
+/* ===== 電子署名タブ ===== */
+.signcol{display:flex;flex-direction:column;align-items:center;gap:7px}
+.doc.hashdoc{background:#EAF3EC;border-color:#BCD9C4}
+.doc.hashdoc .lb{color:var(--ok)} .doc.hashdoc .content{color:var(--ok)}
+.doc.signdoc{background:var(--common-bg);border-color:#BCD6EE}
+.doc.signdoc .lb{color:var(--common-dk)} .doc.signdoc .content{color:var(--common-dk)}
+.hasharrow,.signarrow{font-size:10.5px;font-weight:700;color:var(--muted)}
+.hasharrow.hidden,.signarrow.hidden{visibility:hidden}
+.hasharrow.reveal,.signarrow.reveal{animation:arrpop .5s ease}
+
+.tamper{margin-top:2px}
+.tamper.hidden{display:none}
+.tamperbtn{background:var(--warn-bg);border:1px solid #EAC6B8;color:var(--warn);
+  border-radius:8px;padding:6px 11px;font-size:11.5px;font-weight:700}
+.tamperbtn:hover{filter:brightness(.97)}
+
+.verifyzone{margin-top:8px;width:100%;max-width:230px}
+.vrow{display:flex;flex-direction:column;gap:6px}
+.vitem{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.vlb{font-size:9.5px;font-weight:700;color:var(--muted);line-height:1.4;margin-bottom:3px}
+.vlb .vsub{color:var(--faint);font-weight:600}
+.vval{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink2)}
+.vresult{margin-top:8px;border-radius:8px;padding:9px 11px;font-size:12.5px;font-weight:800;
+  text-align:center;display:none}
+.vresult.on{display:block}
+.vresult.ok{background:var(--ok-bg);color:var(--ok);border:1px solid #BCD9C4}
+.vresult.ng{background:var(--warn-bg);color:var(--warn);border:1px solid #EAC6B8}
+.vval.match{color:var(--ok)} .vval.nomatch{color:var(--warn)}
+
+.btn.hashbtn:not(:disabled){background:var(--ok)} .btn.hashbtn:hover:not(:disabled){filter:brightness(.94)}
+.btn.sign3:not(:disabled){background:var(--common)} .btn.sign3:hover:not(:disabled){background:var(--common-dk)}
+.btn.verify3:not(:disabled){background:var(--priv)} .btn.verify3:hover:not(:disabled){background:var(--priv-dk)}
+.btn.hashbtn.pulse{animation:pulse-ok 1.7s ease-out infinite}
+.btn.sign3.pulse{animation:pulse 1.7s ease-out infinite}
+.btn.verify3.pulse{animation:pulse-priv 1.7s ease-out infinite}
+@keyframes pulse-ok{0%,100%{box-shadow:0 0 0 0 rgba(14,138,106,.4)}50%{box-shadow:0 0 0 8px rgba(14,138,106,0)}}
+
+
+/* ===== 電子署名タブ（認証局あり・新版） ===== */
+.sigcontrols{gap:8px}
+.hashnote{display:flex;gap:11px;align-items:flex-start;background:#EAF3EC;border:1px solid #BCD9C4;
+  border-radius:12px;padding:12px 15px;margin-top:14px}
+.hashnote .hn-ic{font-family:var(--mono);font-weight:800;font-size:20px;color:var(--ok);flex:none;line-height:1.3}
+.hashnote .hn-body{font-size:12.5px;line-height:1.7;color:var(--ink2)}
+.hashnote .hn-body b{color:var(--ok)}
+.hashnote.hidden{display:none}
+.hashnote.pop{animation:materialize .5s cubic-bezier(.2,.7,.3,1),flashring-ok .9s ease-out .1s}
+@keyframes flashring-ok{0%{box-shadow:0 0 0 0 rgba(14,138,106,.5)}100%{box-shadow:0 0 0 16px rgba(14,138,106,0)}}
+
+.sigstage{padding-top:14px}
+.calane{display:flex;justify-content:center;margin-bottom:6px;position:relative;z-index:2}
+.ca-box{display:inline-flex;align-items:center;gap:8px;background:var(--surface);border:1.5px solid var(--net);
+  border-radius:12px;padding:8px 18px;box-shadow:0 1px 4px rgba(20,22,43,.06)}
+.ca-box.active{animation:materialize .5s cubic-bezier(.2,.7,.3,1),flashring-net .9s ease-out .1s}
+.ca-ic{font-size:19px}
+.ca-lb{font-size:12.5px;font-weight:800;color:var(--net-dk)}
+@keyframes flashring-net{0%{box-shadow:0 0 0 0 rgba(204,138,38,.5)}100%{box-shadow:0 0 0 16px rgba(204,138,38,0)}}
+
+.signcol{display:flex;flex-direction:column;align-items:center;gap:7px}
+.doc.hashdoc{background:#EAF3EC;border-color:#BCD9C4}
+.doc.hashdoc .lb{color:var(--ok)} .doc.hashdoc .content{color:var(--ok)}
+.doc.signdoc{background:var(--common-bg);border-color:#BCD6EE}
+.doc.signdoc .lb{color:var(--common-dk)} .doc.signdoc .content{color:var(--common-dk)}
+.doc.certdoc{background:var(--net-bg);border-color:#EAD9B4}
+.doc.certdoc .lb{color:var(--net-dk)} .doc.certdoc .content{color:var(--net-dk)}
+.hasharrow,.signarrow{font-size:10.5px;font-weight:700;color:var(--muted)}
+.hasharrow.hidden,.signarrow.hidden{visibility:hidden}
+.hasharrow.reveal,.signarrow.reveal{animation:arrpop .5s ease}
+
+.tamper{margin-top:2px}
+.tamper.hidden{display:none}
+.tamperbtn{background:var(--warn-bg);border:1px solid #EAC6B8;color:var(--warn);
+  border-radius:8px;padding:6px 11px;font-size:11.5px;font-weight:700}
+.tamperbtn:hover:not(:disabled){filter:brightness(.97)}
+.tamperbtn:disabled{opacity:.5;cursor:default}
+
+.rpair{display:flex;gap:6px;justify-content:center;align-items:flex-start}
+.rhash-cap.hidden{visibility:hidden}
+.rhash-cap.reveal{animation:arrpop .5s ease}
+.rhashes{display:flex;gap:10px;justify-content:center;align-items:flex-start;margin-top:4px}
+.rhash-col{display:flex;flex-direction:column;align-items:center;gap:4px}
+.rhash-cap{font-size:9.5px;font-weight:700;color:var(--muted);line-height:1.3;text-align:center;max-width:92px}
+.doc.hashdoc .content.match{color:var(--ok)} .doc.hashdoc .content.nomatch{color:var(--warn)}
+.doc.hashdoc.nomatchbox{border-color:var(--warn);background:var(--warn-bg)}
+.doc.hashdoc.nomatchbox .lb,.doc.hashdoc.nomatchbox .content{color:var(--warn)}
+.vresult{margin-top:10px;border-radius:8px;padding:9px 11px;font-size:12.5px;font-weight:800;
+  text-align:center;display:none;max-width:230px}
+.vresult.on{display:block}
+.vresult.ok{background:var(--ok-bg);color:var(--ok);border:1px solid #BCD9C4}
+.vresult.ng{background:var(--warn-bg);color:var(--warn);border:1px solid #EAC6B8}
+
+.btn.regca:not(:disabled){background:var(--net)} .btn.regca:hover:not(:disabled){background:var(--net-dk)}
+.btn.issuecert:not(:disabled){background:var(--net)} .btn.issuecert:hover:not(:disabled){background:var(--net-dk)}
+.btn.checkca:not(:disabled){background:var(--net)} .btn.checkca:hover:not(:disabled){background:var(--net-dk)}
+.btn.hashbtn:not(:disabled){background:var(--ok)} .btn.hashbtn:hover:not(:disabled){filter:brightness(.94)}
+.btn.sign3:not(:disabled){background:var(--common)} .btn.sign3:hover:not(:disabled){background:var(--common-dk)}
+.btn.verify3:not(:disabled){background:var(--priv)} .btn.verify3:hover:not(:disabled){background:var(--priv-dk)}
+.btn.matchbtn:not(:disabled){background:var(--priv)} .btn.matchbtn:hover:not(:disabled){background:var(--priv-dk)}
+.btn.regca.pulse,.btn.issuecert.pulse,.btn.checkca.pulse{animation:pulse-net 1.7s ease-out infinite}
+.btn.hashbtn.pulse{animation:pulse-ok 1.7s ease-out infinite}
+.btn.sign3.pulse{animation:pulse 1.7s ease-out infinite}
+.btn.verify3.pulse,.btn.matchbtn.pulse{animation:pulse-priv 1.7s ease-out infinite}
+@keyframes pulse-ok{0%,100%{box-shadow:0 0 0 0 rgba(14,138,106,.4)}50%{box-shadow:0 0 0 8px rgba(14,138,106,0)}}
+
+
+/* ===== ふりかえりモーダル ===== */
+.recap-panel .recap-ttl{font-size:19px;font-weight:800;margin:0 0 4px;letter-spacing:-.02em}
+.recap-lead{font-size:13px;color:var(--muted);margin:0 0 18px}
+
+.recap-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin-bottom:20px}
+.recap-table{border-collapse:separate;border-spacing:0;width:100%;min-width:720px;font-size:12.5px}
+.recap-table th,.recap-table td{padding:10px 12px;text-align:left;vertical-align:top;line-height:1.55;
+  border-bottom:1px solid var(--line)}
+.recap-table thead th{position:sticky;top:0;background:var(--surface);z-index:1}
+.rt-h{width:120px;background:var(--surface)}
+.rt-c{font-size:13.5px;font-weight:800;border-bottom:3px solid;border-radius:8px 8px 0 0;text-align:center}
+.rt-c.c-common{color:var(--common-dk);border-color:var(--common);background:var(--common-bg)}
+.rt-c.c-pub{color:var(--common-dk);border-color:var(--common);background:var(--common-bg)}
+.rt-c.c-hy{color:var(--priv-dk);border-color:var(--priv);background:var(--priv-bg)}
+.rt-c.c-sig{color:var(--net-dk);border-color:var(--net);background:var(--net-bg)}
+.rt-r{width:120px;font-weight:700;color:var(--muted);background:var(--sunk);white-space:nowrap}
+.recap-table td.good{color:var(--ok)}
+.recap-table td.bad{color:var(--warn)}
+.recap-table tbody tr:last-child th,.recap-table tbody tr:last-child td{border-bottom:none}
+
+.recap-flow{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;
+  background:var(--sunk);border-radius:12px;padding:14px;margin-bottom:18px}
+.rf-node{font-size:12.5px;font-weight:800;color:var(--ink);background:var(--surface);
+  border:1.5px solid var(--line2);border-radius:999px;padding:6px 14px}
+.rf-why{font-size:10.5px;font-weight:700;color:var(--warn);background:var(--warn-bg);
+  border-radius:999px;padding:3px 9px}
+.rf-arrow{font-size:15px;color:var(--muted);font-weight:700}
+
+.recap-jump{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rj-lb{font-size:12px;font-weight:700;color:var(--muted)}
+.recap-jump button{font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:9px;
+  border:1px solid var(--line2);background:var(--surface);color:var(--ink2)}
+.recap-jump button:hover{border-color:var(--common);color:var(--common-dk)}
+@media (max-width:600px){
+  .recap-modal{padding:20px 16px}
+  .rf-why{display:none}
+}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>安全な情報通信</h1>
+    <div class="sub">4つの暗号のしくみを順番に。前のやり方の「困った」が、次のやり方を生む。</div>
+  </div>
+  <button class="ghost" id="unlockAll" aria-pressed="false">🔓 タブのロックを解除</button>
+</header>
+
+<div class="tabs" id="tabs" role="tablist">
+  <button class="tab" role="tab" data-t="0" aria-selected="true"><span class="no">方式 1</span>共通鍵</button>
+  <button class="tab locked" role="tab" data-t="1" aria-selected="false"><span class="no">方式 2</span>公開鍵</button>
+  <button class="tab locked" role="tab" data-t="2" aria-selected="false"><span class="no">方式 3</span>ハイブリッド</button>
+  <button class="tab locked" role="tab" data-t="3" aria-selected="false"><span class="no">方式 4</span>電子署名</button>
+  <button class="tab locked" role="tab" data-t="4" aria-selected="false"><span class="no">まとめ</span>ふりかえり</button>
+</div>
+
+<div class="tabpage on" id="page0">
+  <section class="panel">
+    <h2 class="ttl">暗号化と復号に同じ鍵（共通鍵）を使う</h2>
+    <p class="lead">送る人と受け取る人が、あらかじめ<b>同じ鍵</b>を持っておく。その鍵で文をロックし、同じ鍵でアンロックする。いちばん素朴なやり方。</p>
+
+    <div class="steer">
+      <span class="badge">やること</span>
+      <span class="txt" id="todo0">送りたいメッセージを決めて、<em>暗号化する</em> を押そう。</span>
+    </div>
+
+    <div class="msgrow">
+      <label>送信したいメッセージ（アルファベット最大8文字）</label>
+      <input type="text" id="msg0" value="HELLO" maxlength="8" spellcheck="false" autocomplete="off">
+      
+    </div>
+
+    <div class="controls">
+      <button class="btn enc" id="enc0">🔒 暗号化する</button>
+      <button class="btn send" id="send0" disabled>送信する</button>
+      <button class="btn dec" id="dec0" disabled>🔓 復号する</button>
+      <button class="reset" id="reset0">最初から</button>
+    </div>
+
+    <div class="stage" id="stage0">
+      <div class="actors">
+        <div class="who snd">
+          <span class="badge">送信者</span>
+          <div class="keyrow"><span class="keyicon common"><span class="k">🔑</span>共通鍵</span></div>
+          <div class="docpair">
+            <div class="doc plain" id="doc0sp">
+              <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="c0sp">HELLO</div>
+            </div>
+            <div class="arrowmid key hidden" id="arr0s"><span class="big">→</span><span>🔒</span></div>
+            <div class="doc cipher empty" id="doc0sc">
+              <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="c0sc">―</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="netcol">
+          <div class="cloud"><span class="ci">☁️</span> ネットワーク</div>
+          <div class="wire"></div>
+          <div class="transit"></div>
+        </div>
+
+        <div class="who rcv">
+          <span class="badge">受信者</span>
+          <div class="keyrow"><span class="keyicon common"><span class="k">🔑</span>共通鍵</span></div>
+          <div class="docpair">
+            <div class="doc cipher empty" id="doc0rc">
+              <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="c0rc">―</div>
+            </div>
+            <div class="arrowmid key hidden" id="arr0r"><span class="big">→</span><span>🔓</span></div>
+            <div class="doc plain empty" id="doc0rp">
+              <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="c0rp">―</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mover" id="mover0"></div>
+    </div>
+
+    <div class="logbox">
+      <div class="logttl">やりとりの記録</div>
+      <div class="log" id="log0"><div class="empty">まだ何もしていない。</div></div>
+    </div>
+
+    <div class="quizbox q1" id="quiz0a">
+      <div class="qh">✅ 確認クイズ</div>
+      <div class="qt">共通鍵暗号方式では、送信者と受信者はどんな鍵を使った？</div>
+      <div class="opts" id="q0aopts">
+        <button data-k="0">それぞれ別の鍵を1本ずつ</button>
+        <button data-k="1">鍵は使っていない</button>
+        <button data-k="2">まったく同じ1本の鍵を2人で共有</button>
+      </div>
+      <div class="fb" id="q0afb"></div>
+
+      <div class="qt" id="q0a2q" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">上の例では、平文をどんな方法で暗号文に変えていた？</div>
+      <div class="opts" id="q0a2opts" style="display:none">
+        <button data-k="0">文字をランダムに入れ替えて、規則はなかった</button>
+        <button data-k="1">文字を数字に変えて、足し算した</button>
+        <button data-k="2">文字を、決まった数だけ順番にずらした</button>
+      </div>
+      <div class="fb" id="q0a2fb"></div>
+    </div>
+
+    <div class="quizbox q2" id="quiz0b">
+      <div class="qh">🤔 では、この方式の弱点は？</div>
+      <div class="qt">まだ会ったこともない相手と安全に通信したい。このとき、いちばん困るのはどれ？</div>
+      <div class="opts" id="q0bopts">
+        <button data-k="0">暗号化に時間がかかりすぎる</button>
+        <button data-k="1">その「同じ鍵」を、どうやって相手に安全に渡すか</button>
+        <button data-k="2">暗号文が長くなりすぎる</button>
+      </div>
+      <div class="fb" id="q0bfb"></div>
+      <button class="gonext" id="go0">この弱点を克服する「公開鍵」へ進む →</button>
+    </div>
+
+    <div class="reveal-box" id="term0"></div>
+  </section>
+</div>
+
+<div class="tabpage" id="page1">
+  <section class="panel">
+    <h2 class="ttl">暗号化と復号で異なる鍵を使う</h2>
+    <p class="lead">受信者がペアの鍵を作る。片方は「かけるだけ」の鍵で、全世界に公開して良い（<b>公開鍵</b>）。もう片方は「あけるだけ」の鍵で、絶対に他者に知られてはならない（<b>秘密鍵</b>）。送信者は配られた公開鍵で暗号化する。</p>
+
+    <div class="steer steer1">
+      <span class="badge b1">やること</span>
+      <span class="txt" id="todo1">まず、受信者が <em>鍵ペアを作る</em> を押そう。</span>
+    </div>
+
+    <div class="msgrow">
+      <label>送信したいメッセージ（アルファベット最大8文字）</label>
+      <input type="text" id="msg1" value="SECRET" maxlength="8" spellcheck="false" autocomplete="off">
+    </div>
+
+    <div class="controls">
+      <button class="btn makekey" id="mk1">🔑 受信者が鍵ペアを作る</button>
+      <button class="btn dist" id="dist1" disabled>📤 公開鍵を送信者に配る</button>
+      <button class="btn enc1" id="enc1" disabled>🔒 公開鍵で暗号化</button>
+      <button class="btn send" id="send1" disabled>送信する</button>
+      <button class="btn dec" id="dec1" disabled>🔓 秘密鍵で復号</button>
+      <button class="reset" id="reset1">最初から</button>
+    </div>
+
+    <div class="stage" id="stage1">
+      <div class="actors actors1">
+        <div class="who snd">
+          <span class="badge">送信者</span>
+          <div class="keyrow" id="krow1s"><span class="keyicon pub empty2" id="ki1s"><span class="k">🔒</span>公開鍵</span></div>
+          <div class="docpair">
+            <div class="doc plain" id="doc1sp">
+              <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="c1sp">SECRET</div>
+            </div>
+            <div class="arrowmid key1 hidden" id="arr1s"><span class="big">→</span><span>🔒</span></div>
+            <div class="doc cipher empty" id="doc1sc">
+              <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="c1sc">―</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="netcol">
+          <div class="cloud"><span class="ci">☁️</span> ネットワーク</div>
+          <div class="wire"></div>
+          <div class="transit"></div>
+        </div>
+
+        <div class="who rcv">
+          <span class="badge">受信者</span>
+          <div class="keyrow" id="krow1r">
+            <span class="keyicon pub empty2" id="ki1rp"><span class="k">🔒</span>公開鍵</span>
+            <span class="keyicon priv empty2" id="ki1rs"><span class="k">🗝️</span>秘密鍵</span>
+          </div>
+          <div class="docpair">
+            <div class="doc cipher empty" id="doc1rc">
+              <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="c1rc">―</div>
+            </div>
+            <div class="arrowmid key1r hidden" id="arr1r"><span class="big">→</span><span>🗝️</span></div>
+            <div class="doc plain empty" id="doc1rp">
+              <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="c1rp">―</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mover" id="mover1"></div>
+      <div class="mover" id="mover1k"></div>
+    </div>
+
+    <div class="logbox">
+      <div class="logttl">やりとりの記録</div>
+      <div class="log" id="log1"><div class="empty">まだ何もしていない。</div></div>
+    </div>
+
+    <!-- 確認クイズ（3問：復号できるのは誰か → 公開鍵は配ってよいか → 実際のRSA） -->
+    <div class="quizbox q1" id="quiz1a">
+      <div class="qh h1">✅ 確認クイズ</div>
+      <div class="qt">送信者は「公開鍵」で暗号化した。同じ<b>公開鍵</b>で、この暗号文を復号できると思う？</div>
+      <div class="opts" id="q1a0opts">
+        <button data-k="0">公開鍵で復号できる</button>
+        <button data-k="1">公開鍵では復号できない（秘密鍵が必要）</button>
+      </div>
+      <div class="fb" id="q1a0fb"></div>
+
+      <div class="qt" id="q1aq" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">では、公開鍵暗号方式について正しいのはどれ？</div>
+      <div class="opts" id="q1aopts" style="display:none">
+        <button data-k="0">公開鍵と秘密鍵は同じもので、名前が違うだけ</button>
+        <button data-k="1">公開鍵は誰かに見られたら危険なので、隠しておく</button>
+        <button data-k="2">公開鍵は配ってよく、秘密鍵だけを受信者が守ればよい</button>
+      </div>
+      <div class="fb" id="q1afb"></div>
+
+      <div class="qt" id="q1a2q" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">上の例では暗号文が「？？？」と表示されている。実際に広く使われている公開鍵暗号であるRSA暗号では、暗号文はどうなるだろうか？（回答は予想で構わない）</div>
+      <div class="opts" id="q1a2opts" style="display:none">
+        <button data-k="0">元の文と同じ文字数のアルファベットになる</button>
+        <button data-k="1">文字を大きな数値に変換して計算するので、元とは異なる長い数字の並びになる</button>
+        <button data-k="2">暗号文は作られず、鍵そのものが送られる</button>
+      </div>
+      <div class="fb" id="q1a2fb"></div>
+    </div>
+
+    <!-- 弱点クイズ -->
+    <div class="quizbox q2" id="quiz1b">
+      <div class="qh">🤔 では、この方式の弱点は？</div>
+      <div class="qt">公開鍵は安全に配れる。いいことずくめに見えるが、実は困った点がある。それはどれ？</div>
+      <div class="opts" id="q1bopts">
+        <button data-k="0">鍵を配れないので、初対面の相手と通信できない</button>
+        <button data-k="1">計算が複雑で、共通鍵よりずっと処理が重い（遅い）</button>
+        <button data-k="2">一度使った鍵は二度と使えない</button>
+      </div>
+      <div class="fb" id="q1bfb"></div>
+      <button class="gonext gn1" id="go1">共通鍵の速さと合わせる「ハイブリッド」へ進む →</button>
+    </div>
+
+    <div class="reveal-box rb1" id="term1"></div>
+  </section>
+</div>
+<div class="tabpage" id="page2">
+  <section class="panel">
+    <h2 class="ttl">2つの暗号のいいとこ取り</h2>
+    <p class="lead">共通鍵は<b>速い</b>が、鍵を安全に渡せない。公開鍵は<b>鍵を安全に渡せる</b>が、遅い。そこで —— <b>速い共通鍵を、頑丈な公開鍵で包んで送る</b>。共通鍵さえ届けば、あとはその速い共通鍵で本文をやりとりできる。</p>
+
+    <div class="steer steer1">
+      <span class="badge b1">やること</span>
+      <span class="txt" id="todo2">まず、受信者が <em>鍵ペアを作る</em> を押そう。</span>
+    </div>
+
+    <div class="msgrow">
+      <label>送信したいメッセージ（アルファベット最大8文字）</label>
+      <input type="text" id="msg2" value="MEETSOON" maxlength="8" spellcheck="false" autocomplete="off">
+    </div>
+
+    <div class="controls">
+      <button class="btn makekey" id="mk2">🔑 受信者が鍵ペアを作る</button>
+      <button class="btn dist" id="dist2" disabled>📤 公開鍵を送信者に配る</button>
+      <button class="btn mkck" id="mkck2" disabled>🔑 共通鍵を用意する</button>
+      <button class="btn wrap2" id="wrap2" disabled>🔒 共通鍵を公開鍵で暗号化</button>
+      <button class="btn send" id="sendk2" disabled>暗号化された共通鍵を送信</button>
+      <button class="btn unwrap2" id="unwrap2" disabled>🔓 秘密鍵で共通鍵を復号</button>
+      <button class="btn talk2" id="talk2" disabled>💬 共通鍵で本文を送受信</button>
+      <button class="reset" id="reset2">最初から</button>
+    </div>
+
+    <div class="stage" id="stage2">
+      <div class="actors actors1">
+        <div class="who snd">
+          <span class="badge">送信者</span>
+          <div class="keyrow" id="krow2s">
+            <span class="keyicon pub empty2" id="ki2s"><span class="k">🔒</span>公開鍵</span>
+            <span class="keyicon common2 empty2" id="ki2sc"><span class="k">🔑</span>共通鍵</span>
+          </div>
+          <div class="docpair">
+            <div class="doc plain empty" id="doc2sp">
+              <div class="icon">🔑</div><div class="lb">共通鍵</div><div class="content" id="c2sp"></div>
+            </div>
+            <div class="arrowmid key1 hidden" id="arr2s"><span class="big">→</span><span>🔒</span></div>
+            <div class="doc cipher empty" id="doc2sc">
+              <div class="icon">📦</div><div class="lb">包んだ鍵</div><div class="content" id="c2sc">―</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="netcol">
+          <div class="cloud"><span class="ci">☁️</span> ネットワーク</div>
+          <div class="wire"></div>
+          <div class="transit"></div>
+        </div>
+
+        <div class="who rcv">
+          <span class="badge">受信者</span>
+          <div class="keyrow" id="krow2r">
+            <span class="keyicon pub empty2" id="ki2rp"><span class="k">🔒</span>公開鍵</span>
+            <span class="keyicon priv empty2" id="ki2rs"><span class="k">🗝️</span>秘密鍵</span>
+          </div>
+          <div class="docpair">
+            <div class="doc cipher empty" id="doc2rc">
+              <div class="icon">📦</div><div class="lb">包んだ鍵</div><div class="content" id="c2rc">―</div>
+            </div>
+            <div class="arrowmid key1r hidden" id="arr2r"><span class="big">→</span><span>🗝️</span></div>
+            <div class="doc plain empty" id="doc2rp">
+              <div class="icon">🔑</div><div class="lb">共通鍵</div><div class="content" id="c2rp">―</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 共通鍵が通ったあとの本文通信 -->
+      <div class="talkline" id="talkline2">
+        <div class="tl-head"><span class="tl-badge">🔑 共通鍵で本文を送受信（高速）</span></div>
+        <div class="actors actors1 tl-actors">
+          <div class="who snd">
+            <div class="docpair">
+              <div class="doc plain empty" id="tl2sp">
+                <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="tl2spc">―</div>
+              </div>
+              <div class="arrowmid key1 hidden" id="tlarr2s"><span class="big">→</span><span>🔑</span></div>
+              <div class="doc cipher empty" id="tl2sc">
+                <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="tl2scc">―</div>
+              </div>
+            </div>
+          </div>
+          <div class="netcol">
+            <div class="cloud"><span class="ci">☁️</span> ネットワーク</div>
+            <div class="wire"></div>
+            <div class="transit"></div>
+          </div>
+          <div class="who rcv">
+            <div class="docpair">
+              <div class="doc cipher empty" id="tl2rc">
+                <div class="icon">🔒</div><div class="lb">暗号文</div><div class="content" id="tl2rcc">―</div>
+              </div>
+              <div class="arrowmid key1r hidden" id="tlarr2r"><span class="big">→</span><span>🔑</span></div>
+              <div class="doc plain empty" id="tl2rp">
+                <div class="icon">📄</div><div class="lb">平文</div><div class="content" id="tl2rpc">―</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="mover" id="tlmover2"></div>
+      </div>
+
+      <div class="mover" id="mover2"></div>
+      <div class="mover" id="mover2k"></div>
+    </div>
+
+    <div class="logbox">
+      <div class="logttl">やりとりの記録</div>
+      <div class="log" id="log2"><div class="empty">まだ何もしていない。</div></div>
+    </div>
+
+    <!-- 確認クイズ -->
+    <div class="quizbox q1" id="quiz2a">
+      <div class="qh h1">✅ 確認クイズ</div>
+      <div class="qt">ハイブリッド方式で、公開鍵を使って送ったものは何だった？</div>
+      <div class="opts" id="q2a0opts">
+        <button data-k="0">本文そのもの</button>
+        <button data-k="1">共通鍵（本文を暗号化するための鍵）</button>
+        <button data-k="2">秘密鍵</button>
+      </div>
+      <div class="fb" id="q2a0fb"></div>
+
+      <div class="qt" id="q2aq" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">なぜ本文そのものを公開鍵で送らず、わざわざ共通鍵を送ってから本文をやりとりするの？</div>
+      <div class="opts" id="q2aopts" style="display:none">
+        <button data-k="0">公開鍵は本文を暗号化できないから</button>
+        <button data-k="1">公開鍵は遅いので、重い本文は速い共通鍵で送りたいから</button>
+        <button data-k="2">共通鍵のほうが安全だから</button>
+      </div>
+      <div class="fb" id="q2afb"></div>
+    </div>
+
+    <!-- まとめ（弱点ではなく到達点） -->
+    <div class="quizbox q2" id="quiz2b">
+      <div class="qh">🎯 このしくみ、実はいつも使っている</div>
+      <div class="qt">Webサイトのアドレスが「https://」で始まるとき、裏側で使われているのはどれ？</div>
+      <div class="opts" id="q2bopts">
+        <button data-k="0">共通鍵だけ</button>
+        <button data-k="1">公開鍵だけ</button>
+        <button data-k="2">このハイブリッド方式</button>
+      </div>
+      <div class="fb" id="q2bfb"></div>
+      <button class="gonext gn1" id="go2">応用編「電子署名」へ進む →</button>
+    </div>
+
+    <div class="reveal-box rb1" id="term2"></div>
+  </section>
+</div>
+
+<div class="tabpage" id="page3">
+  <section class="panel">
+    <h2 class="ttl">鍵の使い方を逆にする ― 本人の証明と、改ざんの検知</h2>
+    <p class="lead">これまでは、データの中身を第三者に盗まれても大丈夫なように、データそのものを暗号化していた。電子署名では、データそのものを暗号化するのではなく、<b>データの持ち主が本当に自分自身であること</b>を証明するために暗号化の技術を利用する。通常の公開鍵暗号の使い方は「公開鍵で暗号化し、秘密鍵で復号する」だった。電子署名は逆。<b>秘密鍵で暗号化し、公開鍵で復号する</b>。秘密鍵は本人しか持たないので、公開鍵で復号できたなら、そのデータは「たしかに本人が作った」といえる。さらに、文書が途中で改ざんされていないかどうかも確かめられる。</p>
+
+    <div class="steer steer1">
+      <span class="badge b1">やること</span>
+      <span class="txt" id="todo3">まず、送信者が <em>鍵ペアを作る</em> を押そう。</span>
+    </div>
+
+    <div class="msgrow">
+      <label>送信者が送る文書（アルファベット最大10文字）</label>
+      <input type="text" id="msg3" value="PAYALICE" maxlength="10" spellcheck="false" autocomplete="off">
+    </div>
+
+    <div class="controls sigcontrols">
+      <button class="btn makekey" id="mk3">🔑 送信者が鍵ペアを作る</button>
+      <button class="btn regca" id="reg3" disabled>🏛️ 公開鍵を認証局に登録</button>
+      <button class="btn issuecert" id="cert3" disabled>📜 電子証明書を発行</button>
+      <button class="btn hashbtn" id="hash3" disabled># 送付文書のハッシュ値Aを計算</button>
+      <button class="btn sign3" id="sign3" disabled>🖊️ ハッシュ値Aを秘密鍵で暗号化（電子署名を作成）</button>
+      <button class="btn send" id="send3" disabled>📨 電子証明書・電子署名・文書を送る</button>
+      <button class="btn checkca" id="checkca3" disabled>🏛️ 電子証明書の有効性を認証局に確認</button>
+      <button class="btn verify3" id="decsig3" disabled>🔓 公開鍵で電子署名を復号（ハッシュ値Aを得る）</button>
+      <button class="btn hashbtn" id="hashb3" disabled># 文書からハッシュ値Bを得る</button>
+      <button class="btn matchbtn" id="match3" disabled>⚖️ A＝Bであることを確認</button>
+      <button class="reset" id="reset3">最初から</button>
+    </div>
+
+    <div class="hashnote hidden" id="hashnote3">
+      <span class="hn-ic">#</span>
+      <div class="hn-body">
+        <b>ハッシュ値</b>とは、データを<b>ハッシュ関数</b>という計算にかけて得られる、短い固定長の値のこと。同じデータからは必ず同じ値が出るが、<b>1文字でも違うとまったく別の値</b>になる。ハッシュ値から元のデータを復元することはできない。改ざんの検知に使われる。
+      </div>
+    </div>
+
+    <div class="stage sigstage" id="stage3">
+      <!-- 認証局の帯 -->
+      <div class="calane">
+        <div class="ca-box" id="cabox3">
+          <span class="ca-ic">🏛️</span><span class="ca-lb">認証局（CA）</span>
+        </div>
+      </div>
+
+      <div class="actors actors1">
+        <div class="who snd">
+          <span class="badge">送信者</span>
+          <div class="keyrow" id="krow3s">
+            <span class="keyicon pub empty2" id="ki3sp"><span class="k">🔒</span>公開鍵</span>
+            <span class="keyicon priv empty2" id="ki3ss"><span class="k">🗝️</span>秘密鍵</span>
+          </div>
+          <div class="signcol">
+            <div class="doc certdoc empty" id="doc3scert">
+              <div class="icon">📜</div><div class="lb">電子証明書</div><div class="content" id="c3scert">―</div>
+            </div>
+            <div class="doc plain" id="doc3sd">
+              <div class="icon">📄</div><div class="lb">文書</div><div class="content" id="c3sd">PAYALICE</div>
+            </div>
+            <div class="hasharrow hidden" id="ha3s">↓ ハッシュ関数</div>
+            <div class="doc hashdoc empty" id="doc3sh">
+              <div class="icon">#️⃣</div><div class="lb">ハッシュ値A</div><div class="content" id="c3sh">―</div>
+            </div>
+            <div class="signarrow hidden" id="sa3s">↓ 秘密鍵で暗号化</div>
+            <div class="doc signdoc empty" id="doc3ss">
+              <div class="icon">🖊️</div><div class="lb">電子署名</div><div class="content" id="c3ss">―</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="netcol">
+          <div class="cloud"><span class="ci">☁️</span> ネットワーク</div>
+          <div class="wire"></div>
+          <div class="transit"></div>
+        </div>
+
+        <div class="who rcv">
+          <span class="badge">受信者</span>
+          <div class="keyrow" id="krow3r">
+            <span class="keyicon pub empty2" id="ki3rp"><span class="k">🔒</span>公開鍵</span>
+          </div>
+          <div class="signcol">
+            <div class="doc certdoc empty" id="doc3rcert">
+              <div class="icon">📜</div><div class="lb">電子証明書</div><div class="content" id="c3rcert">―</div>
+            </div>
+            <div class="rpair">
+              <div class="doc signdoc empty" id="doc3rs">
+                <div class="icon">🖊️</div><div class="lb">電子署名</div><div class="content" id="c3rs">―</div>
+              </div>
+              <div class="doc plain empty" id="doc3rd">
+                <div class="icon">📄</div><div class="lb">届いた文書</div><div class="content" id="c3rd">―</div>
+              </div>
+            </div>
+            <div class="rhashes">
+              <div class="rhash-col">
+                <div class="rhash-cap hidden" id="capA">署名を公開鍵で復号</div>
+                <div class="signarrow hidden" id="arrA">↓</div>
+                <div class="doc hashdoc empty" id="doc3rha">
+                  <div class="icon">#️⃣</div><div class="lb">ハッシュ値A</div><div class="content" id="vhashA">―</div>
+                </div>
+              </div>
+              <div class="rhash-col">
+                <div class="rhash-cap hidden" id="capB">届いた文書から計算</div>
+                <div class="signarrow hidden" id="arrB">↓</div>
+                <div class="doc hashdoc empty" id="doc3rhb">
+                  <div class="icon">#️⃣</div><div class="lb">ハッシュ値B</div><div class="content" id="vhashB">―</div>
+                </div>
+              </div>
+            </div>
+            <div class="vresult" id="vresult3"></div>
+          </div>
+        </div>
+      </div>
+      <div class="mover" id="mover3"></div>
+      <div class="mover" id="mover3b"></div>
+    </div>
+
+    <div class="logbox">
+      <div class="logttl">やりとりの記録</div>
+      <div class="log" id="log3"><div class="empty">まだ何もしていない。</div></div>
+    </div>
+
+    <div class="quizbox q1" id="quiz3a">
+      <div class="qh h1">✅ 確認クイズ</div>
+      <div class="qt">電子署名では、送信者は何の鍵で署名を作った？</div>
+      <div class="opts" id="q3a0opts">
+        <button data-k="0">受信者の公開鍵</button>
+        <button data-k="1">送信者だけが持つ秘密鍵</button>
+        <button data-k="2">2人で共有する共通鍵</button>
+      </div>
+      <div class="fb" id="q3a0fb"></div>
+
+      <div class="qt" id="q3aq" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">文書が途中で改ざんされると何が起きる？</div>
+      <div class="opts" id="q3aopts" style="display:none">
+        <button data-k="0">何も起きない（署名は通る）</button>
+        <button data-k="1">ハッシュ値AとBがずれて、検証に失敗する</button>
+        <button data-k="2">文書がもとに戻る</button>
+      </div>
+      <div class="fb" id="q3afb"></div>
+
+      <div class="qt" id="q3a2q" style="margin-top:16px;display:none;border-top:1px solid #BCD6EE;padding-top:15px">送信者の公開鍵が「本物か（なりすましでないか）」は、どうやって確かめる？</div>
+      <div class="opts" id="q3a2opts" style="display:none">
+        <button data-k="0">見た目で判断する</button>
+        <button data-k="1">認証局が発行した電子証明書で確かめる</button>
+        <button data-k="2">確かめる方法はない</button>
+      </div>
+      <div class="fb" id="q3a2fb"></div>
+    </div>
+
+    <div class="quizbox q2" id="quiz3b">
+      <div class="qh">🎯 まとめ</div>
+      <div class="qt">電子署名が保証してくれるのは、次のうちどれ？</div>
+      <div class="opts" id="q3bopts">
+        <button data-k="0">文書の中身を秘密にすること</button>
+        <button data-k="1">本人が作ったこと（本人性）と、書きかえられていないこと（改ざん検知）</button>
+        <button data-k="2">文書が速く届くこと</button>
+      </div>
+      <div class="fb" id="q3bfb"></div>
+      <button class="gonext gn1" id="go3">🎉 4つの方式をふりかえる →</button>
+    </div>
+
+    <div class="reveal-box rb1" id="term3"></div>
+  </section>
+</div>
+
+
+
+<div class="tabpage" id="page4">
+  <section class="panel recap-panel">
+    <h2 class="recap-ttl">4つの方式をふりかえる</h2>
+    <p class="recap-lead">前の方式の「困った」が、次の方式を生んできた。その流れを1枚で。</p>
+
+    <div class="recap-scroll">
+      <table class="recap-table">
+        <thead>
+          <tr>
+            <th class="rt-h"></th>
+            <th class="rt-c c-common">共通鍵</th>
+            <th class="rt-c c-pub">公開鍵</th>
+            <th class="rt-c c-hy">ハイブリッド</th>
+            <th class="rt-c c-sig">電子署名</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th class="rt-r">ひとことで</th>
+            <td>同じ鍵でかけて・あける</td>
+            <td>かける鍵とあける鍵を分ける</td>
+            <td>公開鍵で共通鍵を配り、あとは共通鍵</td>
+            <td>鍵の使い方を逆にして本人証明</td>
+          </tr>
+          <tr>
+            <th class="rt-r">鍵の使い方</th>
+            <td>共通鍵で暗号化 → 同じ共通鍵で復号</td>
+            <td>公開鍵で暗号化 → 秘密鍵で復号</td>
+            <td>公開鍵で共通鍵を送り → 共通鍵で本文</td>
+            <td><b>秘密鍵</b>で署名 → <b>公開鍵</b>で検証（逆向き）</td>
+          </tr>
+          <tr>
+            <th class="rt-r">速さ</th>
+            <td class="good">速い</td>
+            <td class="bad">遅い</td>
+            <td class="good">速い（本文は共通鍵）</td>
+            <td>―</td>
+          </tr>
+          <tr>
+            <th class="rt-r">解決したこと</th>
+            <td>通信の暗号化（出発点）</td>
+            <td class="good">鍵の受け渡し問題を解決</td>
+            <td class="good">「安全」と「速さ」を両立</td>
+            <td class="good">本人性＋改ざん検知</td>
+          </tr>
+          <tr>
+            <th class="rt-r">残った弱点 → 次へ</th>
+            <td class="bad">鍵をどう渡す？ → 公開鍵へ</td>
+            <td class="bad">処理が遅い → ハイブリッドへ</td>
+            <td>（Webの標準になった）</td>
+            <td>公開鍵が本物か → 認証局・電子証明書</td>
+          </tr>
+          <tr>
+            <th class="rt-r">身近な例・用語</th>
+            <td>シフト暗号（シーザー暗号）</td>
+            <td>RSA暗号</td>
+            <td>HTTPS / TLS</td>
+            <td>ハッシュ値・認証局・電子証明書</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="recap-flow">
+      <span class="rf-node">共通鍵</span><span class="rf-why">鍵を渡せない</span>
+      <span class="rf-arrow">→</span>
+      <span class="rf-node">公開鍵</span><span class="rf-why">遅い</span>
+      <span class="rf-arrow">→</span>
+      <span class="rf-node">ハイブリッド</span><span class="rf-why">中身は守れるが本人？</span>
+      <span class="rf-arrow">→</span>
+      <span class="rf-node">電子署名</span>
+    </div>
+
+    <div class="recap-jump" id="recapJump">
+      <span class="rj-lb">もう一度見る：</span>
+      <button data-t="0">共通鍵</button>
+      <button data-t="1">公開鍵</button>
+      <button data-t="2">ハイブリッド</button>
+      <button data-t="3">電子署名</button>
+    </div>
+  </section>
+</div>
+
+</div>
+
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+
+/* 全タブ制作中は DEV_ALL_TABS=true で自由に開ける。完成したら false に戻すと因果ロックが復活する。 */
+var DEV_ALL_TABS = false;
+var unlocked = DEV_ALL_TABS ? [true, true, true, true, true] : [true, false, false, false, false];
+var revealedTerms = false;
+
+/* ============ タブ ============ */
+if (DEV_ALL_TABS){
+  Array.prototype.forEach.call(document.querySelectorAll(".tab.locked"), function(t){ t.classList.remove("locked"); });
+}
+function selectTab(n){
+  if (!unlocked[n]) return;
+  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function(t){
+    t.setAttribute("aria-selected", String(+t.getAttribute("data-t") === n));
+  });
+  for (var i = 0; i < 5; i++) $("page" + i).classList.toggle("on", i === n);
+}
+Array.prototype.forEach.call(document.querySelectorAll(".tab"), function(t){
+  t.addEventListener("click", function(){ selectTab(+t.getAttribute("data-t")); });
+});
+function unlock(n){
+  unlocked[n] = true;
+  document.querySelector('.tab[data-t="' + n + '"]').classList.remove("locked");
+}
+
+/* 右上「タブのロックを解除／戻す」：全開放と、直前の状態への復元をトグル */
+var savedLockState = null;
+$("unlockAll").addEventListener("click", function(){
+  if (savedLockState === null){
+    // 解除：現在の状態を保存してから全タブ開放
+    savedLockState = unlocked.slice();
+    for (var i = 0; i < 5; i++) unlock(i);
+    this.setAttribute("aria-pressed", "true");
+    this.textContent = "🔒 タブのロックを戻す";
+  } else {
+    // 戻す：保存しておいた状態に復元（到達済みタブは開いたまま）
+    for (var j = 0; j < 5; j++){
+      unlocked[j] = savedLockState[j];
+      var tab = document.querySelector('.tab[data-t="' + j + '"]');
+      if (savedLockState[j]) tab.classList.remove("locked");
+      else tab.classList.add("locked");
+    }
+    // いま見ているタブがロックされたら共通鍵へ戻す
+    var cur = +document.querySelector('.tab[aria-selected="true"]').getAttribute("data-t");
+    if (!unlocked[cur]) selectTab(0);
+    savedLockState = null;
+    this.setAttribute("aria-pressed", "false");
+    this.textContent = "🔓 タブのロックを解除";
+  }
+});
+
+/* ============ 共通鍵タブ ============ */
+var KEY0 = 1;
+var s0 = { msg:"HELLO", encrypted:false, sent:false, decrypted:false, busy:false, step:0 };
+var GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+function shift(text, k){
+  return text.split("").map(function(ch){
+    var i = GLYPHS.indexOf(ch);
+    if (i < 0) return ch;
+    return GLYPHS[(i + k * 7) % 26];
+  }).join("");
+}
+
+function log0(html, hl){
+  var box = $("log0");
+  var em = box.querySelector(".empty");
+  if (em) box.innerHTML = "";
+  s0.step++;
+  var d = document.createElement("div");
+  d.className = "logrow" + (hl ? " hl" : "");
+  d.innerHTML = '<span class="n">' + s0.step + "</span><span>" + html + "</span>";
+  box.appendChild(d); // 新しいものを下に
+}
+function steer0(html){ $("todo0").innerHTML = html; }
+function pulse0(id, on){ $(id).classList.toggle("pulse", on); }
+
+function currentMsg(){
+  var v = ($("msg0").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!v) v = "HELLO";
+  return v;
+}
+
+/* 暗号化 */
+$("enc0").addEventListener("click", function(){
+  if (s0.busy || s0.encrypted) return;
+  s0.busy = true;
+  s0.msg = currentMsg();
+  $("msg0").value = s0.msg;
+  s0.encrypted = true;
+  var cipher = shift(s0.msg, KEY0);
+  $("c0sp").textContent = s0.msg;
+  $("msg0").disabled = true;
+  $("enc0").disabled = true; pulse0("enc0", false);
+  // 鍵→矢印が反応してから、暗号文が生成される
+  var arr = $("arr0s");
+  arr.classList.remove("hidden");
+  arr.classList.add("reveal", "act");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    $("c0sc").textContent = cipher;
+    var doc = $("doc0sc");
+    doc.classList.remove("empty");
+    doc.classList.add("flash", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash","justmade"); arr.classList.remove("act"); }, 900);
+    $("send0").disabled = false;
+    log0("送信者が、<b>共通鍵</b>で平文「" + s0.msg + "」を暗号化 → 暗号文「" + cipher + "」ができた。", true);
+    steer0('暗号文ができた。次に <em>送信する</em> を押して、ネットワークに流そう。');
+    pulse0("send0", true);
+    s0.busy = false;
+  }, 260);
+});
+
+/* 送信 */
+$("send0").addEventListener("click", function(){
+  if (s0.busy || !s0.encrypted || s0.sent) return;
+  s0.busy = true;
+  $("send0").disabled = true; pulse0("send0", false);
+  var cipher = shift(s0.msg, KEY0);
+  var m = $("mover0");
+  m.textContent = "🔒";
+  m.style.transition = "none";
+  m.style.left = "30%"; m.style.top = "48%"; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = "70%"; m.style.top = "48%";
+  setTimeout(function(){
+    m.style.opacity = "0";
+    s0.sent = true; s0.busy = false;
+    $("c0rc").textContent = cipher;
+    var doc = $("doc0rc");
+    doc.classList.remove("empty");
+    doc.classList.add("flash", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash","justmade"); }, 900);
+    $("dec0").disabled = false;
+    log0("暗号文「" + cipher + "」がネットワークを渡り、受信者に届いた。");
+    steer0('受信者が <em>復号する</em> を押すと、同じ鍵で元の文にもどる。');
+    pulse0("dec0", true);
+  }, 860);
+});
+
+/* 復号 */
+$("dec0").addEventListener("click", function(){
+  if (s0.busy || !s0.sent || s0.decrypted) return;
+  s0.busy = true;
+  s0.decrypted = true;
+  $("dec0").disabled = true; pulse0("dec0", false);
+  var arr = $("arr0r");
+  arr.classList.remove("hidden");
+  arr.classList.add("reveal", "act-p");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    $("c0rp").textContent = s0.msg;
+    var doc = $("doc0rp");
+    doc.classList.remove("empty");
+    doc.classList.add("flash-p", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-p","justmade"); arr.classList.remove("act-p"); }, 900);
+    log0("受信者が同じ <b>共通鍵</b>で復号 → 平文「<b>" + s0.msg + "</b>」。元にもどった。", true);
+    steer0('できた！ 下の <em>確認クイズ</em> に答えよう。');
+    $("quiz0a").classList.add("on");
+    s0.busy = false;
+  }, 260);
+});
+
+/* 確認クイズ */
+Array.prototype.forEach.call($("q0aopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 2);
+    Array.prototype.forEach.call($("q0aopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 2) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q0afb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「まったく同じ1本の鍵を2人で共有」。") +
+      "送る側も受け取る側も、<b>まったく同じ鍵</b>を使う。だから「共通」鍵という。";
+    // 2問目を出す
+    $("q0a2q").style.display = "block";
+    $("q0a2opts").style.display = "flex";
+    steer0('確認クイズの2問目に答えよう。');
+  });
+});
+
+/* 確認クイズ 2問目：暗号化の方法 */
+Array.prototype.forEach.call($("q0a2opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 2);
+    Array.prototype.forEach.call($("q0a2opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 2) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q0a2fb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「文字を、決まった数だけ順番にずらした」。") +
+      "アルファベットを一定数ずらして別の文字にするこの暗号を <b>シフト暗号</b>（シーザー暗号）という。" +
+      "ずらす数が、いわば鍵にあたる。";
+    steer0('つづけて、この方式の <em>弱点</em> について考えよう（下）。');
+    $("quiz0b").classList.add("on");
+  });
+});
+
+/* 弱点クイズ */
+Array.prototype.forEach.call($("q0bopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q0bopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q0bfb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「同じ鍵をどうやって安全に渡すか」。") +
+      "鍵さえあれば誰でも復号できる。その鍵をネットワークで送れば、途中で盗まれて終わり。" +
+      "<b>鍵の受け渡しそのものが難しい</b>——これが共通鍵の弱点。";
+    steer0('この弱点を解くのが、次の「公開鍵」。ボタンから進もう。');
+    $("go0").classList.add("on");
+    // 用語ボックスも解禁
+    $("term0").classList.add("on");
+    renderTerm0();
+  });
+});
+
+function renderTerm0(){
+  $("term0").innerHTML = "送る人と受け取る人が<b>同じ鍵</b>を使うこのやり方を <b>共通鍵暗号方式</b>（対称鍵暗号方式）という。計算が軽くて<b>速い</b>のが長所。短所は、その大事な鍵を<b>どうやって相手と共有するか</b>。";
+}
+
+/* リセット */
+$("reset0").addEventListener("click", function(){
+  if (s0.busy) return;
+  s0 = { msg:"HELLO", encrypted:false, sent:false, decrypted:false, busy:false, step:0 };
+  $("msg0").disabled = false; $("msg0").value = "HELLO";
+  $("c0sp").textContent = "HELLO";
+  ["doc0sc","doc0rc","doc0rp"].forEach(function(id){
+    var el=$(id); el.classList.add("empty"); el.classList.remove("flash","flash-p","justmade","appear");
+  });
+  $("arr0s").classList.remove("act","act-p","reveal"); $("arr0s").classList.add("hidden");
+  $("arr0r").classList.remove("act","act-p","reveal"); $("arr0r").classList.add("hidden");
+  $("c0sc").textContent = "―"; $("c0rc").textContent = "―"; $("c0rp").textContent = "―";
+  $("enc0").disabled = false; $("send0").disabled = true; $("dec0").disabled = true;
+  $("log0").innerHTML = '<div class="empty">まだ何もしていない。</div>';
+  ["quiz0a","quiz0b","term0"].forEach(function(id){ $(id).classList.remove("on"); });
+  ["q0aopts","q0a2opts","q0bopts"].forEach(function(id){
+    Array.prototype.forEach.call($(id).querySelectorAll("button"), function(x){
+      x.disabled = false; x.classList.remove("correct","wrong");
+    });
+  });
+  $("q0afb").className = "fb"; $("q0a2fb").className = "fb"; $("q0bfb").className = "fb";
+  $("q0a2q").style.display = "none"; $("q0a2opts").style.display = "none";
+  $("go0").classList.remove("on");
+  pulse0("enc0", true); pulse0("send0", false); pulse0("dec0", false);
+  steer0('送りたいメッセージを決めて、<em>暗号化する</em> を押そう。');
+});
+
+/* 公開鍵へ */
+$("go0").addEventListener("click", function(){ unlock(1); selectTab(1); });
+
+/* 用語トグル */
+$("msg0").addEventListener("input", function(){
+  if (s0.encrypted) return;
+  var v = ($("msg0").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  $("c0sp").textContent = v || "（未入力）";
+});
+pulse0("enc0", true);
+
+
+/* ============ 公開鍵タブ ============ */
+var s1 = { msg:"SECRET", keymade:false, distributed:false, encrypted:false, sent:false, decrypted:false, busy:false, step:0, triedPub:false };
+
+function log1(html, hl){
+  var box = $("log1");
+  var em = box.querySelector(".empty");
+  if (em) box.innerHTML = "";
+  s1.step++;
+  var d = document.createElement("div");
+  d.className = "logrow" + (hl ? " hl1" : "");
+  d.innerHTML = '<span class="n n1">' + s1.step + "</span><span>" + html + "</span>";
+  box.appendChild(d);
+}
+function steer1(html){ $("todo1").innerHTML = html; }
+function pulse1(id, on){ $(id).classList.toggle("pulse", on); }
+function currentMsg1(){
+  var v = ($("msg1").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!v) v = "SECRET";
+  return v;
+}
+/* 公開鍵と秘密鍵は別方式で表現：ロックはpub方式、アンロックは逆変換 */
+function shiftBy(text, d){  /* dだけ確実にずらす（可逆） */
+  return text.split("").map(function(ch){
+    var i = GLYPHS.indexOf(ch);
+    if (i < 0) return ch;
+    return GLYPHS[((i + d) % 26 + 26) % 26];
+  }).join("");
+}
+var PUBSHIFT = 9;                                  /* 公開鍵ロック量 */
+function pubLock(text){ return shiftBy(text, PUBSHIFT); }
+function maskCipher(text){ return text.replace(/[A-Z]/g, "？"); }
+function privUnlock(cipher){ return shiftBy(cipher, -PUBSHIFT); }
+
+/* 1) 鍵ペアを作る */
+$("mk1").addEventListener("click", function(){
+  if (s1.busy || s1.keymade) return;
+  s1.keymade = true;
+  $("mk1").disabled = true; pulse1("mk1", false);
+  // 受信者に公開鍵・秘密鍵が出現
+  var kp = $("ki1rp"), ks = $("ki1rs");
+  kp.classList.remove("empty2"); kp.classList.add("pop");
+  ks.classList.remove("empty2"); ks.classList.add("pop");
+  $("dist1").disabled = false;
+  log1("受信者が<b>ペアの鍵</b>を作った。「暗号化専用の公開鍵」と「復号専用の秘密鍵」。", true);
+  steer1('できた鍵のうち、<em>公開鍵を送信者に配る</em> を押そう（秘密鍵は受信者が持ったまま）。');
+  pulse1("dist1", true);
+});
+
+/* 2) 公開鍵を送信者へ配る */
+$("dist1").addEventListener("click", function(){
+  if (s1.busy || !s1.keymade || s1.distributed) return;
+  s1.busy = true;
+  $("dist1").disabled = true; pulse1("dist1", false);
+  // 公開鍵アイコンが受信者→送信者へ飛ぶ
+  var m = $("mover1k");
+  m.textContent = "🔒";
+  m.style.transition = "none";
+  m.style.left = "72%"; m.style.top = "20%"; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = "18%"; m.style.top = "20%";
+  setTimeout(function(){
+    m.style.opacity = "0";
+    s1.distributed = true; s1.busy = false;
+    var ki = $("ki1s");
+    ki.classList.remove("empty2"); ki.classList.add("pop");
+    $("enc1").disabled = false;
+    log1("受信者が<b>公開鍵</b>を送信者に配った。公開鍵は誰に見られてもよい鍵。<b>※実際には、公開鍵は認証局（CA）を通じて送信者の元へ渡る。認証局は、公開鍵を管理している機関である。</b>");
+    steer1('送信者が、配られた <em>公開鍵で暗号化</em> を押そう。');
+    pulse1("enc1", true);
+  }, 860);
+});
+
+/* 3) 公開鍵でロック */
+$("enc1").addEventListener("click", function(){
+  if (s1.busy || !s1.distributed || s1.encrypted) return;
+  s1.busy = true;
+  s1.msg = currentMsg1();
+  $("msg1").value = s1.msg;
+  $("msg1").disabled = true;
+  s1.encrypted = true;
+  var cipher = pubLock(s1.msg);
+  $("c1sp").textContent = s1.msg;
+  $("enc1").disabled = true; pulse1("enc1", false);
+  var arr = $("arr1s");
+  arr.classList.remove("hidden"); arr.classList.add("reveal", "act");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    var masked = maskCipher(s1.msg);
+    $("c1sc").textContent = masked;
+    var doc = $("doc1sc");
+    doc.classList.remove("empty"); doc.classList.add("flash-pub", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-pub","justmade"); arr.classList.remove("act"); }, 900);
+    $("send1").disabled = false;
+    log1("送信者が<b>公開鍵</b>で平文「" + s1.msg + "」を暗号化した。暗号文の中身は、鍵を持たない者には読めない。", true);
+    steer1('<em>送信する</em> を押して、暗号文をネットワークに流そう。');
+    pulse1("send1", true);
+    s1.busy = false;
+  }, 260);
+});
+
+/* 4) 送信 */
+$("send1").addEventListener("click", function(){
+  if (s1.busy || !s1.encrypted || s1.sent) return;
+  s1.busy = true;
+  $("send1").disabled = true; pulse1("send1", false);
+  var cipher = pubLock(s1.msg);
+  var m = $("mover1");
+  m.textContent = "🔒";
+  m.style.transition = "none";
+  m.style.left = "30%"; m.style.top = "48%"; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = "70%"; m.style.top = "48%";
+  setTimeout(function(){
+    m.style.opacity = "0";
+    s1.sent = true; s1.busy = false;
+    $("c1rc").textContent = maskCipher(s1.msg);
+    var doc = $("doc1rc");
+    doc.classList.remove("empty"); doc.classList.add("flash-pub", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-pub","justmade"); }, 900);
+    log1("暗号文がネットワークを渡り、受信者に届いた。");
+    steer1('受信者が <em>秘密鍵で復号</em> を押そう。');
+    pulse1("dec1", true);
+    $("dec1").disabled = false;
+  }, 860);
+});
+
+/* 5) 秘密鍵で復号 */
+$("dec1").addEventListener("click", function(){
+  if (s1.busy || !s1.sent || s1.decrypted) return;
+  s1.busy = true;
+  s1.decrypted = true;
+  $("dec1").disabled = true; pulse1("dec1", false);
+  var arr = $("arr1r");
+  arr.classList.remove("hidden"); arr.classList.add("reveal", "act");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    $("c1rp").textContent = s1.msg;
+    var doc = $("doc1rp");
+    doc.classList.remove("empty"); doc.classList.add("flash-p", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-p","justmade"); arr.classList.remove("act"); }, 900);
+    log1("受信者が<b>秘密鍵</b>で復号 → 平文「<b>" + s1.msg + "</b>」。秘密鍵を持っている自分だけが復号できる。", true);
+    steer1('できた！ 下の <em>確認クイズ</em> に答えよう。');
+    $("quiz1a").classList.add("on");
+    s1.busy = false;
+  }, 260);
+});
+
+/* 確認クイズ Q1：公開鍵では復号できない */
+Array.prototype.forEach.call($("q1a0opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q1a0opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q1a0fb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「公開鍵では復号できない」。") +
+      "公開鍵は「かけるだけ」の鍵。いちど公開鍵で暗号化したら、<b>ペアの秘密鍵でしか復号できない</b>。だから公開鍵は誰にばらまかれても平気。";
+    $("q1aq").style.display = "block"; $("q1aopts").style.display = "flex";
+    steer1('確認クイズの2問目に答えよう。');
+  });
+});
+/* 確認クイズ Q2：公開鍵は配ってよい */
+Array.prototype.forEach.call($("q1aopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 2);
+    Array.prototype.forEach.call($("q1aopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 2) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q1afb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「公開鍵は配ってよく、秘密鍵だけを守ればよい」。") +
+      "公開鍵は「かけるだけ」なので、盗まれても中身は読めない。守るべきは<b>復号できる秘密鍵</b>だけ。これで、共通鍵の弱点だった「鍵の受け渡し」が解決した。";
+    $("q1a2q").style.display = "block"; $("q1a2opts").style.display = "flex";
+    steer1('確認クイズの3問目に答えよう。');
+  });
+});
+/* 確認クイズ Q3：実際のRSAでの暗号文 */
+Array.prototype.forEach.call($("q1a2opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q1a2opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q1a2fb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「元とは異なる長い数字の並びになる」。") +
+      "この画面では暗号文の中身を「？」で伏せている。実際に広く使われている公開鍵暗号 <b>RSA暗号</b> は、文字を<b>巨大な数値に変換して計算</b>するので、暗号文は元の文とは長さも見た目もまったく違う<b>数字の並び</b>になる（アルファベットではない）。";
+    steer1('つづけて、この方式の <em>弱点</em> を考えよう（下）。');
+    $("quiz1b").classList.add("on");
+  });
+});
+
+/* 弱点クイズ */
+Array.prototype.forEach.call($("q1bopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q1bopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q1bfb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「計算が複雑で処理が重い（遅い）」。") +
+      "公開鍵暗号は安全だが、共通鍵にくらべて<b>計算がずっと重く、遅い</b>。長い通信をぜんぶ公開鍵でやると時間がかかりすぎる。" +
+      "<b>速い共通鍵と、鍵を安全に渡せる公開鍵。両方の長所を組み合わせられないか？</b>";
+    steer1('その組み合わせが、次の「ハイブリッド」。ボタンから進もう。');
+    $("go1").classList.add("on");
+    $("term1").classList.add("on");
+    renderTerm1();
+  });
+});
+function renderTerm1(){
+  $("term1").innerHTML = "暗号化と復号で異なる鍵を使うこのしくみを <b>公開鍵暗号方式</b>という。誰にでも配る鍵が <b>公開鍵</b>、受信者だけが持つ鍵が <b>秘密鍵</b>。公開鍵で暗号化したものは、ペアの秘密鍵でしか復号できない。だから鍵を配っても安全。代表的な方式が <b>RSA暗号</b>。長所は鍵を安全に配れること、短所は<b>処理が重いこと</b>。";
+}
+
+/* リセット */
+$("reset1").addEventListener("click", function(){
+  if (s1.busy) return;
+  s1 = { msg:"SECRET", keymade:false, distributed:false, encrypted:false, sent:false, decrypted:false, busy:false, step:0, triedPub:false };
+  $("msg1").disabled = false; $("msg1").value = "SECRET";
+  $("c1sp").textContent = "SECRET";
+  ["doc1sc","doc1rc","doc1rp"].forEach(function(id){
+    var el=$(id); el.classList.add("empty"); el.classList.remove("flash-pub","flash-p","justmade");
+  });
+  $("c1sc").textContent = "―"; $("c1rc").textContent = "―"; $("c1rp").textContent = "―";
+  ["ki1s","ki1rp","ki1rs"].forEach(function(id){ var el=$(id); el.classList.add("empty2"); el.classList.remove("pop"); });
+  $("arr1s").className = "arrowmid key1 hidden";
+  $("arr1r").className = "arrowmid key1r hidden";
+  $("mk1").disabled = false; $("dist1").disabled = true; $("enc1").disabled = true;
+  $("send1").disabled = true; $("dec1").disabled = true;
+  $("log1").innerHTML = '<div class="empty">まだ何もしていない。</div>';
+  ["quiz1a","quiz1b","term1"].forEach(function(id){ $(id).classList.remove("on"); });
+  ["q1a0opts","q1aopts","q1a2opts","q1bopts"].forEach(function(id){
+    Array.prototype.forEach.call($(id).querySelectorAll("button"), function(x){ x.disabled = false; x.classList.remove("correct","wrong"); });
+  });
+  ["q1a0fb","q1afb","q1a2fb","q1bfb"].forEach(function(id){ $(id).className = "fb"; });
+  $("q1aq").style.display = "none"; $("q1aopts").style.display = "none";
+  $("q1a2q").style.display = "none"; $("q1a2opts").style.display = "none";
+  $("go1").classList.remove("on");
+  pulse1("mk1", true);
+  ["dist1","enc1","send1","dec1"].forEach(function(id){ pulse1(id, false); });
+  steer1('まず、受信者が <em>鍵ペアを作る</em> を押そう。');
+});
+
+/* ハイブリッドへ */
+$("go1").addEventListener("click", function(){ unlock(2); selectTab(2); });
+
+/* メッセージ入力を図の平文カードに即時反映 */
+$("msg1").addEventListener("input", function(){
+  if (s1.encrypted) return;
+  var v = ($("msg1").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  $("c1sp").textContent = v || "（未入力）";
+});
+
+/* 初期案内 */
+pulse1("mk1", true);
+
+/* ============ ハイブリッドタブ ============ */
+var s2 = { msg:"MEETSOON", keymade:false, distributed:false, ckmade:false, wrapped:false, sent:false, unwrapped:false, talked:false, busy:false, step:0, commonKey:4 };
+
+function log2(html, hl){
+  var box = $("log2");
+  var em = box.querySelector(".empty");
+  if (em) box.innerHTML = "";
+  s2.step++;
+  var d = document.createElement("div");
+  d.className = "logrow" + (hl ? " hl" : "");
+  d.innerHTML = '<span class="n">' + s2.step + "</span><span>" + html + "</span>";
+  box.appendChild(d);
+}
+function steer2(html){ $("todo2").innerHTML = html; }
+function pulse2(id, on){ $(id).classList.toggle("pulse", on); }
+function currentMsg2(){
+  var v = ($("msg2").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!v) v = "MEETSOON";
+  return v;
+}
+
+/* 1) 鍵ペア作成 */
+$("mk2").addEventListener("click", function(){
+  if (s2.busy || s2.keymade) return;
+  s2.keymade = true;
+  $("mk2").disabled = true; pulse2("mk2", false);
+  $("ki2rp").classList.remove("empty2"); $("ki2rp").classList.add("pop");
+  $("ki2rs").classList.remove("empty2"); $("ki2rs").classList.add("pop");
+  $("dist2").disabled = false;
+  log2("受信者が<b>公開鍵と秘密鍵のペア</b>を作った。", true);
+  steer2('<em>公開鍵を送信者に配る</em> を押そう。');
+  pulse2("dist2", true);
+});
+
+/* 2) 公開鍵を配る */
+$("dist2").addEventListener("click", function(){
+  if (s2.busy || !s2.keymade || s2.distributed) return;
+  s2.busy = true;
+  $("dist2").disabled = true; pulse2("dist2", false);
+  var m = $("mover2k");
+  m.textContent = "🔒";
+  m.style.transition = "none";
+  m.style.left = "72%"; m.style.top = "20%"; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = "18%"; m.style.top = "20%";
+  setTimeout(function(){
+    m.style.opacity = "0";
+    s2.distributed = true; s2.busy = false;
+    $("ki2s").classList.remove("empty2"); $("ki2s").classList.add("pop");
+    $("mkck2").disabled = false;
+    log2("受信者が<b>公開鍵</b>を送信者に配った。");
+    steer2('送信者が、本文を暗号化するための <em>共通鍵を用意する</em> を押そう。');
+    pulse2("mkck2", true);
+  }, 860);
+});
+
+/* 3) 共通鍵を用意 */
+$("mkck2").addEventListener("click", function(){
+  if (s2.busy || !s2.distributed || s2.ckmade) return;
+  s2.ckmade = true;
+  $("mkck2").disabled = true; pulse2("mkck2", false);
+  $("ki2sc").classList.remove("empty2"); $("ki2sc").classList.add("pop");
+  var dsp = $("doc2sp");
+  dsp.classList.remove("empty"); dsp.classList.add("flash-p", "justmade");
+  setTimeout(function(){ dsp.classList.remove("flash-p","justmade"); }, 900);
+  $("wrap2").disabled = false;
+  log2("送信者が、本文をやりとりするための<b>速い共通鍵</b>を用意した。", true);
+  steer2('その共通鍵を <em>公開鍵で暗号化</em> を押そう（これで安全に運べる）。');
+  pulse2("wrap2", true);
+});
+
+/* 4) 共通鍵を公開鍵で包む */
+$("wrap2").addEventListener("click", function(){
+  if (s2.busy || !s2.ckmade || s2.wrapped) return;
+  s2.busy = true;
+  s2.wrapped = true;
+  $("wrap2").disabled = true; pulse2("wrap2", false);
+  var arr = $("arr2s");
+  arr.classList.remove("hidden"); arr.classList.add("reveal", "act");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    $("c2sc").textContent = "🔑→📦";
+    var doc = $("doc2sc");
+    doc.classList.remove("empty"); doc.classList.add("flash-pub", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-pub","justmade"); arr.classList.remove("act"); }, 900);
+    $("sendk2").disabled = false;
+    log2("送信者が<b>公開鍵</b>で共通鍵を暗号化した。これで、秘密鍵を持つ受信者しか復号できない状態になった。", true);
+    steer2('<em>暗号化された共通鍵を送信</em> を押そう。');
+    pulse2("sendk2", true);
+    s2.busy = false;
+  }, 260);
+});
+
+/* 5) 送信 */
+$("sendk2").addEventListener("click", function(){
+  if (s2.busy || !s2.wrapped || s2.sent) return;
+  s2.busy = true;
+  $("sendk2").disabled = true; pulse2("sendk2", false);
+  var m = $("mover2");
+  m.textContent = "📦";
+  m.style.transition = "none";
+  m.style.left = "30%"; m.style.top = "48%"; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = "70%"; m.style.top = "48%";
+  setTimeout(function(){
+    m.style.opacity = "0";
+    s2.sent = true; s2.busy = false;
+    $("c2rc").textContent = "🔑→📦";
+    var doc = $("doc2rc");
+    doc.classList.remove("empty"); doc.classList.add("flash-pub", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-pub","justmade"); }, 900);
+    $("unwrap2").disabled = false;
+    log2("暗号化された共通鍵がネットワークを渡り、受信者に届いた。途中で盗まれても、秘密鍵がなければ復号できない。");
+    steer2('受信者が <em>秘密鍵で共通鍵を復号</em> を押そう。');
+    pulse2("unwrap2", true);
+  }, 860);
+});
+
+/* 6) 秘密鍵で共通鍵を取り出す */
+$("unwrap2").addEventListener("click", function(){
+  if (s2.busy || !s2.sent || s2.unwrapped) return;
+  s2.busy = true;
+  s2.unwrapped = true;
+  $("unwrap2").disabled = true; pulse2("unwrap2", false);
+  var arr = $("arr2r");
+  arr.classList.remove("hidden"); arr.classList.add("reveal", "act");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  setTimeout(function(){
+    $("c2rp").textContent = "取り出せた";
+    var doc = $("doc2rp");
+    doc.classList.remove("empty"); doc.classList.add("flash-p", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-p","justmade"); arr.classList.remove("act"); }, 900);
+    $("ki2rp").classList.remove("empty2");
+    log2("受信者が<b>秘密鍵</b>で<b>共通鍵</b>を復号して取り出した。これで送信者と受信者が同じ共通鍵を持てた。", true);
+    steer2('あとは速い共通鍵で本文をやりとりできる。<em>共通鍵で本文を送受信</em> を押そう。');
+    $("talk2").disabled = false;
+    pulse2("talk2", true);
+    s2.busy = false;
+  }, 260);
+});
+
+/* 7) 共通鍵で本文を高速通信 */
+$("talk2").addEventListener("click", function(){
+  if (s2.busy || !s2.unwrapped || s2.talked) return;
+  s2.busy = true;
+  s2.talked = true;
+  s2.msg = currentMsg2();
+  $("msg2").disabled = true;
+  $("talk2").disabled = true; pulse2("talk2", false);
+  $("talkline2").classList.add("on");
+  var cipher = shiftBy(s2.msg, 4); // 共通鍵で暗号化（共通鍵タブと同じ簡易表現）
+  // 平文が出る
+  $("tl2spc").textContent = s2.msg;
+  $("tl2sp").classList.remove("empty");
+  log2("以降は<b>速い共通鍵</b>で本文「" + s2.msg + "」を送受信。<b>公開鍵は最初の鍵配りだけに使った</b>。", true);
+  steer2('共通鍵で本文が暗号化され、送られ、復号されるまでを見てみよう。');
+
+  // ① 送信者が共通鍵で暗号化
+  setTimeout(function(){
+    var arr = $("tlarr2s");
+    arr.classList.remove("hidden"); arr.classList.add("reveal","act");
+    setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+    $("tl2scc").textContent = cipher;
+    var doc = $("tl2sc");
+    doc.classList.remove("empty"); doc.classList.add("flash", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash","justmade"); arr.classList.remove("act"); }, 900);
+  }, 350);
+
+  // ② ネットワークを渡る
+  setTimeout(function(){
+    var m = $("tlmover2");
+    m.textContent = "🔑";
+    m.style.transition = "none";
+    m.style.left = "30%"; m.style.top = "50%"; m.style.opacity = "1";
+    void m.offsetWidth;
+    m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+    m.style.left = "70%"; m.style.top = "50%";
+  }, 1350);
+
+  // ③ 受信者に暗号文が届く
+  setTimeout(function(){
+    $("tlmover2").style.opacity = "0";
+    $("tl2rcc").textContent = cipher;
+    var doc = $("tl2rc");
+    doc.classList.remove("empty"); doc.classList.add("flash", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash","justmade"); }, 900);
+  }, 2250);
+
+  // ④ 受信者が共通鍵で復号
+  setTimeout(function(){
+    var arr = $("tlarr2r");
+    arr.classList.remove("hidden"); arr.classList.add("reveal","act");
+    setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+    $("tl2rpc").textContent = s2.msg;
+    var doc = $("tl2rp");
+    doc.classList.remove("empty"); doc.classList.add("flash-p", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash-p","justmade"); arr.classList.remove("act"); }, 900);
+    log2("受信者が共通鍵で復号し、本文「" + s2.msg + "」を読めた。", true);
+    steer2('完成！ 下の <em>確認クイズ</em> に答えよう。');
+  }, 2750);
+
+  // ⑤ クイズ解禁
+  setTimeout(function(){
+    $("quiz2a").classList.add("on");
+    s2.busy = false;
+  }, 3300);
+});
+
+/* 確認クイズ Q1：公開鍵で送ったものは共通鍵 */
+Array.prototype.forEach.call($("q2a0opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q2a0opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q2a0fb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「共通鍵」。") +
+      "公開鍵で送ったのは<b>本文ではなく共通鍵</b>。この共通鍵さえ安全に渡せれば、あとは速い共通鍵で本文を送れる。";
+    $("q2aq").style.display = "block"; $("q2aopts").style.display = "flex";
+    steer2('確認クイズの2問目に答えよう。');
+  });
+});
+/* 確認クイズ Q2：なぜ共通鍵を送るのか */
+Array.prototype.forEach.call($("q2aopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q2aopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q2afb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「公開鍵は遅いので、重い本文は速い共通鍵で送りたいから」。") +
+      "公開鍵は遅いので、長い本文をぜんぶ公開鍵で送ると時間がかかる。<b>共通鍵を一度だけ公開鍵で送り</b>、" +
+      "以降は<b>共通鍵</b>で本文をやりとりする。これで「安全」と「速さ」を両立できる。";
+    steer2('最後に、このしくみが実は身近に使われている話（下）。');
+    $("quiz2b").classList.add("on");
+  });
+});
+/* まとめ：HTTPS */
+Array.prototype.forEach.call($("q2bopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 2);
+    Array.prototype.forEach.call($("q2bopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 2) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q2bfb");
+    fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「このハイブリッド方式」。") +
+      "「https://」の s は、まさにこのしくみ（TLS）で通信を守っているという印。" +
+      "きみが毎日見ているWebサイトの安全は、公開鍵と共通鍵の合わせ技で成り立っている。";
+    steer2('最後の応用「電子署名」へ進もう。');
+    $("go2").classList.add("on");
+    $("term2").classList.add("on");
+    renderTerm2();
+  });
+});
+function renderTerm2(){
+  $("term2").innerHTML = "速い共通鍵と、鍵を安全に配れる公開鍵を組み合わせるこのしくみを <b>ハイブリッド暗号方式</b>という。" +
+    "最初に<b>公開鍵で共通鍵だけを安全に送り</b>、以降は<b>速い共通鍵</b>で本文をやりとりする。" +
+    "Webの安全な通信（<b>HTTPS / TLS</b>）は、この方式でできている。";
+}
+
+/* リセット */
+$("reset2").addEventListener("click", function(){
+  if (s2.busy) return;
+  s2 = { msg:"MEETSOON", keymade:false, distributed:false, ckmade:false, wrapped:false, sent:false, unwrapped:false, talked:false, busy:false, step:0, commonKey:4 };
+  $("msg2").disabled = false; $("msg2").value = "MEETSOON";
+  $("doc2sp").classList.add("empty"); $("doc2sp").classList.remove("flash-p","justmade"); $("c2sp").textContent = "";
+  ["doc2sc","doc2rc","doc2rp"].forEach(function(id){ var el=$(id); el.classList.add("empty"); el.classList.remove("flash-pub","flash-p","justmade"); });
+  $("c2sc").textContent = "―"; $("c2rc").textContent = "―"; $("c2rp").textContent = "―";
+  ["ki2s","ki2sc","ki2rp","ki2rs"].forEach(function(id){ var el=$(id); el.classList.add("empty2"); el.classList.remove("pop"); });
+  $("arr2s").className = "arrowmid key1 hidden";
+  $("arr2r").className = "arrowmid key1r hidden";
+  $("mk2").disabled = false;
+  ["dist2","mkck2","wrap2","sendk2","unwrap2","talk2"].forEach(function(id){ $(id).disabled = true; pulse2(id, false); });
+  $("talkline2").classList.remove("on");
+  ["tl2sp","tl2sc","tl2rc","tl2rp"].forEach(function(id){ var el=$(id); el.classList.add("empty"); el.classList.remove("flash","flash-p","justmade"); });
+  ["tl2spc","tl2scc","tl2rcc","tl2rpc"].forEach(function(id){ $(id).textContent = "―"; });
+  $("tlarr2s").className = "arrowmid key1 hidden";
+  $("tlarr2r").className = "arrowmid key1r hidden";
+  $("log2").innerHTML = '<div class="empty">まだ何もしていない。</div>';
+  ["quiz2a","quiz2b","term2"].forEach(function(id){ $(id).classList.remove("on"); });
+  ["q2a0opts","q2aopts","q2bopts"].forEach(function(id){
+    Array.prototype.forEach.call($(id).querySelectorAll("button"), function(x){ x.disabled = false; x.classList.remove("correct","wrong"); });
+  });
+  ["q2a0fb","q2afb","q2bfb"].forEach(function(id){ $(id).className = "fb"; });
+  $("q2aq").style.display = "none"; $("q2aopts").style.display = "none";
+  $("go2").classList.remove("on");
+  pulse2("mk2", true);
+  steer2('まず、受信者が <em>鍵ペアを作る</em> を押そう。');
+});
+
+/* 電子署名へ */
+$("go2").addEventListener("click", function(){ unlock(3); selectTab(3); });
+
+/* メッセージ即時反映（本文は最後に使うが、入力を反映しておく） */
+$("msg2").addEventListener("input", function(){
+  if (s2.talked) return;
+});
+
+pulse2("mk2", true);
+
+/* ============ 電子署名タブ（認証局あり・9ステップ） ============ */
+var s3 = { msg:"PAYALICE", recvDoc:"PAYALICE", keymade:false, registered:false, certed:false, hashed:false, signed:false, sent:false, cachecked:false, sigdec:false, hashedB:false, matched:false, verified:false, busy:false, step:0, sigHash:null };
+
+function simpleHash(text){
+  var h = 0;
+  for (var i = 0; i < text.length; i++){ h = (h * 31 + text.charCodeAt(i) * (i + 1)) % 1000; }
+  return ("00" + h).slice(-3);
+}
+function log3(html){
+  var box = $("log3");
+  var em = box.querySelector(".empty");
+  if (em) box.innerHTML = "";
+  s3.step++;
+  var d = document.createElement("div");
+  d.className = "logrow";
+  d.innerHTML = '<span class="n">' + s3.step + "</span><span>" + html + "</span>";
+  box.appendChild(d);
+}
+function steer3(html){ $("todo3").innerHTML = html; }
+function pulse3(id, on){ $(id).classList.toggle("pulse", on); }
+function currentMsg3(){
+  var v = ($("msg3").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (!v) v = "PAYALICE";
+  return v;
+}
+function caPing(){
+  var box = $("cabox3");
+  box.classList.remove("active"); void box.offsetWidth; box.classList.add("active");
+}
+/* 認証局へ/から、送信者や受信者との間でアイコンを飛ばす */
+function flyTo(moverId, fromL, fromT, toL, toT, glyph, cb){
+  var m = $(moverId);
+  m.textContent = glyph;
+  m.style.transition = "none";
+  m.style.left = fromL; m.style.top = fromT; m.style.opacity = "1";
+  void m.offsetWidth;
+  m.style.transition = "left .8s cubic-bezier(.4,0,.2,1),top .8s,opacity .25s";
+  m.style.left = toL; m.style.top = toT;
+  setTimeout(function(){ m.style.opacity = "0"; if (cb) cb(); }, 820);
+}
+
+/* 1) 鍵ペア作成 */
+$("mk3").addEventListener("click", function(){
+  if (s3.busy || s3.keymade) return;
+  s3.keymade = true;
+  $("mk3").disabled = true; pulse3("mk3", false);
+  $("ki3sp").classList.remove("empty2"); $("ki3sp").classList.add("pop");
+  $("ki3ss").classList.remove("empty2"); $("ki3ss").classList.add("pop");
+  $("msg3").disabled = true;
+  s3.msg = currentMsg3(); $("c3sd").textContent = s3.msg;
+  $("reg3").disabled = false;
+  log3("送信者が<b>公開鍵と秘密鍵のペア</b>を作った。", 1);
+  steer3('公開鍵を <em>認証局に登録</em> を押そう。');
+  pulse3("reg3", true);
+});
+
+/* 2) 公開鍵を認証局に登録 */
+$("reg3").addEventListener("click", function(){
+  if (s3.busy || !s3.keymade || s3.registered) return;
+  s3.busy = true; $("reg3").disabled = true; pulse3("reg3", false);
+  flyTo("mover3", "20%", "18%", "50%", "4%", "🔒", function(){
+    caPing();
+    s3.registered = true; s3.busy = false;
+    $("cert3").disabled = false;
+    log3("送信者が<b>公開鍵</b>を認証局に登録した。");
+    steer3('認証局に <em>電子証明書を発行</em> してもらおう。');
+    pulse3("cert3", true);
+  });
+});
+
+/* 3) 電子証明書を発行 */
+$("cert3").addEventListener("click", function(){
+  if (s3.busy || !s3.registered || s3.certed) return;
+  s3.busy = true; $("cert3").disabled = true; pulse3("cert3", false);
+  caPing();
+  flyTo("mover3", "50%", "6%", "20%", "34%", "📜", function(){
+    s3.certed = true; s3.busy = false;
+    $("c3scert").textContent = "本人証明";
+    var doc = $("doc3scert"); doc.classList.remove("empty"); doc.classList.add("flash", "justmade");
+    setTimeout(function(){ doc.classList.remove("flash","justmade"); }, 900);
+    $("hash3").disabled = false;
+    log3("認証局が、公開鍵を含んだ<b>電子証明書</b>（本人証明）を発行した。", 1);
+    steer3('文書の <em>ハッシュ値Aを計算</em> を押そう。');
+    pulse3("hash3", true);
+  });
+});
+
+/* 4) 送付文書のハッシュ値Aを計算 */
+$("hash3").addEventListener("click", function(){
+  if (s3.busy || !s3.certed || s3.hashed) return;
+  s3.hashed = true; $("hash3").disabled = true; pulse3("hash3", false);
+  var arr = $("ha3s"); arr.classList.remove("hidden"); arr.classList.add("reveal");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  var h = simpleHash(s3.msg);
+  $("c3sh").textContent = h;
+  var doc = $("doc3sh"); doc.classList.remove("empty"); doc.classList.add("flash-p", "justmade");
+  setTimeout(function(){ doc.classList.remove("flash-p","justmade"); }, 900);
+  // ハッシュ値の説明文を強調表示
+  var note = $("hashnote3");
+  note.classList.remove("hidden"); void note.offsetWidth; note.classList.add("pop");
+  setTimeout(function(){ note.classList.remove("pop"); }, 950);
+  $("sign3").disabled = false;
+  log3("文書をハッシュ関数にかけ、<b>ハッシュ値A「" + h + "」</b>を得た。", 1);
+  steer3('ハッシュ値Aを <em>秘密鍵で暗号化</em> して電子署名を作ろう。');
+  pulse3("sign3", true);
+});
+
+/* 5) ハッシュ値Aを秘密鍵で暗号化（電子署名を作成） */
+$("sign3").addEventListener("click", function(){
+  if (s3.busy || !s3.hashed || s3.signed) return;
+  s3.signed = true; $("sign3").disabled = true; pulse3("sign3", false);
+  var arr = $("sa3s"); arr.classList.remove("hidden"); arr.classList.add("reveal");
+  setTimeout(function(){ arr.classList.remove("reveal"); }, 520);
+  s3.sigHash = simpleHash(s3.msg);
+  $("c3ss").textContent = "🔒？？？";
+  var doc = $("doc3ss"); doc.classList.remove("empty"); doc.classList.add("flash", "justmade");
+  setTimeout(function(){ doc.classList.remove("flash","justmade"); }, 900);
+  $("send3").disabled = false;
+  log3("送信者が<b>秘密鍵</b>でハッシュ値Aを暗号化し、<b>電子署名</b>を作った。秘密鍵は本人しか持っていない。", 1);
+  steer3('<em>電子証明書・電子署名・文書を送る</em> を押そう。');
+  pulse3("send3", true);
+});
+
+/* 6) 電子証明書・電子署名・文書を送る */
+$("send3").addEventListener("click", function(){
+  if (s3.busy || !s3.signed || s3.sent) return;
+  s3.busy = true; $("send3").disabled = true; pulse3("send3", false);
+  flyTo("mover3", "28%", "56%", "72%", "56%", "📜🖊️📄", function(){
+    s3.sent = true; s3.busy = false;
+    s3.recvDoc = s3.msg;
+    $("c3rcert").textContent = "本人証明";
+    var dc = $("doc3rcert"); dc.classList.remove("empty"); dc.classList.add("flash", "justmade");
+    setTimeout(function(){ dc.classList.remove("flash","justmade"); }, 900);
+    $("c3rs").textContent = "🔒？？？";
+    var ds = $("doc3rs"); ds.classList.remove("empty"); ds.classList.add("flash", "justmade");
+    setTimeout(function(){ ds.classList.remove("flash","justmade"); }, 900);
+    $("c3rd").textContent = s3.recvDoc;
+    var dd = $("doc3rd"); dd.classList.remove("empty"); dd.classList.add("flash", "justmade");
+    setTimeout(function(){ dd.classList.remove("flash","justmade"); }, 900);
+    $("checkca3").disabled = false;
+    log3("電子証明書・電子署名・文書が受信者に届いた。");
+    steer3('受信者が <em>電子証明書の有効性を認証局に確認</em> を押そう。');
+    pulse3("checkca3", true);
+  });
+});
+
+/* 7) 電子証明書の有効性を認証局に確認 */
+$("checkca3").addEventListener("click", function(){
+  if (s3.busy || !s3.sent || s3.cachecked) return;
+  s3.busy = true; $("checkca3").disabled = true; pulse3("checkca3", false);
+  flyTo("mover3b", "80%", "34%", "50%", "6%", "📜", function(){
+    caPing();
+    flyTo("mover3b", "50%", "6%", "80%", "34%", "✓", function(){
+      s3.cachecked = true; s3.busy = false;
+      $("ki3rp").classList.remove("empty2"); $("ki3rp").classList.add("pop");
+      $("decsig3").disabled = false;
+      log3("受信者が認証局に電子証明書の<b>有効性を確認</b>し、正しい<b>公開鍵</b>を取り出した。", 1);
+      steer3('<em>公開鍵で電子署名を復号</em> して、ハッシュ値Aを取り出そう。');
+      pulse3("decsig3", true);
+    });
+  });
+});
+
+/* 8) 公開鍵で電子署名を復号（ハッシュ値Aを得る） */
+$("decsig3").addEventListener("click", function(){
+  if (s3.busy || !s3.cachecked || s3.sigdec) return;
+  s3.sigdec = true; $("decsig3").disabled = true; pulse3("decsig3", false);
+  var capA = $("capA"); capA.classList.remove("hidden"); capA.classList.add("reveal");
+  var arrA = $("arrA"); arrA.classList.remove("hidden"); arrA.classList.add("reveal");
+  setTimeout(function(){ arrA.classList.remove("reveal"); capA.classList.remove("reveal"); }, 520);
+  $("vhashA").textContent = s3.sigHash; $("vhashA").className = "content";
+  var da = $("doc3rha"); da.classList.remove("empty"); da.classList.add("flash-p", "justmade");
+  setTimeout(function(){ da.classList.remove("flash-p","justmade"); }, 900);
+  $("hashb3").disabled = false;
+  log3("受信者が<b>公開鍵</b>で電子署名を復号し、<b>ハッシュ値A「" + s3.sigHash + "」</b>を取り出した。公開鍵で開けた＝本人が秘密鍵で作った証拠。", 1);
+  steer3('次に <em>文書からハッシュ値Bを得る</em> を押そう。');
+  pulse3("hashb3", true);
+});
+
+/* 9) 文書からハッシュ値Bを得る */
+$("hashb3").addEventListener("click", function(){
+  if (s3.busy || !s3.sigdec || s3.hashedB) return;
+  s3.hashedB = true; $("hashb3").disabled = true; pulse3("hashb3", false);
+  var capB = $("capB"); capB.classList.remove("hidden"); capB.classList.add("reveal");
+  var arrB = $("arrB"); arrB.classList.remove("hidden"); arrB.classList.add("reveal");
+  setTimeout(function(){ arrB.classList.remove("reveal"); capB.classList.remove("reveal"); }, 520);
+  var hB = simpleHash(s3.recvDoc);
+  $("vhashB").textContent = hB; $("vhashB").className = "content";
+  var db = $("doc3rhb"); db.classList.remove("empty"); db.classList.add("flash-p", "justmade");
+  setTimeout(function(){ db.classList.remove("flash-p","justmade"); }, 900);
+  $("match3").disabled = false;
+  log3("受信者が、届いた文書から<b>ハッシュ値B「" + hB + "」</b>を計算した。", 1);
+  steer3('最後に <em>A＝Bであることを確認</em> を押そう。');
+  pulse3("match3", true);
+});
+
+/* 10) A＝Bであることを確認 */
+$("match3").addEventListener("click", function(){
+  if (s3.busy || !s3.hashedB || s3.matched) return;
+  s3.matched = true; s3.verified = true;
+  $("match3").disabled = true; pulse3("match3", false);
+  var match = ($("vhashA").textContent === $("vhashB").textContent);
+  $("vhashA").className = "content " + (match ? "match" : "nomatch");
+  $("vhashB").className = "content " + (match ? "match" : "nomatch");
+  $("doc3rha").classList.toggle("nomatchbox", !match);
+  $("doc3rhb").classList.toggle("nomatchbox", !match);
+  var res = $("vresult3");
+  res.className = "vresult on " + (match ? "ok" : "ng");
+  res.textContent = match ? "A＝B ならば文書が改ざんされていない証明になる" : "✕ A≠B ― 改ざんされている！";
+  log3("ハッシュ値AとBをくらべた → <b>" + (match ? "A＝B（本物・改ざんなし）" : "A≠B（改ざん検知）") + "</b>。もし途中で文書が書きかえられていたら、Bが変わってA≠Bになり、改ざんが分かる。", 1);
+  steer3('完成！ 下の <em>確認クイズ</em> に答えよう。');
+  $("quiz3a").classList.add("on");
+});
+
+/* 確認クイズ Q1 */
+Array.prototype.forEach.call($("q3a0opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q3a0opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q3a0fb"); fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「送信者だけが持つ秘密鍵」。") +
+      "署名は<b>送信者の秘密鍵</b>で作る。秘密鍵は本人しか持たないから、公開鍵で開けたなら「本人が作った」と分かる。（秘密鍵＝自分だけが持っている印鑑）";
+    $("q3aq").style.display = "block"; $("q3aopts").style.display = "flex";
+    steer3('確認クイズの2問目に答えよう。');
+  });
+});
+/* 確認クイズ Q2 */
+Array.prototype.forEach.call($("q3aopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q3aopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q3afb"); fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「ハッシュ値AとBがずれて、検証に失敗する」。") +
+      "文書が変わればハッシュ値Bも変わる。署名から取り出したAと合わなくなる（A≠B）ので、改ざんが分かる。";
+    $("q3a2q").style.display = "block"; $("q3a2opts").style.display = "flex";
+    steer3('確認クイズの3問目に答えよう。');
+  });
+});
+/* 確認クイズ Q3 */
+Array.prototype.forEach.call($("q3a2opts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q3a2opts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q3a2fb"); fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「認証局が発行した電子証明書で確かめる」。") +
+      "「その公開鍵がたしかに本人のものだ」と、信頼できる第三者＝<b>認証局（CA）</b>が保証する。その保証書が<b>電子証明書</b>。";
+    steer3('最後に、電子署名のまとめ（下）。');
+    $("quiz3b").classList.add("on");
+  });
+});
+/* まとめ */
+Array.prototype.forEach.call($("q3bopts").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){
+    if (b.disabled) return;
+    var ok = (+b.getAttribute("data-k") === 1);
+    Array.prototype.forEach.call($("q3bopts").querySelectorAll("button"), function(x){
+      x.disabled = true;
+      if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+      else if (x === b) x.classList.add("wrong");
+    });
+    var fb = $("q3bfb"); fb.className = "fb on " + (ok ? "y" : "n");
+    fb.innerHTML = (ok ? "そのとおり。" : "正解は「本人性と改ざん検知」。") +
+      "電子署名は中身を<b>秘密にする</b>ものではない（それは暗号化の役目）。保証するのは<b>本人が作ったこと</b>と<b>書きかえられていないこと</b>。";
+    steer3('おつかれさま！ 4つの方式をふりかえろう。');
+    $("go3").classList.add("on");
+    $("term3").classList.add("on"); renderTerm3();
+  });
+});
+function renderTerm3(){
+  $("term3").innerHTML = "秘密鍵で暗号化し、公開鍵で復号することで「本人が作った」と証明するしくみを <b>電子署名</b> という。" +
+    "文書の“指紋”である <b>ハッシュ値</b> を使うことで、<b>改ざんの検知</b> もできる。" +
+    "そして公開鍵が本物だと保証するのが <b>認証局（CA）</b> と、それが発行する <b>電子証明書</b>。" +
+    "この4つ目のしくみが、これまでの暗号化技術を「本人証明」に応用したもの。";
+}
+
+/* リセット */
+$("reset3").addEventListener("click", function(){
+  if (s3.busy) return;
+  s3 = { msg:"PAYALICE", recvDoc:"PAYALICE", keymade:false, registered:false, certed:false, hashed:false, signed:false, sent:false, cachecked:false, sigdec:false, hashedB:false, matched:false, verified:false, busy:false, step:0, sigHash:null };
+  $("msg3").disabled = false; $("msg3").value = "PAYALICE"; $("c3sd").textContent = "PAYALICE";
+  ["doc3sh","doc3ss","doc3scert","doc3rcert","doc3rs","doc3rd","doc3rha","doc3rhb"].forEach(function(id){ var el=$(id); el.classList.add("empty"); el.classList.remove("flash","flash-p","justmade","nomatchbox"); });
+  $("c3sh").textContent = "―"; $("c3ss").textContent = "―"; $("c3scert").textContent = "―"; $("c3rcert").textContent = "―"; $("c3rs").textContent = "―"; $("c3rd").textContent = "―";
+  ["ki3sp","ki3ss","ki3rp"].forEach(function(id){ var el=$(id); el.classList.add("empty2"); el.classList.remove("pop"); });
+  $("ha3s").className = "hasharrow hidden"; $("sa3s").className = "signarrow hidden";
+  $("arrA").className = "signarrow hidden"; $("arrB").className = "signarrow hidden";
+  $("capA").className = "rhash-cap hidden"; $("capB").className = "rhash-cap hidden";
+  $("hashnote3").classList.add("hidden"); $("hashnote3").classList.remove("pop");
+  $("mk3").disabled = false;
+  ["reg3","cert3","hash3","sign3","send3","checkca3","decsig3","hashb3","match3"].forEach(function(id){ $(id).disabled = true; pulse3(id, false); });
+  $("vhashA").textContent = "―"; $("vhashB").textContent = "―"; $("vhashA").className = "content"; $("vhashB").className = "content";
+  $("vresult3").className = "vresult";
+  $("log3").innerHTML = '<div class="empty">まだ何もしていない。</div>';
+  ["quiz3a","quiz3b","term3"].forEach(function(id){ $(id).classList.remove("on"); });
+  ["q3a0opts","q3aopts","q3a2opts","q3bopts"].forEach(function(id){
+    Array.prototype.forEach.call($(id).querySelectorAll("button"), function(x){ x.disabled = false; x.classList.remove("correct","wrong"); });
+  });
+  ["q3a0fb","q3afb","q3a2fb","q3bfb"].forEach(function(id){ $(id).className = "fb"; });
+  $("q3aq").style.display = "none"; $("q3aopts").style.display = "none";
+  $("q3a2q").style.display = "none"; $("q3a2opts").style.display = "none";
+  $("go3").classList.remove("on");
+  pulse3("mk3", true);
+  steer3('まず、送信者が <em>鍵ペアを作る</em> を押そう。');
+});
+
+$("go3").addEventListener("click", function(){ unlock(4); selectTab(4); if (window.scrollTo) { try { window.scrollTo({top:0,behavior:"smooth"}); } catch(e){} } });
+
+/* ふりかえりタブ内「もう一度見る」ジャンプ */
+Array.prototype.forEach.call($("recapJump").querySelectorAll("button"), function(b){
+  b.addEventListener("click", function(){ selectTab(+b.getAttribute("data-t")); if (window.scrollTo) { try { window.scrollTo({top:0,behavior:"smooth"}); } catch(e){} } });
+});
+
+$("msg3").addEventListener("input", function(){
+  if (s3.keymade) return;
+  var v = ($("msg3").value || "").toUpperCase().replace(/[^A-Z]/g, "");
+  $("c3sd").textContent = v || "（未入力）";
+});
+
+pulse3("mk3", true);
+
+
+
+
+</script>
+</body>
+</html>

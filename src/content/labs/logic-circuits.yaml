@@ -1,0 +1,15 @@
+title: 論理回路
+subtitle: 足し算を回路で作る
+catch: スイッチと電球から始めて、足し算をする回路を自分で組み立てる。
+unit: 3
+topic: コンピュータが計算するしくみ
+order: 1
+learn:
+  - AND・OR・NOT・XOR の論理ゲートと、スイッチのつなぎ方の関係
+  - 真理値表の読み方
+  - 半加算器と全加算器で、コンピュータが2進法の足し算をするしくみ
+teacher:
+  tips:
+    - 3つの STEP に分かれていて、確認クイズに答えると次の STEP に進めます
+    - 右上の「タブのロックを解除」で、すべての STEP をすぐに開けます
+oldUrl: https://zeyo-1.github.io/Logic-Circuits/

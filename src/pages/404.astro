@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import { href } from '../lib/catalog';
+---
+
+<Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。">
+  <div class="wrap prose">
+    <h1 class="page-h">ページが見つかりません</h1>
+    <p>URLがまちがっているか、ページの場所が変わった可能性があります。</p>
+    <p><a href={href()}>教材一覧</a>から探してください。</p>
+  </div>
+</Base>
+
+<style>
+  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
+</style>

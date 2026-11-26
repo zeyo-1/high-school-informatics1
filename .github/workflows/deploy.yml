@@ -1,0 +1,58 @@
+# main ブランチに push されるたびに、点検 → ビルド → GitHub Pages に公開する
+# 最初の1回だけ、リポジトリの Settings → Pages → Build and deployment → Source を
+# 「GitHub Actions」にしておく
+name: GitHub Pages に公開
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # Actions タブから手動でも実行できる
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ファイルを取り出す
+        uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 依存パッケージをインストール
+        run: npm ci
+
+      # きちゅうの data.js などを書きまちがえたときに、公開前に気づけるようにする
+      - name: きちゅうのシミュレーションが動くか確認（2000匹分）
+        run: npm test
+
+      # 教材データの書きまちがい・リンク切れ・外部サイトからの読み込みがあると止まる
+      - name: ビルドとサイトの点検
+        run: npm run build
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 公開する
+        id: deployment
+        uses: actions/deploy-pages@v5

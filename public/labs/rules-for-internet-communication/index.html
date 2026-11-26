@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>パケットの旅 ― データはどう包まれるか</title>
+<style>
+:root{
+  --ink:#14162B; --ink2:#2B3050; --muted:#6B7290; --faint:#9AA0BC;
+  --bg:#F6F7FC; --surface:#FFFFFF; --sunk:#F1F3FA;
+  --line:#E4E7F2; --line2:#D3D8EA;
+  --accent:#5B5BD6; --accent-bg:#EEEDFC; --accent-dk:#3F3FAF;
+  --data:#0E9E8F; --data-bg:#E4F6F3;
+  --tcp:#7C5CD6; --tcp-bg:#F0EBFD;
+  --ip:#CC6F26; --ip-bg:#FBF0E4;
+  --frame:#5A6484; --frame-bg:#EDEFF6;
+  --ok:#0E8A6A; --ok-bg:#E3F5EE;
+  --warn:#C4552C; --warn-bg:#FBEDE7;
+  --r:14px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.6}
+.wrap{max-width:1080px;margin:0 auto;padding:18px 20px 40px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ===== 波打つ強調リング（安全な情報通信.html と同じ仕様） ===== */
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(91,91,214,.6)}70%{box-shadow:0 0 0 12px rgba(91,91,214,0)}100%{box-shadow:0 0 0 0 rgba(91,91,214,0)}}
+@keyframes pulse-ok{0%{box-shadow:0 0 0 0 rgba(14,138,106,.6)}70%{box-shadow:0 0 0 12px rgba(14,138,106,0)}100%{box-shadow:0 0 0 0 rgba(14,138,106,0)}}
+
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+h1{font-size:24px;margin:0;letter-spacing:-.02em;font-weight:700}
+.ghost{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);
+  font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px}
+.ghost[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+.ghost:disabled{cursor:default;opacity:.85}
+
+/* ===== パネル ===== */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:14px 18px;margin-bottom:12px;position:relative}
+.ttl{font-size:15px;margin:0 0 3px;font-weight:700;color:var(--ink)}
+.lead{font-size:12.5px;color:var(--muted);margin:0;line-height:1.6}
+.lead b{color:var(--ink2);font-weight:700}
+
+/* ===== やること（黒い帯） ===== */
+.steer{background:var(--ink);color:#fff;border-radius:12px;padding:9px 14px;margin-top:12px;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.steer .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;
+  background:var(--accent);color:#fff;flex:none}
+.steer .txt{font-size:14px;font-weight:700;flex:1;min-width:200px;line-height:1.5}
+.steer .txt .hi{color:#FFC24B}
+.steer .ct{font-family:var(--mono);font-size:11.5px;color:rgba(255,255,255,.55);flex:none}
+
+.field{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.field label{font-size:12px;font-weight:700;color:var(--muted)}
+#msg{font-size:15px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;
+  width:270px;max-width:100%;background:var(--surface)}
+#msg::placeholder{color:var(--faint)}
+#msg.hl{border-color:var(--accent);animation:pulse 1.7s ease-out infinite}
+
+/* ===== ボタン ===== */
+.primary{background:var(--accent);color:#fff;border:none;font-size:14px;font-weight:700;
+  padding:10px 20px;border-radius:10px}
+.primary:hover:not(:disabled){background:var(--accent-dk)}
+.primary:disabled{background:var(--line2);color:#fff;cursor:default}
+.primary.pulse{animation:pulse 1.7s ease-out infinite}
+.advance{background:var(--ok);color:#fff;border:none;font-size:14px;font-weight:700;
+  padding:10px 18px;border-radius:10px}
+.advance:hover:not(:disabled){background:#0B7458}
+.advance:disabled{background:var(--line2);cursor:default}
+.advance.pulse{animation:pulse-ok 1.7s ease-out infinite}
+.back{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);
+  font-size:14px;font-weight:700;padding:10px 16px;border-radius:10px}
+.back:hover:not(:disabled){background:var(--sunk)}
+.back:disabled{opacity:.45;cursor:default}
+#go[hidden],#advance[hidden],#back[hidden],#speedWrap[hidden],#pause[hidden]{display:none}
+
+.opts{display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap;margin-top:12px;
+  padding-top:12px;border-top:1px solid var(--line)}
+.opt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);font-weight:700}
+.seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:none;background:transparent;color:var(--muted);font-size:13px;font-weight:600;
+  padding:6px 13px;border-radius:8px}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);
+  box-shadow:0 1px 2px rgba(20,22,43,.10)}
+.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--ink2);
+  padding:5px 8px;border-radius:8px}
+.chk input{width:15px;height:15px;accent-color:var(--accent)}
+.chk.hl{background:var(--accent-bg);color:var(--accent-dk);animation:pulse 1.7s ease-out infinite}
+.reset{background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;
+  text-decoration:underline;margin-left:auto}
+.reset:hover{color:var(--ink2)}
+
+/* ===== ステージ ===== */
+.stage{position:relative;background:var(--sunk);border:1px solid var(--line);
+  border-radius:14px;padding:12px 14px 14px;margin-top:12px}
+@keyframes shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}
+  30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}
+.stage.shake{animation:shake .5s}
+.stage.noTransition *{transition:none !important;animation:none !important}
+.cols{display:flex;gap:16px}
+.col{flex:1;min-width:0}
+.colhead{font-size:12px;font-weight:700;color:var(--faint);letter-spacing:.06em;
+  text-transform:uppercase;margin-bottom:6px}
+.tray{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  padding:7px 9px;min-height:40px;margin-bottom:10px}
+.tray .lbl{font-size:11px;color:var(--faint);font-weight:600;margin-bottom:4px}
+.chunk{display:inline-block;font-size:12.5px;font-weight:600;background:var(--sunk);
+  border:1px solid var(--line2);border-radius:7px;padding:4px 8px;margin:0 4px 4px 0}
+.chunk .n{font-family:var(--mono);color:var(--faint);margin-right:5px;font-size:11px}
+.chunk.gone{opacity:.35}
+.chunk.sorted{animation:flash .5s ease}
+@keyframes flash{0%{background:var(--accent-bg);border-color:#C9C7F3}100%{background:var(--sunk);border-color:var(--line2)}}
+.ipchip{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:2px 7px;margin-left:6px;letter-spacing:0;text-transform:none}
+@keyframes lostpulse{0%,100%{box-shadow:0 0 0 0 rgba(196,85,44,.5)}50%{box-shadow:0 0 0 6px rgba(196,85,44,0)}}
+.chunk.lost{background:var(--warn-bg);border-color:#E0A088;color:var(--warn);font-weight:700;
+  animation:lostpulse 1.4s ease-out infinite}
+
+.band{border:1px solid var(--line);border-left:3px solid var(--line2);border-radius:10px;
+  padding:8px 12px;min-height:46px;background:var(--surface);margin-bottom:6px;
+  transition:background .2s,border-color .2s}
+.band:last-child{margin-bottom:0}
+.band .role{font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.band .official{font-size:11px;color:var(--muted);margin-top:1px;display:none;font-family:var(--mono)}
+body.names .band .official{display:block}
+/* パケットが今いる層を、その層で足すヘッダと同じ色で点灯 */
+.band.l0.lit{background:var(--data-bg);border-color:var(--data);border-left-color:var(--data)}
+.band.l1.lit{background:var(--tcp-bg);border-color:var(--tcp);border-left-color:var(--tcp)}
+.band.l2.lit{background:var(--ip-bg);border-color:var(--ip);border-left-color:var(--ip)}
+.band.l3.lit{background:var(--frame-bg);border-color:var(--frame);border-left-color:var(--frame)}
+
+.packet{position:absolute;left:0;top:0;display:flex;align-items:stretch;gap:3px;opacity:0;
+  pointer-events:none;z-index:6;transition:transform .5s cubic-bezier(.4,0,.2,1),opacity .25s}
+.sg{display:flex;flex-direction:column;justify-content:center;padding:6px 9px;border-radius:8px;
+  border:1px solid;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;
+  box-shadow:0 2px 8px rgba(20,22,43,.10)}
+.sg span{font-family:var(--mono);font-weight:500;font-size:10px;opacity:.9;margin-top:1px}
+.sg.data{background:var(--data-bg);border-color:var(--data);color:#06483F;font-size:14px;padding:6px 12px}
+.sg.tcp{background:var(--tcp-bg);border-color:var(--tcp);color:#3B2A82}
+.sg.ip{background:var(--ip-bg);border-color:var(--ip);color:#7C4210}
+.sg.frame{background:var(--frame-bg);border-color:var(--frame);color:#333A57}
+.sg.pop{animation:pop .34s cubic-bezier(.34,1.4,.5,1)}
+@keyframes pop{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
+.packet.drop{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.55)}
+
+/* ===== ポップアップ（消失／受信結果）＝次へ進むまで残す ===== */
+.lostdim,.resultdim{position:absolute;inset:0;z-index:8;pointer-events:none;border-radius:14px;
+  animation:dimin .3s ease both}
+.lostdim{background:rgba(196,85,44,.12)}
+.resultdim{background:rgba(14,138,106,.12)}
+@keyframes dimin{from{opacity:0}to{opacity:1}}
+.lostpopup,.resultpopup{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;
+  pointer-events:auto;background:var(--surface);border-radius:14px;padding:15px 24px;text-align:center;
+  max-width:88%;box-shadow:0 14px 34px rgba(20,22,43,.24);
+  animation:popupin .42s cubic-bezier(.2,.8,.3,1.25) both}
+.lostpopup{border:2px solid var(--warn)}
+.resultpopup{border:2px solid var(--ok)}
+.lostpopup .pi{font-size:30px;line-height:1}
+.lostpopup .pt{font-size:16px;font-weight:800;color:var(--warn);margin-top:6px}
+.lostpopup .ps{font-size:12px;font-weight:600;color:var(--muted);margin-top:4px;line-height:1.5}
+.resultpopup .pt{font-size:11.5px;font-weight:800;color:var(--ok)}
+.resultpopup .pv{font-size:20px;font-weight:800;color:var(--ink);margin-top:5px;letter-spacing:-.01em}
+.popnext{margin-top:12px;background:var(--ok);color:#fff;border:none;font-size:13.5px;font-weight:800;
+  padding:9px 18px;border-radius:9px;animation:pulse-ok 1.5s ease-out infinite}
+.popnext:hover{background:#0B7458}
+@keyframes popupin{0%{opacity:0;transform:translate(-50%,-50%) scale(.55)}
+  60%{opacity:1;transform:translate(-50%,-50%) scale(1.07)}
+  100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+
+.hintline{font-size:12px;color:var(--muted);margin-top:10px}
+.kbd{font-family:var(--mono);font-size:11px;background:var(--surface);border:1px solid var(--line2);
+  border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--muted)}
+
+/* ===== 復元結果ポップアップは上のポップアップ群で定義 ===== */
+
+/* ===== やりとりの記録 ===== */
+.logbox{margin-top:14px}
+.logttl{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:7px}
+.log{border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:260px;background:var(--surface)}
+.logrow{font-size:12.5px;line-height:1.55;padding:7px 12px;border-top:1px solid var(--line);
+  color:var(--ink2);display:flex;gap:9px;align-items:baseline}
+.logrow:first-child{border-top:none}
+.logrow .n{flex:none;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--accent-bg);
+  color:var(--accent-dk);font-size:11px;font-weight:700;text-align:center;line-height:18px}
+.logrow .lt{flex:1;min-width:0}
+.log .empty{font-size:12.5px;color:var(--faint);padding:10px 12px}
+
+/* ===== 確認クイズ ===== */
+.quizbox{margin-top:14px;border-radius:12px;padding:16px 17px;display:none;
+  background:var(--accent-bg);border:1px solid #C9C7F3}
+.quizbox.on{display:block}
+.quizbox .qh{font-size:13px;font-weight:800;margin-bottom:4px;display:flex;align-items:center;gap:7px;color:var(--accent-dk)}
+.quizbox .qt{font-size:14px;font-weight:700;color:var(--ink);margin-bottom:11px;line-height:1.6}
+.qopts{display:flex;flex-direction:column;gap:8px}
+.qopts button{background:var(--surface);border:1px solid var(--line2);border-radius:10px;
+  padding:11px 14px;font-size:13.5px;font-weight:600;text-align:left;display:flex;align-items:center}
+.qopts button:hover:not(:disabled){border-color:var(--accent)}
+.qopts button:disabled{cursor:default}
+.qopts button.correct{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.qopts button.wrong{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.qopts button.correct::before,.qopts button.wrong::before{
+  display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
+  border-radius:50%;margin-right:9px;font-size:13px;font-weight:800;flex:none}
+.qopts button.correct::before{content:"○";background:var(--ok);color:#fff}
+.qopts button.wrong::before{content:"✕";background:var(--warn);color:#fff}
+.fb{font-size:13px;line-height:1.7;margin-top:11px;padding:11px 13px;border-radius:10px;display:none}
+.fb.on{display:block}
+.fb.y{background:var(--ok-bg);color:var(--ok)}
+.fb.n{background:var(--ok-bg);color:var(--ink2);border:1px solid #BCD9C4}
+.fb b{font-weight:800}
+.reveal-box{border-radius:12px;padding:14px 16px;margin-top:14px;display:none;line-height:1.8;
+  background:var(--surface);border:1px solid var(--line);color:var(--ink2);font-size:13px}
+.reveal-box.on{display:block}
+.reveal-box b{color:var(--accent-dk);font-weight:800}
+
+@media (max-width:820px){
+  .cols{flex-direction:column} h1{font-size:22px} #msg{width:100%}
+  .packet{position:static;opacity:1!important;transform:none!important;margin-top:12px;flex-wrap:wrap}
+}
+@media (prefers-reduced-motion:reduce){
+  .packet{transition:none} .sg.pop{animation:none}
+  .stage.shake{animation:none} .lostpopup,.lostdim,.resultpopup,.resultdim,.popnext{animation:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>パケットの旅</h1>
+  </div>
+  <button class="ghost" id="nameToggle" aria-pressed="false">層の名前をあかす</button>
+</header>
+
+<div class="panel">
+  <h2 class="ttl">打ち込んだ文が、パケットになって届くまで</h2>
+  <p class="lead">文はいくつかに分けられ、番号・あて先・運ぶための包みで<b>何重にも包まれて</b>送られる。届いた側は包みを外し、番号順に並べて元の文にもどす。</p>
+
+  <div class="steer">
+    <span class="badge">やること</span>
+    <span class="txt" id="now">送りたい文を決めて、「送信する」を押そう。</span>
+    <span class="ct" id="count"></span>
+  </div>
+
+  <div class="field">
+    <label for="msg">送りたい文</label>
+    <input id="msg" maxlength="30" value="あしたコンパスを持ってきて" placeholder="30文字まで">
+    <button class="primary" id="go">送信する</button>
+    <button class="advance" id="advance" disabled hidden>次へ進む →</button>
+    <button class="back" id="back" disabled hidden>← 前へ戻る</button>
+  </div>
+  <div class="opts">
+    <div class="opt">進め方
+      <div class="seg" role="group" aria-label="進め方">
+        <button id="mAuto" aria-pressed="false">自動</button>
+        <button id="mManual" aria-pressed="true">手動</button>
+      </div>
+    </div>
+    <div class="opt" id="speedWrap">速さ
+      <div class="seg" role="group" aria-label="速さ">
+        <button class="sp" data-v="900" aria-pressed="true">ゆっくり</button>
+        <button class="sp" data-v="600" aria-pressed="false">ふつう</button>
+        <button class="sp" data-v="360" aria-pressed="false">はやい</button>
+      </div>
+    </div>
+    <label class="chk" id="chkDrop"><input type="checkbox" id="drop">途中で1つ抜け落ちる</label>
+    <button class="ghost" id="pause" disabled>一時停止</button>
+    <button class="reset" id="reset">最初から</button>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="cols">
+    <div class="col">
+      <div class="colhead">送る側 <span class="ipchip">192.168.0.3</span></div>
+      <div class="tray"><div class="lbl">これから送るもの</div><div id="qSend"></div></div>
+      <div id="colSend"></div>
+    </div>
+    <div class="col">
+      <div class="colhead">受け取る側 <span class="ipchip">192.168.0.7</span></div>
+      <div class="tray"><div class="lbl">受け取ったもの</div><div id="qRecv"></div></div>
+      <div id="colRecv"></div>
+    </div>
+  </div>
+  <div class="packet" id="packet"></div>
+</div>
+
+<div class="hintline" id="hintline" hidden><span class="kbd">←</span> 戻る　<span class="kbd">Enter</span> <span class="kbd">Space</span> <span class="kbd">→</span> 進む</div>
+
+<div class="logbox">
+  <div class="logttl">やりとりの記録</div>
+  <div class="log">
+    <div id="logList"></div>
+    <div class="empty" id="logNone">まだ何も起きていません。</div>
+  </div>
+</div>
+
+<div class="quizbox" id="quiz">
+  <div class="qh">✅ 確認クイズ</div>
+
+  <div class="qt">送りたい文は、どうやって相手に送られた？</div>
+  <div class="qopts" id="quizQ1">
+    <button data-k="0">1つの大きなかたまりのまま、一度に送った</button>
+    <button data-k="1">いくつかに分けて、1つずつ送った</button>
+    <button data-k="0">文字をすべて暗号に変えてから送った</button>
+  </div>
+  <div class="fb" id="quizF1"></div>
+
+  <div class="qt" id="quizQ2q" style="display:none;margin-top:16px;border-top:1px solid #C9C7F3;padding-top:15px">それぞれのパケットに「番号」をつけたのは、なぜ？</div>
+  <div class="qopts" id="quizQ2" style="display:none">
+    <button data-k="0">文を短くして、通信を速くするため</button>
+    <button data-k="0">他人に中身を読まれないようにするため</button>
+    <button data-k="1">バラバラの順で届いても、正しい順に並べ直せるようにするため</button>
+  </div>
+  <div class="fb" id="quizF2"></div>
+
+  <div class="qt" id="quizQ3q" style="display:none;margin-top:16px;border-top:1px solid #C9C7F3;padding-top:15px">パケットが1つ、途中で消えてしまったとき、どうなった？</div>
+  <div class="qopts" id="quizQ3" style="display:none">
+    <button data-k="0">気づかれず、欠けたままの文が表示された</button>
+    <button data-k="1">番号の抜けに気づいて、その1つだけ送り直してもらった</button>
+    <button data-k="0">最初から全部のパケットを送り直した</button>
+  </div>
+  <div class="fb" id="quizF3"></div>
+
+  <div class="reveal-box" id="quizTerm"></div>
+</div>
+
+</div>
+
+<script>
+var LAYERS = [
+  {role:"何を送るか", official:"アプリケーション層"},
+  {role:"届いたかを見る", official:"トランスポート層"},
+  {role:"どこへ運ぶかを決める", official:"インターネット層"},
+  {role:"実際に運ぶ", official:"ネットワークインタフェース層"}
+];
+var CHUNK = 6, SRC = "192.168.0.3", DEST = "192.168.0.7", NEXTHOP = "となりの機器";
+var sendBands = [], recvBands = [];
+
+/* やること（黒帯）の定型メッセージ */
+var STEER = {
+  start:  '送りたい文を決めて、<span class="hi">「送信する」</span>を押そう。',
+  run1:   '<span class="hi">「次へ進む→」</span>を押して、データがどのように送られるか確認しよう。',
+  ask:    'パケットが<span class="hi">途中で消えてしまった場合</span>の挙動を確認しよう。<span class="hi">「途中で1つ抜け落ちる」にチェック</span>を入れて、もう一度<span class="hi">「送信する」</span>を押そう。',
+  run2:   '<span class="hi">「次へ進む→」</span>を押して、パケットが途中で消えてしまった場合の挙動を確認しよう。',
+  quiz:   '下の<span class="hi">「確認クイズ」</span>に答えよう。',
+  done:   '<span class="hi">おつかれさま！</span> これがパケットの旅。'
+};
+
+function $(id){ return document.getElementById(id); }
+
+function buildCol(el, arr){
+  LAYERS.forEach(function(L, idx){
+    var d = document.createElement("div");
+    d.className = "band l" + idx;
+    d.innerHTML = '<div class="role">' + L.role + '</div><div class="official">' + L.official + '</div>';
+    el.appendChild(d); arr.push(d);
+  });
+}
+buildCol($("colSend"), sendBands);
+buildCol($("colRecv"), recvBands);
+
+var stage = $("stage");
+var packet = $("packet");
+var st = {running:false, paused:false, mode:"auto", speed:900, timer:null,
+          queue:[], idx:0, parts:[], wasDrop:false, awaitDrop:false,
+          ended:false, quizOpen:false, replaying:false, gate:false};
+var logSeq = 0;
+
+function steer(s){ $("now").innerHTML = s; }
+function log(s){
+  logSeq++;
+  var row = document.createElement("div"); row.className = "logrow";
+  var n = document.createElement("span"); n.className = "n"; n.textContent = logSeq;
+  var t = document.createElement("span"); t.className = "lt"; t.textContent = s;
+  row.appendChild(n); row.appendChild(t);
+  var list = $("logList"); list.appendChild(row);
+  $("logNone").style.display = "none";
+  var box = list.parentNode; box.scrollTop = box.scrollHeight;
+}
+function litOnly(b){
+  sendBands.concat(recvBands).forEach(function(x){ x.classList.remove("lit"); });
+  if (b) b.classList.add("lit");
+}
+function splitText(t){
+  var a = [], i;
+  for (i = 0; i < t.length; i += CHUNK) a.push(t.substr(i, CHUNK));
+  return a;
+}
+function drawPacket(p, added){
+  var h = "";
+  if (p.frame) h += '<div class="sg frame' + (added==="frame"?" pop":"") + '">フレームヘッダ<span>次は ' + NEXTHOP + '</span></div>';
+  if (p.ip)    h += '<div class="sg ip' + (added==="ip"?" pop":"") + '">IPヘッダ<span>あて先 ' + DEST + '</span><span>送信元 ' + SRC + '</span></div>';
+  if (p.tcp)   h += '<div class="sg tcp' + (added==="tcp"?" pop":"") + '">TCPヘッダ<span>番号 ' + p.no + '/' + p.total + '</span></div>';
+  h += '<div class="sg data">' + p.text + '</div>';
+  if (p.frame) h += '<div class="sg frame' + (added==="frame"?" pop":"") + '">トレーラ<span>誤りチェック</span></div>';
+  packet.innerHTML = h;
+}
+function moveTo(band){
+  var a = band.getBoundingClientRect(), b = stage.getBoundingClientRect();
+  var x = a.left - b.left + a.width/2 - packet.offsetWidth/2;
+  var y = a.top - b.top + a.height/2 - packet.offsetHeight/2;
+  packet.style.setProperty("--dx", x + "px");
+  packet.style.setProperty("--dy", y + "px");
+  packet.style.transform = "translate(" + x + "px," + y + "px)";
+}
+function clearBurst(){
+  Array.prototype.forEach.call(stage.querySelectorAll(".lostpopup,.lostdim,.resultpopup,.resultdim"), function(el){
+    if (el.parentNode) el.parentNode.removeChild(el);
+  });
+}
+function showPopup(no){
+  var dim = document.createElement("div"); dim.className = "lostdim";
+  var el = document.createElement("div"); el.className = "lostpopup";
+  el.innerHTML = '<div class="pi">📦💥</div>' +
+                 '<div class="pt">パケット' + no + ' が消えた！</div>' +
+                 '<div class="ps">運ばれる途中で消失。番号の抜けから、あとで気づいて送り直してもらえる。</div>' +
+                 '<button class="popnext" type="button">次へ進む →</button>';
+  stage.appendChild(dim); stage.appendChild(el);
+  el.querySelector(".popnext").addEventListener("click", popNext);
+}
+function showResultPopup(text){
+  var dim = document.createElement("div"); dim.className = "resultdim";
+  var el = document.createElement("div"); el.className = "resultpopup";
+  el.innerHTML = '<div class="pt">受け取った人に表示された文</div>' +
+                 '<div class="pv"></div>' +
+                 '<button class="popnext" type="button">次へ進む →</button>';
+  el.querySelector(".pv").textContent = text;
+  stage.appendChild(dim); stage.appendChild(el);
+  el.querySelector(".popnext").addEventListener("click", popNext);
+}
+function sendChunks(){ return $("qSend").children; }
+
+/* 直前に実行したステップに応じて、次へ進むまでポップアップを残す */
+function renderEmphasis(){
+  clearBurst();
+  var last = st.idx >= 1 ? st.queue[st.idx-1] : null;
+  if (!last) return;
+  if (last.drop) showPopup(last.no);
+  else if (last.result) showResultPopup(last.text);
+}
+
+function buildQueue(text, dropOn){
+  var parts = st.parts, total = parts.length;
+  var lostNo = (dropOn && total >= 2) ? 2 : 0;
+  var q = [];
+
+  q.push({w:1, fn:function(){
+    litOnly(null);
+    log("送りたい文「" + text + "」を、" + total + " 個のパケットに分けた。");
+  }});
+
+  function runOne(i, resend){
+    var p = {text:parts[i], no:i+1, total:total, tcp:false, ip:false, frame:false};
+    var head = "パケット" + p.no + "：";
+    q.push({w:1, fn:function(){
+      p.tcp = false; p.ip = false; p.frame = false;
+      drawPacket(p); packet.style.opacity = "1";
+      moveTo(sendBands[0]); litOnly(sendBands[0]);
+      log((resend ? "【送り直し】" : "") + head + "中身は「" + p.text + "」（打ち込んだ文そのもの）。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = false; p.frame = false; drawPacket(p, "tcp"); moveTo(sendBands[1]); litOnly(sendBands[1]);
+      log(head + "番号「" + p.no + "/" + p.total + "」の紙（TCPヘッダ）で包んだ。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = true; p.frame = false; drawPacket(p, "ip"); moveTo(sendBands[2]); litOnly(sendBands[2]);
+      log(head + "あて先「" + DEST + "」の紙（IPヘッダ）で、さらに包んだ。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = true; p.frame = true; drawPacket(p, "frame"); moveTo(sendBands[3]); litOnly(sendBands[3]);
+      log(head + "運ぶための包み（フレーム）を付けた。前に次のあて先、後ろに誤りチェック。");
+    }});
+    if (!resend && p.no === lostNo){
+      q.push({w:1, drop:true, block:true, no:p.no, fn:function(){
+        p.tcp = true; p.ip = true; p.frame = true; drawPacket(p);
+        moveTo(recvBands[3]); litOnly(null); packet.classList.add("drop");
+        log("⚠ " + head + "運ばれる途中で消えてしまった（消失）。");
+        sendChunks()[i].className = "chunk lost";
+      }});
+      q.push({w:1, fn:function(){ packet.classList.remove("drop"); packet.style.opacity = "0"; }});
+      return;
+    }
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = true; p.frame = true; drawPacket(p); packet.style.opacity = "1";
+      moveTo(recvBands[3]); litOnly(recvBands[3]);
+      log(head + "相手に届いた。ここから包みを外していく。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = true; p.frame = false; drawPacket(p); moveTo(recvBands[2]); litOnly(recvBands[2]);
+      log(head + "フレームを外した（誤りチェックOK）。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = true; p.ip = false; p.frame = false; drawPacket(p); moveTo(recvBands[1]); litOnly(recvBands[1]);
+      log(head + "あて先の紙を外した（目的地に着いたのでもう不要）。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = false; p.ip = false; p.frame = false; drawPacket(p); moveTo(recvBands[0]); litOnly(recvBands[0]);
+      log(head + "番号の紙を外した（中身は送ったときのまま）。");
+    }});
+    q.push({w:1, fn:function(){
+      p.tcp = false; p.ip = false; p.frame = false;
+      packet.style.opacity = "0";
+      var s = document.createElement("span");
+      s.className = "chunk"; s.setAttribute("data-no", String(p.no));
+      s.innerHTML = '<span class="n">' + p.no + '</span>' + p.text;
+      $("qRecv").appendChild(s);
+      sendChunks()[i].className = "chunk gone";
+      log(head + "受け取り完了。「受け取ったもの」に置いた。");
+    }});
+  }
+
+  var i;
+  for (i = 0; i < total; i++) runOne(i, false);
+
+  if (lostNo){
+    q.push({w:2, fn:function(){
+      litOnly(null);
+      log("受け取り側：番号 " + lostNo + " が無いことに気づき、送り直しを要求した。");
+    }});
+    runOne(lostNo - 1, true);
+  }
+
+  q.push({w:2, fn:function(){
+    litOnly(null); packet.style.opacity = "0";
+    var tray = $("qRecv");
+    var arr = Array.prototype.slice.call(tray.children);
+    var order = arr.map(function(x){ return x.getAttribute("data-no"); }).join(" → ");
+    var mixed = false, k;
+    for (k = 0; k < arr.length; k++){
+      if (parseInt(arr[k].getAttribute("data-no"), 10) !== k + 1){ mixed = true; break; }
+    }
+    arr.sort(function(a, b){
+      return parseInt(a.getAttribute("data-no"), 10) - parseInt(b.getAttribute("data-no"), 10);
+    });
+    arr.forEach(function(x){ tray.appendChild(x); x.className = "chunk sorted"; });
+    if (mixed) log("届いた順は " + order + " でバラバラ。番号を見て、正しい順に並べ替えた。");
+    else       log("番号の順どおりに届いていた（並べ替えは不要）。");
+  }});
+
+  q.push({w:2, result:true, block:true, text:text, fn:function(){
+    log("番号順に並べ直して、元の文「" + text + "」に復元できた。");
+  }});
+  return q;
+}
+
+/* ステージを「まだ何も実行していない」状態に戻す */
+function pristine(){
+  $("qSend").innerHTML = "";
+  st.parts.forEach(function(t, i){
+    var s = document.createElement("span"); s.className = "chunk";
+    s.innerHTML = '<span class="n">' + (i+1) + '</span>' + t;
+    $("qSend").appendChild(s);
+  });
+  $("qRecv").innerHTML = "";
+  $("logList").innerHTML = ""; logSeq = 0; $("logNone").style.display = "";
+  packet.style.opacity = "0"; packet.classList.remove("drop"); packet.innerHTML = "";
+  litOnly(null);
+  clearBurst();
+}
+/* 先頭から n ステップぶんを無音で再生して、その状態にする（前へ戻る用） */
+function applyTo(n){
+  st.replaying = true;
+  stage.classList.add("noTransition");
+  pristine();
+  for (var j = 0; j < n; j++){ st.queue[j].fn(); }
+  st.idx = n;
+  st.replaying = false;
+  void stage.offsetWidth;
+  stage.classList.remove("noTransition");
+  st.gate = false;
+  renderEmphasis();
+  updateCount(); refreshNav(); refreshPulse();
+}
+
+function refreshPulse(){
+  var goOn  = !st.running && !st.quizOpen && !$("go").disabled;
+  var advOn = st.running && st.mode === "manual" && !st.paused && !$("advance").disabled;
+  $("go").classList.toggle("pulse", goOn);
+  $("msg").classList.toggle("hl", goOn && !st.awaitDrop);
+  $("advance").classList.toggle("pulse", advOn);
+}
+function refreshNav(){
+  var manual = st.mode === "manual", has = st.queue.length > 0;
+  var showStep = manual && st.running;   // 手動で送信中だけ「次へ進む／前へ戻る」を出す
+  $("go").hidden = showStep;
+  $("advance").hidden = !showStep;
+  $("back").hidden = !showStep;
+  $("hintline").hidden = !showStep;
+  $("advance").disabled = !(showStep && st.idx < st.queue.length) || st.gate;
+  $("back").disabled    = !(showStep && st.idx > 1) || st.gate;
+}
+function updateCount(){
+  $("count").textContent = st.queue.length ? (st.idx + " / " + st.queue.length) : "";
+}
+
+function stepForward(){
+  if (st.gate) return;                 // ポップアップ表示中は通常の前進を止める
+  if (st.idx >= st.queue.length) return;
+  var s = st.queue[st.idx];
+  st.idx++;
+  s.fn();
+  if (s.drop && !st.replaying){
+    stage.classList.add("shake");
+    setTimeout(function(){ stage.classList.remove("shake"); }, 520);
+  }
+  renderEmphasis();
+  updateCount();
+  if (s.block){
+    st.gate = true;                    // ポップアップ内「次へ進む」を押すまで待つ
+  } else if (st.idx >= st.queue.length){
+    onReachEnd();
+  }
+  refreshNav(); refreshPulse();
+}
+/* ポップアップ内「次へ進む」から呼ばれる（gate を解いて先へ） */
+function popNext(){
+  clearBurst();
+  st.gate = false;
+  if (st.idx < st.queue.length) stepForward();
+  else onReachEnd();
+  if (st.mode === "auto" && st.running && !st.paused && !st.gate && st.idx < st.queue.length){
+    clearTimeout(st.timer); st.timer = setTimeout(autoTick, st.speed);
+  }
+  refreshNav(); refreshPulse();
+}
+function stepBack(){
+  if (st.gate || st.mode !== "manual" || st.idx <= 1) return;
+  applyTo(st.idx - 1);
+}
+function onReachEnd(){
+  if (st.ended) return;
+  st.ended = true;
+  st.running = false;
+  clearTimeout(st.timer);
+  $("go").disabled = false;
+  $("pause").disabled = true; $("pause").textContent = "一時停止";
+  if (!st.wasDrop && st.mode === "manual"){
+    st.awaitDrop = true;
+    $("chkDrop").classList.add("hl");
+    $("go").disabled = true;          // 「途中で1つ抜け落ちる」にチェックが入るまで送信不可
+    steer(STEER.ask);
+  } else {
+    st.quizOpen = true;
+    $("quiz").classList.add("on");
+    steer(STEER.quiz);
+    try { $("quiz").scrollIntoView({behavior:"smooth", block:"nearest"}); } catch(e){}
+  }
+}
+
+function autoTick(){
+  if (!st.running || st.paused || st.mode !== "auto") return;
+  if (st.idx >= st.queue.length) return;
+  var s = st.queue[st.idx];
+  stepForward();
+  if (st.gate) return;                 // ポップアップ待ち：ユーザー操作まで停止
+  if (st.running && !st.paused && st.mode === "auto" && st.idx < st.queue.length){
+    st.timer = setTimeout(autoTick, st.speed * s.w);
+  }
+}
+
+function startRun(){
+  if (st.running) return;
+  var text = $("msg").value;
+  if (!text || !text.length){ steer("送る文を入れてね。"); return; }
+  clearTimeout(st.timer);
+  resetQuiz(); clearBurst();
+  st.awaitDrop = false; st.gate = false; $("chkDrop").classList.remove("hl");
+  $("logList").innerHTML = ""; logSeq = 0; $("logNone").style.display = "";
+  packet.style.opacity = "0"; packet.classList.remove("drop");
+  st.parts = splitText(text);
+  $("qSend").innerHTML = ""; $("qRecv").innerHTML = "";
+  st.parts.forEach(function(t, i){
+    var s = document.createElement("span"); s.className = "chunk";
+    s.innerHTML = '<span class="n">' + (i+1) + '</span>' + t;
+    $("qSend").appendChild(s);
+  });
+  st.wasDrop = $("drop").checked;
+  st.queue = buildQueue(text, st.wasDrop);
+  st.idx = 0; st.paused = false; st.running = true; st.ended = false; st.quizOpen = false;
+  $("go").disabled = true;
+  $("pause").disabled = (st.mode !== "auto");
+  steer(st.wasDrop ? STEER.run2 : STEER.run1);
+  var w0 = st.queue[0] ? st.queue[0].w : 1;
+  stepForward();
+  if (st.mode === "auto" && st.running) st.timer = setTimeout(autoTick, st.speed * w0);
+  refreshNav(); refreshPulse();
+}
+
+$("go").addEventListener("click", startRun);
+$("advance").addEventListener("click", function(){ if (!$("advance").disabled) stepForward(); });
+$("back").addEventListener("click", function(){ if (!$("back").disabled) stepBack(); });
+document.addEventListener("keydown", function(e){
+  if (e.target && e.target.tagName === "INPUT") return;
+  if (st.gate){
+    if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight"){ e.preventDefault(); popNext(); }
+    return;
+  }
+  if (st.mode !== "manual") return;
+  if (e.key === "ArrowLeft"){ if (!$("back").disabled){ e.preventDefault(); stepBack(); } return; }
+  if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight"){
+    if (!$("advance").disabled){ e.preventDefault(); stepForward(); }
+  }
+});
+$("pause").addEventListener("click", function(){
+  if (!st.running || st.mode !== "auto") return;
+  st.paused = !st.paused;
+  this.textContent = st.paused ? "再開する" : "一時停止";
+  if (st.paused) clearTimeout(st.timer); else autoTick();
+  refreshPulse();
+});
+$("drop").addEventListener("change", function(){
+  if (st.awaitDrop){
+    if (this.checked){ $("chkDrop").classList.remove("hl"); $("go").disabled = false; }
+    else { $("chkDrop").classList.add("hl"); $("go").disabled = true; }
+    refreshPulse();
+  } else if (this.checked){
+    $("chkDrop").classList.remove("hl");
+  }
+});
+
+function setMode(m){
+  st.mode = m;
+  $("mAuto").setAttribute("aria-pressed", String(m === "auto"));
+  $("mManual").setAttribute("aria-pressed", String(m === "manual"));
+  $("speedWrap").hidden = (m !== "auto");
+  $("pause").hidden = (m !== "auto");
+  if (m === "manual"){ clearTimeout(st.timer); st.paused = false; $("pause").textContent = "一時停止"; }
+  if (m === "auto" && st.running && !st.paused){ clearTimeout(st.timer); st.timer = setTimeout(autoTick, st.speed); }
+  $("pause").disabled = !(st.running && m === "auto");
+  refreshNav(); refreshPulse();
+}
+$("mAuto").addEventListener("click", function(){ setMode("auto"); });
+$("mManual").addEventListener("click", function(){ setMode("manual"); });
+
+Array.prototype.forEach.call(document.querySelectorAll(".sp"), function(b){
+  b.addEventListener("click", function(){
+    st.speed = parseInt(b.getAttribute("data-v"), 10);
+    Array.prototype.forEach.call(document.querySelectorAll(".sp"), function(x){
+      x.setAttribute("aria-pressed", String(x === b));
+    });
+  });
+});
+$("nameToggle").addEventListener("click", function(){
+  var on = document.body.classList.toggle("names");
+  this.setAttribute("aria-pressed", String(on));
+  this.textContent = on ? "層の名前をかくす" : "層の名前をあかす";
+});
+
+/* ===== 最初から ===== */
+function resetQuiz(){
+  st.quizOpen = false;
+  $("quiz").classList.remove("on");
+  $("quizTerm").classList.remove("on"); $("quizTerm").innerHTML = "";
+  ["quizQ1","quizQ2","quizQ3"].forEach(function(id){
+    Array.prototype.forEach.call($(id).querySelectorAll("button"), function(x){
+      x.disabled = false; x.classList.remove("correct","wrong");
+    });
+  });
+  ["quizF1","quizF2","quizF3"].forEach(function(id){ $(id).className = "fb"; $(id).innerHTML = ""; });
+  $("quizQ2q").style.display = "none"; $("quizQ2").style.display = "none";
+  $("quizQ3q").style.display = "none"; $("quizQ3").style.display = "none";
+}
+function resetAll(){
+  clearTimeout(st.timer);
+  st.running = false; st.paused = false; st.idx = 0; st.queue = []; st.parts = [];
+  st.wasDrop = false; st.awaitDrop = false; st.ended = false; st.gate = false;
+  $("qSend").innerHTML = ""; $("qRecv").innerHTML = "";
+  packet.style.opacity = "0"; packet.classList.remove("drop"); packet.innerHTML = "";
+  litOnly(null); clearBurst();
+  $("logList").innerHTML = ""; logSeq = 0; $("logNone").style.display = "";
+  $("drop").checked = false; $("chkDrop").classList.remove("hl");
+  $("msg").value = "あしたコンパスを持ってきて";
+  $("go").disabled = false; $("pause").disabled = true; $("pause").textContent = "一時停止";
+  resetQuiz();
+  steer(STEER.start);
+  updateCount(); refreshNav(); refreshPulse();
+}
+$("reset").addEventListener("click", resetAll);
+
+/* ===== 確認クイズ ===== */
+function wireQuiz(optsId, fbId, yesMsg, noMsg, onDone){
+  var group = $(optsId);
+  Array.prototype.forEach.call(group.querySelectorAll("button"), function(b){
+    b.addEventListener("click", function(){
+      if (b.disabled) return;
+      var ok = (+b.getAttribute("data-k") === 1);
+      Array.prototype.forEach.call(group.querySelectorAll("button"), function(x){
+        x.disabled = true;
+        if (+x.getAttribute("data-k") === 1) x.classList.add("correct");
+        else if (x === b) x.classList.add("wrong");
+      });
+      var fb = $(fbId);
+      fb.className = "fb on " + (ok ? "y" : "n");
+      fb.innerHTML = (ok ? "そのとおり。" : "") + (ok ? yesMsg : noMsg);
+      if (onDone) onDone(ok);
+    });
+  });
+}
+wireQuiz("quizQ1", "quizF1",
+  "文はいくつかの<b>パケット</b>に分けて、1つずつ送られた。",
+  "正解は「いくつかに分けて、1つずつ送った」。長い文も小さなパケットに分けて送る。",
+  function(){ $("quizQ2q").style.display = "block"; $("quizQ2").style.display = "flex"; });
+wireQuiz("quizQ2", "quizF2",
+  "番号があるおかげで、順番が入れ替わっても元どおりに並べ直せる。",
+  "正解は「正しい順に並べ直せるようにするため」。番号は順序を復元するための目印。",
+  function(){ $("quizQ3q").style.display = "block"; $("quizQ3").style.display = "flex"; });
+wireQuiz("quizQ3", "quizF3",
+  "番号の<b>抜け</b>に気づけるので、足りないパケットだけを送り直してもらえる。",
+  "正解は「番号の抜けに気づいて、その1つだけ送り直してもらった」。全部ではなく、消えた1つだけを送り直す。",
+  function(){ $("quizTerm").classList.add("on"); renderTerm(); steer(STEER.done); });
+function renderTerm(){
+  $("quizTerm").innerHTML =
+    "長い文は小さな <b>パケット</b> に分けられ、<b>番号</b>・<b>あて先</b>・運ぶための包み（<b>フレーム</b>）で" +
+    "何重にも包まれて送られる。届いた側は包みを外し、<b>番号順</b>に並べ直して元の文にもどす。" +
+    "もし途中でパケットが消えても、<b>番号の抜け</b>で気づき、その1つだけを送り直してもらえる。";
+}
+
+setMode("manual");
+steer(STEER.start);
+refreshNav(); refreshPulse();
+</script>
+</body>
+</html>

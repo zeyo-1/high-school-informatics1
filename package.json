@@ -1,0 +1,22 @@
+{
+  "name": "high-school-informatics1",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "さわってナットク！ ― 高校 情報Ⅰ 動くデジタル教材",
+  "license": "MIT AND CC-BY-4.0",
+  "scripts": {
+    "dev": "astro dev",
+    "check:kichu": "node tools/kichu/balance.js 2000",
+    "build": "astro build && node tools/check-site.mjs",
+    "preview": "astro preview",
+    "test": "npm run check:kichu"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.7.6",
+    "astro": "^7.4.13"
+  }
+}

@@ -1,0 +1,106 @@
+/* サイト全体の色・文字・共通の部品
+   色は教材（論理回路・パケットの旅など）と同じものを使っている */
+:root {
+  --ink: #14162b;
+  --ink2: #2b3050;
+  --muted: #5d6482;
+  --paper: #f6f7fc;
+  --surface: #ffffff;
+  --sunk: #f1f3fa;
+  --line: #e4e7f2;
+  --line2: #d3d8ea;
+  --lamp: #ffc94d;
+  --focus: #2e75b6;
+
+  /* 単元ごとの色（番号と一緒に使う。色だけで区別しない） */
+  --u1: #8a5cd6; --u1-bg: #eee7fa; --u1-dk: #5e36a0;
+  --u2: #2e9e86; --u2-bg: #e2f4f0; --u2-dk: #1f6e5d;
+  --u3: #2e75b6; --u3-bg: #e4eff9; --u3-dk: #1c4e7e;
+  --u4: #c0392b; --u4-bg: #fbe9e7; --u4-dk: #8a2b20;
+
+  --font: 'BIZ UDPGothic', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Noto Sans CJK JP', 'Yu Gothic UI', 'Meiryo', sans-serif;
+  --pop: 'Sawatte Pop', var(--font);
+  --r: 14px;
+  --wide: 1040px;
+}
+
+@font-face {
+  /* 見出し用（Mochiy Pop One を、題名に使う字だけに小さくしたもの。SIL Open Font License） */
+  font-family: 'Sawatte Pop';
+  src: url('../assets/fonts/sawatte-title.woff2') format('woff2');
+  font-display: swap;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.8;
+  font-feature-settings: 'palt' 0;
+}
+
+a { color: var(--u3-dk); text-underline-offset: 0.2em; }
+a:hover { color: var(--ink); }
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+h1, h2, h3 { line-height: 1.4; margin: 0; }
+
+.wrap { max-width: var(--wide); margin: 0 auto; padding: 0 20px; }
+
+.prose { max-width: 40em; }
+.prose h2 { font-size: 21px; margin: 2.2em 0 0.6em; }
+.prose h3 { font-size: 17px; margin: 1.8em 0 0.4em; }
+.prose p, .prose ul, .prose ol { margin: 0 0 1em; }
+.prose li + li { margin-top: 0.3em; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.05em 0.35em;
+}
+
+/* 単元の番号キー（トップのキーと同じ形） */
+.unitkey {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 0.32em;
+  font-family: var(--pop);
+  line-height: 1;
+  border: 2px solid currentColor;
+  border-bottom-width: 5px;
+}
+.u1 { --u: var(--u1); --u-bg: var(--u1-bg); --u-dk: var(--u1-dk); }
+.u2 { --u: var(--u2); --u-bg: var(--u2-bg); --u-dk: var(--u2-dk); }
+.u3 { --u: var(--u3); --u-bg: var(--u3-bg); --u-dk: var(--u3-dk); }
+.u4 { --u: var(--u4); --u-bg: var(--u4-bg); --u-dk: var(--u4-dk); }
+.unitkey { color: var(--u-dk); background: var(--u-bg); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* 日本語の見出しや短い文を、ことばの切れ目で折り返す（対応しているブラウザだけ） */
+h1, h2, h3, h4, .lead, .catch, .unit-plain, .sub { word-break: auto-phrase; }

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCP と UDP ― 同じ回線で、どう違う？</title>
+<style>
+:root{
+  --ink:#14162B; --muted:#6B7290; --faint:#98A0BE; --bg:#F5F7FC; --panel:#FFF; --line:#E3E7F3;
+  --accent:#5B5BD6; --accent-bg:#EDECFC;
+  --tcp:#0E8A6A; --tcp-bg:#E4F6F0;
+  --udp:#D9772B; --udp-bg:#FCF0E4;
+  --bad:#E5484D;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.6;
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 18px 44px}
+button,input{font:inherit;color:inherit} button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-size:26px;margin:0;letter-spacing:-.02em}
+.sub{color:var(--muted);font-size:13px;margin-top:3px}
+
+.ctl{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px 18px;margin:15px 0 14px}
+.ctl .lb{font-size:12px;font-weight:700;color:var(--muted)}
+.sl{display:flex;align-items:center;gap:14px;margin-top:9px;flex-wrap:wrap}
+#loss{flex:1;min-width:220px;accent-color:var(--bad)}
+.lossnum{font-family:var(--mono);font-size:26px;font-weight:800;min-width:78px;color:var(--bad)}
+.pre{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+.pre button{border:1px solid #D3D8EA;background:#fff;border-radius:9px;padding:8px 14px;
+  font-size:13px;font-weight:600;color:var(--ink)}
+.pre button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+
+.panels{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:13px 13px 11px}
+.p .hd{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.p .hd i{width:10px;height:10px;border-radius:50%;font-style:normal;background:var(--faint)}
+.p.tcp{border-color:#B4E2D3} .p.tcp .hd i{background:var(--tcp)} .p.tcp .hd{color:var(--tcp)}
+.p.udp{border-color:#F0D2AE} .p.udp .hd i{background:var(--udp)} .p.udp .hd{color:var(--udp)}
+.p .note{font-size:11.5px;color:var(--muted);min-height:32px;margin-top:3px}
+canvas{width:100%;height:auto;display:block;background:#F8FAFF;border-radius:10px;border:1px solid var(--line)}
+.st{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.st div{flex:1;min-width:64px;background:#F6F8FD;border-radius:8px;padding:6px 8px}
+.st .k{font-size:10px;color:var(--faint);font-weight:700}
+.st .v{font-family:var(--mono);font-size:16px;font-weight:800;letter-spacing:-.02em}
+.p.tcp .st .v{color:var(--tcp)} .p.udp .st .v{color:var(--udp)}
+.badge{display:inline-block;font-size:11px;font-weight:700;border-radius:99px;padding:2px 9px;margin-left:auto}
+.badge.stop{background:#FDECEC;color:var(--bad)}
+.badge.ok{background:var(--tcp-bg);color:var(--tcp)}
+.badge.jump{background:var(--udp-bg);color:var(--udp)}
+
+.verdict{margin-top:13px;background:var(--accent-bg);border-radius:12px;padding:13px 16px;font-size:15px;font-weight:700}
+.verdict span{display:block;font-weight:400;font-size:13px;color:var(--muted);margin-top:4px}
+
+.quiz{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px 18px}
+.quiz h2{font-size:15px;margin:0 0 3px}
+.quiz .q{border-top:1px solid var(--line);padding:11px 0 9px}
+.quiz .q:first-of-type{border-top:none}
+.quiz .t{font-size:14.5px;font-weight:600}
+.qb{display:flex;gap:8px;margin-top:7px;flex-wrap:wrap}
+.qb button{border-radius:9px;padding:8px 16px;font-size:13px;font-weight:700;border:1px solid #D3D8EA;background:#fff}
+.qb button.t1{color:var(--tcp)} .qb button.t2{color:var(--udp)}
+.qb button:disabled{opacity:.45;cursor:default}
+.fb{font-size:13px;margin-top:7px;display:none}
+.fb.on{display:block}
+.fb.y{color:var(--tcp)} .fb.n{color:var(--bad)}
+.score{font-size:13px;color:var(--muted);margin-top:10px}
+@media (max-width:900px){ .panels{grid-template-columns:1fr} h1{font-size:21px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>TCP と UDP ― 同じ回線で、どう違う？</h1>
+<div class="sub">同じキャラの動きを、2つの約束（プロトコル）で同時に送っている。回線を悪くして、見比べよう。</div>
+
+<div class="ctl">
+  <div class="lb">回線の悪さ（データが途中で消える確率）</div>
+  <div class="sl">
+    <input type="range" id="loss" min="0" max="40" step="1" value="0">
+    <span class="lossnum" id="lossN">0%</span>
+  </div>
+  <div class="pre">
+    <button data-v="0" aria-pressed="true">きれいな回線</button>
+    <button data-v="10" aria-pressed="false">少し悪い</button>
+    <button data-v="25" aria-pressed="false">かなり悪い</button>
+    <button data-v="40" aria-pressed="false">最悪</button>
+    <button id="reset" style="margin-left:auto">やりなおす</button>
+  </div>
+</div>
+
+<div class="panels">
+  <div class="p">
+    <div class="hd"><i></i>送る人（本当の動き）</div>
+    <div class="note">キャラは、ずっとなめらかに動いている。この位置を、くり返し送っている。</div>
+    <canvas id="cvA" width="300" height="240"></canvas>
+    <div class="st">
+      <div><div class="k">送った数</div><div class="v" id="aSent">0</div></div>
+      <div><div class="k">消えた数</div><div class="v" id="aLost">0</div></div>
+    </div>
+  </div>
+
+  <div class="p tcp">
+    <div class="hd"><i></i>TCP で受け取る<span class="badge ok" id="tBadge">順調</span></div>
+    <div class="note">消えたら、もう一度送ってもらう。順番どおりに全部そろうまで、次に進まない。</div>
+    <canvas id="cvT" width="300" height="240"></canvas>
+    <div class="st">
+      <div><div class="k">取りこぼし</div><div class="v" id="tRate">0</div></div>
+      <div><div class="k">遅れ</div><div class="v" id="tLag">0ms</div></div>
+      <div><div class="k">止まった回数</div><div class="v" id="tStop">0</div></div>
+    </div>
+  </div>
+
+  <div class="p udp">
+    <div class="hd"><i></i>UDP で受け取る<span class="badge jump" id="uBadge">順調</span></div>
+    <div class="note">消えても、送り直さない。とにかく、いま届いたものを表示する。</div>
+    <canvas id="cvU" width="300" height="240"></canvas>
+    <div class="st">
+      <div><div class="k">取りこぼし</div><div class="v" id="uRate">0</div></div>
+      <div><div class="k">遅れ</div><div class="v" id="uLag">0ms</div></div>
+      <div><div class="k">飛んだ回数</div><div class="v" id="uJump">0</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="verdict" id="verdict">回線がきれいなうちは、ほとんど差が出ない。
+  <span>スライダーを右へ動かして、回線を悪くしてみよう。</span></div>
+
+<div class="quiz">
+  <h2>どっちの約束で送る？</h2>
+  <div class="sub" style="margin:0 0 6px">さっき見た違いを思い出して選ぼう。</div>
+  <div id="qs"></div>
+  <div class="score" id="score">0 / 4 問</div>
+</div>
+
+</div>
+
+<script>
+var SEND_MS = 60, LATENCY = 130, JITTER = 40, RTO = 460, PATH_R = 78;
+var A = {}, T = {}, U = {}, sim = null, loss = 0, t0 = 0;
+
+function $(id){ return document.getElementById(id); }
+function ctxOf(id){ var c = $(id); return (c && c.getContext) ? c.getContext("2d") : null; }
+
+function truePos(ms){
+  var t = ms / 1000;
+  return { x: 150 + PATH_R * Math.sin(t * 0.95), y: 120 + PATH_R * Math.sin(t * 1.47) };
+}
+
+function reset(){
+  A = { sent:0, lost:0, seq:0, nextSend:0 };
+  T = { pkts:[], buf:{}, want:1, pos:{x:150,y:120}, shownAt:0, lag:0, stops:0, stalling:false, got:0 };
+  U = { pkts:[], seq:0, pos:{x:150,y:120}, shownAt:0, lag:0, jumps:0, got:0 };
+  t0 = 0;
+  $("aSent").textContent = "0"; $("aLost").textContent = "0";
+  $("tRate").textContent = "0"; $("tLag").textContent = "0ms"; $("tStop").textContent = "0";
+  $("uRate").textContent = "0"; $("uLag").textContent = "0ms"; $("uJump").textContent = "0";
+  $("tBadge").className = "badge ok"; $("tBadge").textContent = "順調";
+  $("uBadge").className = "badge jump"; $("uBadge").textContent = "順調";
+}
+
+function send(now){
+  A.seq++; A.sent++;
+  var p = truePos(now);
+  var drop = (Math.random() * 100) < loss;
+  // UDP：消えたらそれっきり
+  if (drop){ A.lost++; }
+  else {
+    U.pkts.push({ seq:A.seq, x:p.x, y:p.y, at: now + LATENCY + Math.random()*JITTER, born: now });
+  }
+  // TCP：消えたら、あとで送り直される
+  pushTcp({ seq:A.seq, x:p.x, y:p.y, born: now }, now, drop);
+}
+
+function pushTcp(pk, now, drop){
+  if (!drop){
+    T.pkts.push({ seq:pk.seq, x:pk.x, y:pk.y, at: now + LATENCY + Math.random()*JITTER, born: pk.born });
+  } else {
+    // 届かなかったと分かるまで待ってから、もう一度送る（また消えることもある）
+    var again = now + RTO;
+    T.pkts.push({ retryAt: again, seq:pk.seq, x:pk.x, y:pk.y, born: pk.born, pending:true });
+  }
+}
+
+function step(now){
+  if (!t0) t0 = now;
+  var ms = now - t0;
+
+  while (ms >= A.nextSend){ send(A.nextSend); A.nextSend += SEND_MS; }
+
+  // --- 再送の処理 ---
+  var i;
+  for (i = 0; i < T.pkts.length; i++){
+    var q = T.pkts[i];
+    if (q.pending && ms >= q.retryAt){
+      q.pending = false;
+      var drop2 = (Math.random() * 100) < loss;
+      if (drop2){ q.retryAt = ms + RTO; q.pending = true; }
+      else { q.at = ms + LATENCY + Math.random()*JITTER; }
+    }
+  }
+
+  // --- UDP：届いたものをすぐ表示（古いものは捨てる） ---
+  var rest = [];
+  for (i = 0; i < U.pkts.length; i++){
+    var p = U.pkts[i];
+    if (p.at <= ms){
+      U.got++;
+      if (p.seq > U.seq){
+        if (p.seq > U.seq + 1) U.jumps++;
+        U.seq = p.seq; U.pos = { x:p.x, y:p.y }; U.shownAt = p.born;
+      }
+    } else rest.push(p);
+  }
+  U.pkts = rest;
+  U.lag = Math.max(0, ms - U.shownAt);
+
+  // --- TCP：順番どおりにしか渡せない ---
+  var rest2 = [];
+  for (i = 0; i < T.pkts.length; i++){
+    var r = T.pkts[i];
+    if (!r.pending && r.at !== undefined && r.at <= ms){ T.buf[r.seq] = r; T.got++; }
+    else rest2.push(r);
+  }
+  T.pkts = rest2;
+
+  var moved = 0;
+  while (T.buf[T.want] && moved < 6){
+    var d = T.buf[T.want];
+    T.pos = { x:d.x, y:d.y }; T.shownAt = d.born;
+    delete T.buf[T.want]; T.want++; moved++;
+  }
+  T.lag = Math.max(0, ms - T.shownAt);
+  var stalling = (!T.buf[T.want] && T.lag > 400);
+  if (stalling && !T.stalling) T.stops++;
+  T.stalling = stalling;
+
+  updateUI(ms);
+  draw(ms);
+}
+
+function updateUI(ms){
+  $("aSent").textContent = String(A.sent);
+  $("aLost").textContent = String(A.lost);
+  // TCPは消えても送り直すので、最後には必ずそろう＝取りこぼし0
+  $("tRate").textContent = "0";
+  // UDPは送り直さないので、消えた分がそのまま抜ける
+  $("uRate").textContent = String(A.lost);
+  $("tLag").textContent = Math.round(T.lag) + "ms";
+  $("uLag").textContent = Math.round(U.lag) + "ms";
+  $("tStop").textContent = String(T.stops);
+  $("uJump").textContent = String(U.jumps);
+
+  var tb = $("tBadge");
+  if (T.stalling){ tb.className = "badge stop"; tb.textContent = "止まっている"; }
+  else if (T.lag > 260){ tb.className = "badge stop"; tb.textContent = "遅れている"; }
+  else { tb.className = "badge ok"; tb.textContent = "順調"; }
+
+  var ub = $("uBadge");
+  if (U.jumps > 0){ ub.className = "badge jump"; ub.textContent = "飛んでいる"; }
+  else { ub.className = "badge ok"; ub.textContent = "順調"; }
+
+  var v = $("verdict");
+  if (loss === 0){
+    v.innerHTML = "回線がきれいなうちは、ほとんど差が出ない。<span>スライダーを右へ動かして、回線を悪くしてみよう。</span>";
+  } else if (loss <= 12){
+    v.innerHTML = "TCPは少し遅れはじめ、UDPは時どき飛ぶ。<span>どちらも、まだ何とか使える。もっと悪くしたら？</span>";
+  } else {
+    v.innerHTML = "TCPは<b>全部そろう。でも止まる。</b>　UDPは<b>止まらない。でも抜ける。</b>" +
+      "<span>どちらが正しいかではなく、何を大事にするかで選ぶ。</span>";
+  }
+}
+
+function chara(ctx, x, y, col){
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x-15, y-15, 30, 30, 9); }
+  else { ctx.rect(x-15, y-15, 30, 30); }
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.beginPath(); ctx.arc(x-5, y-3, 3.2, 0, 6.3); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+5, y-3, 3.2, 0, 6.3); ctx.fill();
+}
+function ghost(ctx, x, y){
+  ctx.strokeStyle = "#C9D0E6"; ctx.lineWidth = 2; ctx.setLineDash([4,4]);
+  ctx.strokeRect(x-15, y-15, 30, 30); ctx.setLineDash([]);
+}
+function bg(ctx){
+  ctx.clearRect(0,0,300,240);
+  ctx.strokeStyle = "#E9EDF8"; ctx.lineWidth = 1;
+  var i;
+  for (i = 30; i < 300; i += 30){ ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,240); ctx.stroke(); }
+  for (i = 30; i < 240; i += 30){ ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(300,i); ctx.stroke(); }
+}
+
+function draw(ms){
+  var p = truePos(ms);
+  var ca = ctxOf("cvA"), ct = ctxOf("cvT"), cu = ctxOf("cvU");
+  if (ca){ bg(ca); chara(ca, p.x, p.y, "#5B5BD6"); }
+  if (ct){ bg(ct); ghost(ct, p.x, p.y); chara(ct, T.pos.x, T.pos.y, "#0E8A6A"); }
+  if (cu){ bg(cu); ghost(cu, p.x, p.y); chara(cu, U.pos.x, U.pos.y, "#D9772B"); }
+}
+
+function setLoss(v){
+  loss = v;
+  $("loss").value = String(v);
+  $("lossN").textContent = v + "%";
+  var bs = document.querySelectorAll(".pre button[data-v]");
+  for (var i = 0; i < bs.length; i++){
+    bs[i].setAttribute("aria-pressed", String(parseInt(bs[i].getAttribute("data-v"),10) === v));
+  }
+}
+$("loss").addEventListener("input", function(){ setLoss(parseInt(this.value,10)); });
+var pbs = document.querySelectorAll(".pre button[data-v]");
+for (var k = 0; k < pbs.length; k++){
+  (function(b){ b.addEventListener("click", function(){ setLoss(parseInt(b.getAttribute("data-v"),10)); }); })(pbs[k]);
+}
+$("reset").addEventListener("click", function(){ reset(); });
+
+/* ---- クイズ ---- */
+var QUIZ = [
+  {t:"オンラインゲームで、キャラがいまどこにいるか", a:"UDP", w:"少しくらい抜けても、いちばん新しい位置がすぐ欲しいから。止まるほうが困る。"},
+  {t:"レポートのファイルを提出する", a:"TCP", w:"1文字でも欠けたら困る。少し遅くても、全部そろうほうが大事。"},
+  {t:"ライブ配信の映像・音声", a:"UDP", w:"多少みだれても、いま起きていることが見たい。追いつくために止まるほうが困る。"},
+  {t:"ネット銀行で、お金を送る", a:"TCP", w:"金額が欠けたり順番が狂ったら大問題。確実さが最優先。"}
+];
+var 正解数 = 0, 回答数 = 0;
+var qs = $("qs");
+QUIZ.forEach(function(q, i){
+  var d = document.createElement("div");
+  d.className = "q";
+  d.innerHTML = '<div class="t">' + (i+1) + '. ' + q.t + '</div>' +
+    '<div class="qb"><button class="t1" data-a="TCP">TCP</button>' +
+    '<button class="t2" data-a="UDP">UDP</button></div>' +
+    '<div class="fb"></div>';
+  qs.appendChild(d);
+  var bs = d.querySelectorAll("button"), fb = d.querySelector(".fb");
+  for (var j = 0; j < bs.length; j++){
+    (function(b){
+      b.addEventListener("click", function(){
+        if (b.disabled) return;
+        var ok = (b.getAttribute("data-a") === q.a);
+        for (var m = 0; m < bs.length; m++) bs[m].disabled = true;
+        fb.className = "fb on " + (ok ? "y" : "n");
+        fb.textContent = (ok ? "そのとおり。" : "こちらは " + q.a + "。") + q.w;
+        回答数++; if (ok) 正解数++;
+        $("score").textContent = 正解数 + " / " + QUIZ.length + " 問";
+      });
+    })(bs[j]);
+  }
+});
+
+reset(); setLoss(0);
+sim = setInterval(function(){ step(Date.now()); }, 16);
+</script>
+</body>
+</html>

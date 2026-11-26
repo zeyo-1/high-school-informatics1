@@ -1,0 +1,150 @@
+---
+// すべてのページに共通の枠（ヘッダー・フッター・共有用の情報）
+import '../styles/global.css';
+import { href } from '../lib/catalog';
+import { SITE_NAME, SITE_SUB, REPO } from '../lib/site';
+
+interface Props {
+  title?: string; // ページ名（トップでは省略）
+  description: string;
+  current?: 'home' | 'teachers' | 'about';
+}
+const { title, description, current } = Astro.props;
+const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} ― ${SITE_SUB}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const ogImage = new URL(href('og.png'), Astro.site);
+const nav = [
+  { key: 'home', label: '教材一覧', to: href() },
+  { key: 'teachers', label: '授業で使う方へ', to: href('for-teachers/') },
+  { key: 'about', label: 'このサイトについて', to: href('about/') },
+];
+---
+
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={href('favicon.svg')} type="image/svg+xml" />
+    <link rel="sitemap" href={href('sitemap-index.xml')} />
+    <meta name="theme-color" content="#f6f7fc" />
+    <meta property="og:type" content={title ? 'article' : 'website'} />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:locale" content="ja_JP" />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">本文へ移動</a>
+    <header class="site-header">
+      <div class="wrap bar">
+        <a class="brand" href={href()}>
+          <span class="brand-name">{SITE_NAME}</span>
+          <span class="brand-sub">{SITE_SUB}</span>
+        </a>
+        <nav aria-label="サイト内">
+          <ul>
+            {
+              nav.map((n) => (
+                <li>
+                  <a href={n.to} aria-current={current === n.key ? 'page' : undefined}>
+                    {n.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>
+          <a href={href()}>{SITE_NAME}</a>は、高校の「情報Ⅰ」の内容を、動かして確かめられるデジタル教材集です。
+        </p>
+        <p class="license">
+          文章・図：<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a> ／
+          プログラム：<a href={`${REPO}/blob/main/LICENSE`}>MIT</a> ／
+          <a href={REPO}>GitHub でソースを見る</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: absolute;
+    left: 12px;
+    top: -60px;
+    background: var(--ink);
+    color: #fff;
+    padding: 8px 14px;
+    border-radius: 8px;
+    z-index: 10;
+  }
+  .skip:focus { top: 12px; }
+
+  .site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .brand {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .brand-name { font-family: var(--pop); font-size: 20px; letter-spacing: 0.02em; }
+  .brand-sub { font-size: 13px; color: var(--muted); font-weight: 700; }
+
+  nav ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  nav a {
+    display: block;
+    padding: 8px 12px;
+    border-radius: 999px;
+    color: var(--ink2);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  nav a:hover { background: var(--sunk); }
+  nav a[aria-current='page'] { background: var(--ink); color: #fff; }
+
+  main { padding-bottom: 72px; }
+
+  @media (max-width: 560px) {
+    .bar { padding-top: 10px; padding-bottom: 8px; }
+    nav ul { gap: 2px; margin-left: -8px; }
+    nav a { padding: 6px 8px; font-size: 13px; }
+  }
+
+  .site-footer {
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    padding: 28px 0 40px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .site-footer p { margin: 0 0 6px; }
+  .site-footer a { color: var(--ink2); }
+</style>

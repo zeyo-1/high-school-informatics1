@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>きちゅう 1億分の1</title>
+  <meta name="description" content="モンスターの惑星きちゅうで、ひとつの一生を生きてみる。授業用の人生シミュレーションゲーム。">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Ccircle r='40' fill='%233CC6A5' stroke='%23231942' stroke-width='6'/%3E%3Ccircle cx='-12' cy='-6' r='7' fill='%23fff'/%3E%3Ccircle cx='12' cy='-6' r='7' fill='%23fff'/%3E%3Ccircle cx='-11' cy='-5' r='3.5' fill='%23231942'/%3E%3Ccircle cx='13' cy='-5' r='3.5' fill='%23231942'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/mochiy-pop-one-kichu.woff2?v=6" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css?v=6">
+</head>
+<body>
+  <div class="sky-bg" aria-hidden="true"></div>
+
+  <header class="bar">
+    <button type="button" class="brand" id="btn-home" aria-label="はじめの画面にもどる">
+      <svg viewBox="-50 -50 100 100" aria-hidden="true"><circle r="40" class="brand-planet"/><circle cx="-12" cy="-6" r="7" fill="#fff"/><circle cx="12" cy="-6" r="7" fill="#fff"/><circle cx="-11" cy="-5" r="3.5" class="brand-eye"/><circle cx="13" cy="-5" r="3.5" class="brand-eye"/></svg>
+      <span>きちゅう 1億分の1</span>
+    </button>
+    <div class="bar-tools">
+      <label class="switch">
+        <input type="checkbox" id="peek" role="switch">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>しくみモード</span>
+      </label>
+      <button type="button" class="text-btn" id="btn-guide">しくみを見る</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== はじめの画面 ===== -->
+    <section id="screen-title" class="screen title" aria-labelledby="title-h">
+      <div class="title-art" id="title-art"></div>
+      <div class="title-copy">
+        <h1 id="title-h" class="title-h">
+          <span class="title-planet">きちゅう</span>
+          <span class="fraction" aria-label="1億分の1">
+            <span class="fraction-num">1</span>
+            <span class="fraction-den">100,000,000</span>
+          </span>
+        </h1>
+        <p class="lead">モンスターの惑星きちゅうには、1億匹のモンスターが暮らしています。あなたは今日、そのうちの1匹としてタマゴからかえります。</p>
+        <p class="lead">どの国の、どんな家に生まれるかは選べません。</p>
+        <button type="button" class="btn btn-primary btn-big" id="btn-born">タマゴからかえる</button>
+        <p class="small soft">1回 およそ5分。音は出ません。</p>
+      </div>
+    </section>
+
+    <!-- ===== 誕生のルーレット ===== -->
+    <section id="screen-birth" class="screen birth" aria-labelledby="birth-h" hidden>
+      <h2 id="birth-h" class="screen-h">どこに生まれる？</h2>
+      <p class="soft birth-lead">ルーレットは、きちゅうで生まれる赤ちゃんの割合で区切られています。回っているルーレットをクリック（タップ）すると止まります。</p>
+      <p class="small peek-only peek-note">しくみ：じつは結果は、回り始める前に乱数で決まっています。止めるタイミングで結果は変わりません。</p>
+
+      <div class="wheels">
+        <div class="wheel-box" id="wheel-country-box">
+          <h3 class="wheel-h">生まれる国</h3>
+          <div class="wheel" id="wheel-country"></div>
+          <button type="button" class="btn btn-primary stop-btn" id="stop-country" hidden>ストップ！</button>
+          <p class="lot-result" id="res-country" aria-live="polite"></p>
+        </div>
+        <div class="wheel-box" id="wheel-family-box" hidden>
+          <h3 class="wheel-h">生まれる家</h3>
+          <div class="wheel" id="wheel-family"></div>
+          <button type="button" class="btn btn-primary stop-btn" id="stop-family" hidden>ストップ！</button>
+          <p class="lot-result" id="res-family" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="born panel" id="born" hidden>
+        <div class="born-scene" id="born-scene"></div>
+        <div class="born-copy">
+          <p class="born-text" id="born-text"></p>
+          <p class="soft" id="born-tagline"></p>
+          <p class="soft small" id="born-species"></p>
+          <button type="button" class="btn btn-primary btn-big" id="btn-start">一生をはじめる</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 一生 ===== -->
+    <section id="screen-life" class="screen life" aria-label="一生のようす" hidden>
+      <div class="stage">
+        <div class="stage-frame" id="stage-frame">
+          <div class="stage-scene" id="stage-scene"></div>
+          <div class="hud">
+            <div class="hud-who">
+              <p class="hud-name" id="who-name"></p>
+              <p class="hud-place" id="who-place"></p>
+            </div>
+            <p class="hud-age"><span id="who-age">0</span><span class="unit">さい</span></p>
+          </div>
+          <div class="bubble" id="bubble" aria-hidden="true"></div>
+          <div class="fx" id="fx" aria-hidden="true"></div>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-small" id="btn-pause">一時停止</button>
+          <div class="speed" role="group" aria-label="すすむ速さ">
+            <button type="button" data-speed="slow" aria-pressed="false">ゆっくり</button>
+            <button type="button" data-speed="normal" aria-pressed="true">ふつう</button>
+            <button type="button" data-speed="fast" aria-pressed="false">はやい</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="side panel">
+        <dl class="meters" id="meters"></dl>
+        <p class="tags" id="tags"></p>
+        <div class="peek-panel peek-only" id="peek-panel"></div>
+        <ol class="log" id="log" aria-live="polite"></ol>
+      </div>
+
+      <div class="choice-layer" id="choice" hidden>
+        <div class="choice-card" role="dialog" aria-modal="true" aria-labelledby="choice-q">
+          <p class="choice-badge" id="choice-badge">分かれ道</p>
+          <h2 id="choice-q" class="choice-q"></h2>
+          <div class="choice-options" id="choice-options"></div>
+          <p class="small soft-dark">選んでも、結果は確率で決まることがあります。</p>
+          <p class="small choice-pool peek-only" id="choice-pool"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 一生のまとめ（人生カード） ===== -->
+    <section id="screen-end" class="screen end" aria-labelledby="end-h" hidden>
+      <div class="reveal" id="reveal" hidden>
+        <div class="reveal-rays" aria-hidden="true"></div>
+        <div class="reveal-inner" role="status" aria-live="polite">
+          <p class="reveal-lead" id="reveal-lead"></p>
+          <p class="reveal-wait" id="reveal-wait">・・・</p>
+          <p class="reveal-stars" id="reveal-stars" aria-hidden="true"></p>
+          <p class="reveal-title" id="reveal-title"></p>
+          <p class="reveal-rarity" id="reveal-rarity"></p>
+          <button type="button" class="btn btn-primary btn-big" id="btn-reveal">人生カードを見る</button>
+        </div>
+        <div class="fx" id="reveal-fx" aria-hidden="true"></div>
+      </div>
+
+      <div class="end-grid">
+        <div class="card-wrap">
+          <article class="card" id="life-card">
+            <div class="card-scene" id="card-scene"></div>
+            <div class="card-body">
+              <p class="card-rarity" id="card-rarity"></p>
+              <h2 id="end-h" class="card-title"><span id="card-title"></span></h2>
+              <p class="card-desc" id="card-desc"></p>
+              <div class="card-row">
+                <div>
+                  <p class="card-name" id="card-name"></p>
+                  <p class="card-age"><span id="end-age"></span><span class="unit">さい</span></p>
+                  <p class="card-meta" id="card-meta"></p>
+                </div>
+                <figure class="radar-box">
+                  <svg class="radar" id="radar" viewBox="-80 -80 160 160" role="img"></svg>
+                  <figcaption>一生でいちばん<br>高かったとき</figcaption>
+                </figure>
+              </div>
+            </div>
+          </article>
+          <p class="seed-line small">人生番号 <b id="end-seed"></b>
+            <button type="button" class="text-btn" id="btn-same">同じ番号でやり直す</button>
+          </p>
+        </div>
+
+        <div class="end-main">
+          <p class="end-cause" id="end-cause"></p>
+          <div class="records" id="records"></div>
+
+          <section class="panel end-panel">
+            <h3 class="sub-h">人生グラフ</h3>
+            <svg class="lifechart" id="lifechart" viewBox="0 0 640 250" role="img"></svg>
+            <p class="chart-legend" id="chart-legend"></p>
+          </section>
+
+          <section class="panel end-panel">
+            <h3 class="sub-h">名場面</h3>
+            <ol class="timeline" id="moments"></ol>
+          </section>
+
+          <section class="panel end-panel">
+            <h3 class="sub-h">寿命くらべ</h3>
+            <div class="bars" id="compare-bars"></div>
+            <p class="end-compare" id="end-compare"></p>
+          </section>
+
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="btn-many">1万匹の一生を計算する</button>
+            <button type="button" class="btn" id="btn-again">もう一度かえる</button>
+          </div>
+          <details class="history">
+            <summary>年表をぜんぶ見る</summary>
+            <ol class="log log-full" id="end-log"></ol>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== 1万匹のシミュレーション ===== -->
+    <section id="screen-many" class="screen many" aria-labelledby="many-h" hidden>
+      <h2 id="many-h" class="screen-h">同じ日にタマゴからかえった1万匹</h2>
+      <div class="many-progress" id="many-progress">
+        <p class="many-count"><span id="many-n">0</span><span class="unit">匹目を計算中</span></p>
+        <div class="progress"><div class="progress-fill" id="many-bar"></div></div>
+      </div>
+
+      <div id="many-body" hidden>
+        <p class="many-time" id="many-time"></p>
+
+        <div class="panel many-panel">
+          <h3 class="sub-h">生まれた国ごとに見ると</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="many-table">
+              <thead>
+                <tr>
+                  <th scope="col">生まれた国</th>
+                  <th scope="col" class="num col-n">数</th>
+                  <th scope="col">平均寿命</th>
+                  <th scope="col" class="num">学校に<br>通えた</th>
+                  <th scope="col" class="num">5さいまでに<br>亡くなった</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel many-panel">
+          <h3 class="sub-h">何さいまで生きたか</h3>
+          <div class="hist" id="hist" role="img"></div>
+          <p class="small soft-dark">横は亡くなった年れい（10さいごと）、縦は数です。</p>
+          <p class="many-you" id="many-you"></p>
+        </div>
+
+        <div class="panel many-panel">
+          <h3 class="sub-h">称号ランキング</h3>
+          <ol class="ranking" id="ranking"></ol>
+        </div>
+
+        <div class="takeaways">
+          <p>1匹の一生は、乱数が決める偶然の連続でした。</p>
+          <p>でも1万匹分を集めると、生まれた国による差がはっきり見えてきます。たくさん試して、全体の傾向をつかむ。これがシミュレーションです。</p>
+          <p id="lines-note">このゲームは HTML・CSS・JavaScript だけでできています。data.js や story.js を書きかえれば、別の世界も作れます。</p>
+        </div>
+
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="btn-again2">もう一度かえる</button>
+          <button type="button" class="btn" id="btn-guide2">しくみを見る</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== しくみの説明 ===== -->
+  <div class="guide-layer" id="guide" hidden>
+    <aside class="guide" role="dialog" aria-modal="true" aria-labelledby="guide-h">
+      <div class="guide-head">
+        <h2 id="guide-h">このゲームのしくみ</h2>
+        <button type="button" class="btn btn-small" id="btn-guide-close">とじる</button>
+      </div>
+
+      <section>
+        <h3>シミュレーションとは</h3>
+        <p>現実の世界を、数字とルールだけの「モデル」に単純化して、コンピュータの中で動かしてみることです。何度も試せるので、現実では確かめにくいことも調べられます。</p>
+      </section>
+
+      <section>
+        <h3>きちゅうのモデル</h3>
+        <ol class="steps">
+          <li>生まれる国と家を、割合に合わせたルーレットで決める</li>
+          <li>1年ごとに、病気・災害・出会いなどのできごとが確率でおこる</li>
+          <li>1年ごとに「この1年で亡くなる確率」を計算して、乱数と比べる</li>
+          <li>7・13・15・18・22・28・35・40・55・70さいで選択。ただし結果は確率で決まることもある</li>
+          <li>一生の終わりに、それまでのできごとから称号が決まる</li>
+        </ol>
+        <p>画面右上の「しくみモード」をオンにすると、毎年の確率と乱数が見えます。</p>
+      </section>
+
+      <section>
+        <h3>いちばん大事な部分のプログラム</h3>
+        <pre class="code"><code>const p = deathProbability(life); // この1年で亡くなる確率
+const r = life.random();          // 0以上1未満の乱数
+
+if (r &lt; p) {
+  // 乱数が確率より小さければ、一生を終える
+  life.alive = false;
+} else {
+  life.age += 1; // 1さい年をとって、次の年へ
+}</code></pre>
+        <p class="small soft-dark">sim.js より（少し短くしています）</p>
+      </section>
+
+      <section>
+        <h3>きちゅうの国のデータ</h3>
+        <div class="table-wrap">
+          <table class="data-table" id="guide-table">
+            <thead>
+              <tr>
+                <th scope="col">国</th>
+                <th scope="col" class="num">生まれる<br>割合</th>
+                <th scope="col" class="num">学校に<br>通える</th>
+                <th scope="col" class="num">進学<br>できる</th>
+                <th scope="col" class="num">近くに<br>病院</th>
+                <th scope="col" class="num">0さいで<br>亡くなる</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="small soft-dark">すべて授業用に作った架空の数字です。本物の『80億分の1』は、国連や WHO などの実際の統計をもとにしています。</p>
+      </section>
+
+      <section>
+        <h3>乱数と人生番号</h3>
+        <p>コンピュータの乱数は、じつは計算で作られた「疑似乱数」です。同じ番号（シード）から計算を始めると、同じ乱数が同じ順に出てきます。同じ人生番号で、同じ選択をすれば、まったく同じ一生になります。</p>
+        <p id="guide-seed" class="small"></p>
+      </section>
+
+      <section>
+        <h3>ファイルの役割</h3>
+        <dl class="files">
+          <dt>data.js</dt><dd>国・家・種族の数字。ここを変えると世界が変わる</dd>
+          <dt>story.js</dt><dd>選択・できごと・称号のシナリオ。新しいできごとも足せる</dd>
+          <dt>sim.js</dt><dd>シミュレーションの計算だけをする部分</dd>
+          <dt>scene.js</dt><dd>風景とモンスターのイラスト</dd>
+          <dt>game.js</dt><dd>画面に表示したり、ボタンに反応したりする部分</dd>
+          <dt>index.html・style.css</dt><dd>画面の骨組みと見た目</dd>
+        </dl>
+        <p id="guide-lines" class="small soft-dark"></p>
+      </section>
+
+      <p class="credit small soft-dark">惑星きちゅうとモンスターたち、国々は架空のものです。見出しのフォントは Mochiy Pop One（SIL Open Font License）です。</p>
+    </aside>
+  </div>
+
+  <footer class="foot small">
+    惑星きちゅうとモンスターたち、数字はすべて架空です。
+  </footer>
+
+  <!-- ?v= の数字は、ファイルを更新したら増やす（ブラウザに古いファイルが残らないように） -->
+  <script src="data.js?v=6"></script>
+  <script src="story.js?v=6"></script>
+  <script src="sim.js?v=6"></script>
+  <script src="scene.js?v=6"></script>
+  <script src="game.js?v=6"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+title: ドーナツ屋さんの裏側
+subtitle: データベースが動くところを見る
+catch: ドーナツ屋さんのアプリを操作すると、裏側のデータベースの表がその場で変わっていくようすを見る。
+unit: 4
+topic: データベース
+order: 6
+before: a-donut-shop-with-many-flaws
+learn:
+  - データベースの表（テーブル）・レコード・フィールド
+  - 主キーと外部キーで、表どうしをつなぐしくみ
+  - SQL（SELECT・INSERT・UPDATE など）で、データを取り出したり変えたりする
+notes:
+  - お店は架空のものです。表示される名前・ID・パスワードも練習用です
+teacher:
+  tips:
+    - 体験用アカウントは、一般ユーザー（yamada ／ 1234）と店長（admin ／ adminpass）の2つです
+    - 「データを最初の状態に戻す」で、いつでもやり直せます
+oldUrl: https://zeyo-1.github.io/The-Truth-About-Donut-Shops/

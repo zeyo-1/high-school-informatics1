@@ -1,0 +1,148 @@
+---
+// 教材1本ぶんの紹介。トップでは短く、単元ページではくわしく出す
+import { labHref, type Lab } from '../lib/catalog';
+
+interface Props {
+  lab: Lab;
+  num?: number; // 単元の中でのおすすめの順番
+  detail?: boolean;
+  beforeTitle?: string; // 先にやっておくとよい教材の名前
+  headingLevel?: 'h3' | 'h4';
+}
+const { lab, num, detail = false, beforeTitle, headingLevel = 'h3' } = Astro.props;
+const H = headingLevel;
+const url = labHref(lab.id);
+---
+
+{
+  !detail ? (
+    <a class="lab" href={url}>
+      {num && <span class="num" aria-hidden="true">{num}</span>}
+      <span class="body">
+        <H class="title">
+          {num && <span class="sr-only">{num}. </span>}
+          {lab.title}
+          {lab.subtitle && <span class="sub">{lab.subtitle}</span>}
+        </H>
+        <span class="catch">{lab.catch}</span>
+        {lab.minutes && <span class="meta">約{lab.minutes}分</span>}
+      </span>
+    </a>
+  ) : (
+    <article class="lab-detail" aria-labelledby={`lab-${lab.id}`}>
+      {num && <span class="num" aria-hidden="true">{num}</span>}
+      <div class="body">
+        <H class="title" id={`lab-${lab.id}`}>
+          {num && <span class="sr-only">{num}. </span>}
+          <a href={url}>{lab.title}</a>
+          {lab.subtitle && <span class="sub">{lab.subtitle}</span>}
+        </H>
+        <p class="catch">{lab.catch}</p>
+        <p class="learn-h">この教材でわかること</p>
+        <ul class="learn">
+          {lab.learn.map((t) => (
+            <li>{t}</li>
+          ))}
+        </ul>
+        {(lab.notes.length > 0 || beforeTitle) && (
+          <ul class="notes">
+            {beforeTitle && <li>先に「{beforeTitle}」をやっておくと、つながりが分かりやすくなります。</li>}
+            {lab.notes.map((t) => (
+              <li>{t}</li>
+            ))}
+          </ul>
+        )}
+        <p class="go">
+          <a class="open" href={url}>
+            教材をひらく
+          </a>
+          {lab.minutes && <span class="meta">目安 約{lab.minutes}分</span>}
+        </p>
+      </div>
+    </article>
+  )
+}
+
+<style>
+  .num {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 2px solid var(--line2);
+    border-bottom-width: 4px;
+    background: var(--surface);
+    color: var(--ink2);
+    font-family: var(--pop);
+    font-size: 15px;
+    line-height: 1;
+  }
+  .title { font-size: 18px; font-weight: 700; color: var(--ink); }
+  .sub { display: block; font-size: 14px; font-weight: 700; color: var(--muted); margin-top: 2px; }
+  .catch { display: block; color: var(--ink2); }
+  .meta { font-size: 13px; color: var(--muted); font-weight: 700; }
+
+  /* 短い紹介（トップ） */
+  .lab {
+    display: flex;
+    gap: 14px;
+    height: 100%;
+    padding: 16px 18px 18px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    color: inherit;
+    text-decoration: none;
+  }
+  .lab:hover { border-color: var(--u, var(--ink2)); }
+  .lab:hover .title { text-decoration: underline; text-underline-offset: 0.2em; }
+  .lab .catch { margin-top: 6px; font-size: 15px; }
+  .lab .meta { display: block; margin-top: 6px; }
+
+  /* くわしい紹介（単元ページ） */
+  .lab-detail {
+    display: flex;
+    gap: 16px;
+    padding: 22px 22px 22px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  .lab-detail .num { width: 36px; height: 36px; font-size: 18px; }
+  .lab-detail .title { font-size: 21px; }
+  .lab-detail .title a { color: var(--ink); text-decoration: none; }
+  .lab-detail .title a:hover { text-decoration: underline; }
+  .lab-detail .catch { margin: 8px 0 14px; }
+  .learn-h { margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--u-dk, var(--ink2)); }
+  .learn { margin: 0 0 14px; padding-left: 1.3em; }
+  .learn li + li { margin-top: 2px; }
+  .notes {
+    margin: 0 0 16px;
+    padding: 10px 14px 10px 2em;
+    background: var(--sunk);
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--ink2);
+  }
+  .go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; }
+  .open {
+    display: inline-block;
+    padding: 10px 22px 9px;
+    border-radius: 10px;
+    border: 2px solid var(--ink);
+    border-bottom-width: 5px;
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .open:hover { background: var(--lamp); color: var(--ink); }
+  .open:active { transform: translateY(3px); border-bottom-width: 2px; margin-bottom: 3px; }
+
+  @media (max-width: 560px) {
+    .lab-detail { padding: 18px 16px; gap: 12px; }
+    .lab-detail .title { font-size: 19px; }
+  }
+</style>

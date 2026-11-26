@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>論理回路 ― 足し算を回路で作る</title>
+<style>
+:root{
+  --ink:#14162B; --ink2:#2B3050; --muted:#6B7290; --faint:#9AA0BC;
+  --bg:#F6F7FC; --surface:#FFFFFF; --sunk:#F1F3FA;
+  --line:#E4E7F2; --line2:#D3D8EA;
+  --and:#2E75B6; --and-bg:#E4EFF9; --and-dk:#1C4E7E;
+  --or:#2E9E86;  --or-bg:#E2F4F0;  --or-dk:#1F6E5D;
+  --xor:#C0392B; --xor-bg:#FBE9E7; --xor-dk:#8A2B20;
+  --not:#8A5CD6; --not-bg:#EEE7FA; --not-dk:#5E36A0;
+  --on:#C0392B;  --off:#B9C0D6;
+  --wire:#2B3050; --wireon:#C0392B;
+  --lamp-on:#FFC94D; --lamp-off:#E4E7F2;
+  --ok:#0E8A6A; --ok-bg:#E3F5EE;
+  --warn:#C4552C; --warn-bg:#FBEDE7;
+  --r:14px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Kaku Gothic ProN","Yu Gothic Medium","Yu Gothic",Meiryo,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;line-height:1.6}
+.wrap{max-width:1080px;margin:0 auto;padding:22px 20px 60px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--and);outline-offset:2px}
+
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-size:26px;margin:0;letter-spacing:-.02em;font-weight:700}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.ghost{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);
+  font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px}
+.ghost[aria-pressed="true"]{background:var(--ok);border-color:var(--ok);color:#fff}
+
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;background:var(--sunk);
+  padding:5px;border-radius:14px;border:1px solid var(--line)}
+.tab{flex:1;min-width:130px;border:none;background:transparent;border-radius:10px;
+  padding:11px 12px;font-size:13.5px;font-weight:700;color:var(--muted);position:relative;
+  display:flex;flex-direction:column;align-items:center;gap:3px;line-height:1.3}
+.tab .no{font-size:10.5px;font-weight:700;opacity:.7}
+.tab:hover:not(.locked){color:var(--ink2)}
+.tab[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(20,22,43,.12)}
+.tab.locked{opacity:.5;cursor:not-allowed}
+.tab.locked:after{content:"🔒";position:absolute;top:6px;right:9px;font-size:10px}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;margin-bottom:14px}
+.ttl{font-size:15px;margin:0 0 3px;font-weight:700;color:var(--ink)}
+.lead{font-size:13px;color:var(--muted);margin:0;line-height:1.7}
+.lead b{color:var(--ink2)}
+
+.steer{background:var(--ink);color:#fff;border-radius:12px;padding:11px 15px;margin:14px 0 0;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.steer .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--and);color:#fff;flex:none}
+.steer .txt{font-size:14px;font-weight:700;flex:1;min-width:200px;line-height:1.5}
+.steer .txt em{font-style:normal;color:#FFD98A}
+
+/* ===== 回路ステージ（スイッチ・配線・電球） ===== */
+.circuit{background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:22px 18px;margin-top:16px;position:relative}
+.circuit svg{display:block;width:100%;height:auto;max-width:560px;margin:0 auto}
+
+.cardgrid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
+@media (max-width:820px){.cardgrid{grid-template-columns:1fr}}
+.cardgrid .circuit{margin-top:0}
+
+.wireseg{stroke:var(--wire);stroke-width:4;fill:none;transition:stroke .2s}
+.wireseg.hot{stroke:var(--wireon)}
+.node{fill:var(--wire);transition:fill .2s}
+.node.hot{fill:var(--wireon)}
+
+.sw{cursor:pointer}
+.sw-hit{fill:var(--and);fill-opacity:0;cursor:pointer}
+.sw-lever-glow{stroke:var(--and);stroke-width:11;stroke-linecap:round;pointer-events:none;
+  animation:leverpulse 1.7s ease-in-out infinite}
+.sw.on .sw-lever-glow{stroke:var(--on)}
+@keyframes leverpulse{0%,100%{stroke-opacity:.18}50%{stroke-opacity:.5}}
+.sw-track{fill:#fff;stroke:var(--line2);stroke-width:2.5}
+.sw-lever{stroke:var(--ink2);stroke-width:5;stroke-linecap:round;transition:all .18s cubic-bezier(.3,.8,.4,1.2)}
+.sw-dot{fill:var(--ink2)}
+.sw-label{font-size:16px;font-weight:800;fill:var(--ink);text-anchor:middle}
+.sw-state{font-size:11px;font-weight:700;text-anchor:middle}
+.sw.on .sw-state{fill:var(--on)} .sw.off .sw-state{fill:var(--muted)}
+
+.lamp-glow{transition:opacity .25s}
+.lamp-body{stroke:var(--ink2);stroke-width:2.5;transition:fill .25s}
+.lamp-on .lamp-body{fill:var(--lamp-on)}
+.lamp-off .lamp-body{fill:var(--lamp-off)}
+.lamp-label{font-size:12px;font-weight:700;text-anchor:middle;fill:var(--muted)}
+.batt{stroke:var(--ink2);stroke-width:3}
+.batt-label{font-size:11px;fill:var(--muted);text-anchor:middle}
+@keyframes lampflash{0%{filter:drop-shadow(0 0 0 rgba(255,201,77,0))}50%{filter:drop-shadow(0 0 10px rgba(255,201,77,.9))}100%{filter:drop-shadow(0 0 4px rgba(255,201,77,.5))}}
+.lamp-on{animation:lampflash .5s ease-out}
+
+/* ===== ゲート情報カード（名称・記号・式・真理値表） ===== */
+.gatecard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.gatecard .gname{font-size:17px;font-weight:800;margin-bottom:10px}
+.gsym{background:var(--sunk);border-radius:12px;padding:8px;text-align:center;margin-bottom:12px}
+.gsym svg{width:150px;height:104px}
+.qwrap .qt{font-size:14px;font-weight:700;color:var(--ink);margin:2px 0 11px;line-height:1.6}
+.qwrap .opts{margin-bottom:6px}
+.qwrap .qblock{margin-bottom:18px}
+.qwrap .qblock:last-child{margin-bottom:0}
+
+/* ===== STEP2 ゲートステージ ===== */
+.gatestage{background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:20px 18px}
+.gatestage svg{display:block;width:100%;height:auto;max-width:460px;margin:0 auto}
+.gate-body{fill:#E4EFF9;stroke:#2B3050;stroke-width:2.5}
+.gate-wire{stroke:#2B3050;stroke-width:3;fill:none;transition:stroke .2s}
+.gate-wire.hot{stroke:var(--wireon)}
+.io-btn{cursor:pointer}
+.io-box{rx:9;transition:fill .15s,stroke .15s}
+.io-box0{fill:#fff;stroke:var(--line2);stroke-width:2.5}
+.io-box1{fill:#14162B;stroke:#14162B;stroke-width:2.5}
+.io-val{font-family:var(--mono);font-size:22px;font-weight:800;text-anchor:middle;pointer-events:none}
+.io-val0{fill:var(--muted)} .io-val1{fill:#fff}
+.io-lb{font-family:var(--mono);font-size:16px;font-weight:800;fill:var(--ink);text-anchor:middle;pointer-events:none}
+.io-glow{fill:none;stroke:var(--and);stroke-width:3;rx:9;pointer-events:none;animation:ioGlow 1.7s ease-in-out infinite}
+@keyframes ioGlow{0%,100%{stroke-opacity:.25}50%{stroke-opacity:.7}}
+.out-box{transition:fill .2s,stroke .2s}
+.out-box0{fill:#fff;stroke:var(--line2);stroke-width:2.5}
+.out-box1{fill:var(--on);stroke:var(--on);stroke-width:2.5}
+.out-val{font-family:var(--mono);font-size:26px;font-weight:800;text-anchor:middle;pointer-events:none}
+.out-val0{fill:var(--faint)} .out-val1{fill:#fff}
+.gate-label{font-family:var(--mono);font-size:14px;font-weight:800;fill:#2B3050;text-anchor:middle}
+.gmeta .gname{font-size:16px;font-weight:800;margin-bottom:8px}
+.gmeta .grow{font-size:13px;color:var(--ink2);margin-bottom:6px;line-height:1.6}
+.gmeta .grow .lb{display:inline-block;min-width:74px;font-weight:700;color:var(--muted)}
+.gmeta .gexpr{font-family:var(--mono);font-weight:700;font-size:15px;color:var(--ink)}
+
+/* 真理値表 */
+.tt{border-collapse:collapse;margin-top:4px;font-family:var(--mono)}
+.tt th,.tt td{border:1px solid var(--line2);padding:5px 12px;text-align:center;font-size:13px}
+.tt th{background:var(--sunk);font-weight:800;color:var(--ink2)}
+.tt td{font-weight:700;color:var(--ink2);transition:background .2s}
+.tt tr.active td{background:#FFF6E0}
+.tt tr.active td:first-child::before{}
+.tt .out1{color:var(--on)} .tt .out0{color:var(--faint)}
+.ttwrap{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:14px}
+.ttwrap .cap{font-size:11.5px;color:var(--muted);margin-bottom:5px;font-weight:700}
+
+/* ゲート選択チップ */
+.gatetabs{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+.gchip{border:1.5px solid var(--line2);background:var(--surface);border-radius:10px;
+  padding:8px 16px;font-size:13.5px;font-weight:800;color:var(--muted)}
+.gchip[aria-pressed="true"].c-and{background:var(--and-bg);border-color:var(--and);color:var(--and-dk)}
+.gchip[aria-pressed="true"].c-or{background:var(--or-bg);border-color:var(--or);color:var(--or-dk)}
+.gchip[aria-pressed="true"].c-xor{background:var(--xor-bg);border-color:var(--xor);color:var(--xor-dk)}
+.gchip[aria-pressed="true"].c-not{background:var(--not-bg);border-color:var(--not);color:var(--not-dk)}
+
+/* 入力トグル（0/1ボタン） */
+.inrow{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.intog{display:flex;align-items:center;gap:9px}
+.intog .il{font-family:var(--mono);font-size:15px;font-weight:800;color:var(--ink)}
+.bit{width:48px;height:40px;border-radius:10px;border:2px solid var(--line2);background:var(--surface);
+  font-family:var(--mono);font-size:18px;font-weight:800;color:var(--muted);transition:all .15s}
+.bit.one{background:var(--ink);border-color:var(--ink);color:#fff}
+.outbox{margin-left:auto;display:flex;align-items:center;gap:10px}
+.outbox .ol{font-family:var(--mono);font-size:15px;font-weight:800;color:var(--muted)}
+.outbit{width:54px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:20px;font-weight:800;border:2px solid var(--line2);background:var(--surface);color:var(--faint)}
+.outbit.one{background:var(--on);border-color:var(--on);color:#fff}
+
+/* ===== クイズ ===== */
+.quizbox{margin-top:16px;border-radius:12px;padding:16px 17px;display:none;background:var(--and-bg);border:1px solid #BCD6EE}
+.quizbox.on{display:block}
+.quizbox .qh{font-size:13px;font-weight:800;margin-bottom:4px;color:var(--and-dk)}
+.quizbox .qt{font-size:14px;font-weight:700;color:var(--ink);margin-bottom:11px;line-height:1.6}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{background:var(--surface);border:1px solid var(--line2);border-radius:10px;
+  padding:11px 14px;font-size:13.5px;font-weight:600;text-align:left;display:flex;align-items:center}
+.opts button:hover:not(:disabled){border-color:var(--and)}
+.opts button:disabled{cursor:default}
+.opts button.correct{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.opts button.wrong{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+.opts button.correct::before,.opts button.wrong::before{
+  display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
+  border-radius:50%;margin-right:8px;font-size:13px;font-weight:800;flex:none}
+.opts button.correct::before{content:"○";background:var(--ok);color:#fff}
+.opts button.wrong::before{content:"✕";background:var(--warn);color:#fff}
+.fb{font-size:13px;line-height:1.7;margin-top:11px;padding:11px 13px;border-radius:10px;display:none}
+.fb.on{display:block}
+.fb.y{background:var(--ok-bg);color:var(--ok)} .fb.n{background:var(--surface);color:var(--ink2);border:1px solid var(--line)}
+.gonext{background:var(--warn);color:#fff;border:none;border-radius:10px;padding:10px 18px;font-size:13.5px;font-weight:700;margin-top:13px;display:none}
+.gonext.on{display:inline-block}
+.gonext:hover{filter:brightness(.94)}
+
+.reveal-box{border-radius:12px;padding:14px 16px;margin-top:14px;display:none;line-height:1.8;
+  background:var(--and-bg);border:1px solid #BCD6EE;color:var(--and-dk);font-size:13px}
+.reveal-box.on{display:block}
+.reveal-box b{color:var(--and-dk);font-weight:800}
+
+.tabpage{display:none} .tabpage.on{display:block}
+.hide{display:none !important}
+
+/* まとめ表 */
+.recap-scroll{overflow-x:auto;margin-top:14px}
+.recap-table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
+.recap-table th,.recap-table td{border:1px solid var(--line2);padding:9px 12px;text-align:left;vertical-align:top}
+.recap-table thead th{background:var(--sunk);font-weight:800;text-align:center}
+.recap-table .rt-r{background:var(--sunk);font-weight:700;color:var(--ink2);white-space:nowrap}
+.recap-table td.good{color:var(--ok);font-weight:700}
+.recap-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:16px;justify-content:center}
+.rf-node{background:var(--ink);color:#fff;font-size:12.5px;font-weight:800;padding:7px 14px;border-radius:999px}
+.rf-why{font-size:11px;color:var(--warn);font-weight:700}
+.rf-arrow{color:var(--muted);font-size:16px}
+
+.hint{font-size:12px;color:var(--faint);margin-top:8px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.btn{border:none;font-size:14px;font-weight:700;padding:11px 20px;border-radius:10px;color:#fff}
+.btn.primary:not(:disabled){background:var(--and)} .btn.primary:hover:not(:disabled){background:var(--and-dk)}
+.btn:disabled{background:var(--line2);cursor:default}
+.btn.pulse{animation:pulse 1.7s ease-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(46,117,182,.4)}50%{box-shadow:0 0 0 8px rgba(46,117,182,0)}}
+.reset{background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;text-decoration:underline;margin-left:auto}
+</style>
+<style>
+/* XOR基本回路コラム */
+.basiccol{background:var(--xor-bg);border:1px solid #F0C9C4;border-radius:14px;padding:16px 18px;margin-top:16px}
+.basiccol .bc-h{font-size:14px;font-weight:800;color:var(--xor-dk);margin-bottom:6px}
+.basiccol .bc-t{font-size:13px;color:var(--ink2);line-height:1.7;margin-bottom:10px}
+.basiccol .bc-t b{color:var(--xor-dk)}
+.xbstage{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 10px}
+.xbstage svg{display:block;width:100%;height:auto;max-width:560px;margin:0 auto}
+.xb-in{cursor:pointer}
+.bc-expr{font-family:var(--mono);font-weight:800;font-size:14px;color:var(--xor-dk);text-align:center;margin-top:8px}
+.collapse-btn{background:var(--surface);border:1px solid var(--line2);color:var(--ink2);font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:9px;margin-top:10px}
+.basicbody{display:none} .basicbody.on{display:block}
+</style><style>
+.ginfo-row{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:start}
+@media (max-width:680px){.ginfo-row{grid-template-columns:1fr}}
+.gatestage{max-width:none}
+</style>
+
+<style>
+/* ===== STEP2 半加算器 ===== */
+.ha-block{margin-top:22px}
+.ha-block:first-child{margin-top:8px}
+.ha-h{font-size:15px;font-weight:800;color:var(--ink);margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid var(--line)}
+.addgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media (max-width:680px){.addgrid{grid-template-columns:repeat(2,1fr)}}
+.addcell{background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;font-family:var(--mono);font-weight:700}
+.addcell.hot{background:#FFF6E0;border-color:var(--amber)}
+.addcell .ac-eq{color:var(--ink2)}
+.addcell .ac-r{font-size:18px;font-weight:800;color:var(--xor-dk);margin-left:4px}
+.ha-tt{margin:0 auto}
+.ha-tt th{background:var(--sunk)}
+.ha-match-wrap{display:flex;justify-content:center;margin-bottom:8px}
+
+/* マッチング */
+.match-area{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:26px 30px;margin-top:14px}
+.match-grid{display:flex;justify-content:space-between;position:relative;z-index:2;max-width:520px;margin:0 auto}
+.col-left,.col-right{display:flex;flex-direction:column;gap:22px}
+.mcard{border:2px solid var(--line2);border-radius:10px;padding:12px 20px;background:#fff;font-weight:800;font-size:15px;text-align:center;position:relative;min-width:130px}
+.mcard .msub{font-family:var(--mono);font-size:11px;color:var(--muted);font-weight:700;margin-top:3px}
+.mcard.src{cursor:grab;border-color:var(--and)}
+.mcard.src:active{cursor:grabbing}
+/* 列・カードの色分け（くり上がり=橙 / 和=青） */
+.col-carry{background:#FBEEE0}
+.col-sum{background:#E4EFF9}
+th.col-carry{background:#F5D9BC}
+th.col-sum{background:#CFE0F2}
+.mcard.card-carry{border-color:#D98A3D;background:#FBEEE0;color:#9C5A16}
+.mcard.card-carry .port.right{background:#D98A3D;box-shadow:0 0 0 1px #D98A3D}
+.mcard.card-sum{border-color:#2E75B6;background:#E4EFF9;color:#1C4E7E}
+.mcard.card-sum .port.right{background:#2E75B6;box-shadow:0 0 0 1px #2E75B6}
+.mcard.matched{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.port{width:15px;height:15px;border-radius:50%;background:var(--and);position:absolute;top:50%;transform:translateY(-50%);border:2px solid #fff;box-shadow:0 0 0 1px var(--and)}
+.port.right{right:-8px} .port.left{left:-8px;background:var(--muted);box-shadow:0 0 0 1px var(--muted)}
+.mcard.matched .port{background:var(--ok);box-shadow:0 0 0 1px var(--ok)}
+svg.wires{position:absolute;top:0;left:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:visible}
+
+/* 半加算器ステージ */
+.hastage{background:var(--sunk);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:12px}
+.hastage svg{display:block;width:100%;height:auto;max-width:600px;margin:0 auto}
+.hastage{position:relative}
+.gate-select{position:absolute;font-family:var(--mono);font-weight:800;font-size:12px;padding:2px 3px;border:2px solid var(--warn);border-radius:7px;background:rgba(255,255,255,.9);color:var(--ink2);cursor:pointer;transform:translate(-50%,-50%)}
+.gate-select.ok{border-color:var(--ok);background:rgba(227,245,238,.92);color:var(--ok)}
+.he-in{cursor:pointer}
+.fa-diagram{background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:8px}
+</style>
+
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>論理回路</h1>
+    <div class="sub">スイッチと電球から始めて、足し算する回路を自分で組み立てる。</div>
+  </div>
+  <button class="ghost" id="unlockAll" aria-pressed="false">🔓 タブのロックを解除</button>
+</header>
+
+<div class="tabs" id="tabs" role="tablist">
+  <button class="tab" role="tab" data-t="0" aria-selected="true"><span class="no">STEP 1</span>スイッチと論理ゲート</button>
+  <button class="tab locked" role="tab" data-t="1" aria-selected="false"><span class="no">STEP 2</span>足し算の回路を作る</button>
+  <button class="tab locked" role="tab" data-t="2" aria-selected="false"><span class="no">STEP 3</span>くり上がりも足す</button>
+</div>
+
+<!-- ============ STEP1 スイッチと論理ゲート（統合） ============ -->
+<div class="tabpage on" id="page0">
+  <section class="panel">
+    <h2 class="ttl">スイッチのつなぎ方 ＝ 論理ゲート</h2>
+    <p class="lead">論理回路が「回路」と呼ばれるのは、本当に回路だから。左の <b>スイッチ</b> を切りかえると電球が点く。そのはたらきを記号にしたのが、右の <b>論理ゲート</b>。<b>どちらを動かしても連動する</b>ので、スイッチと記号が同じものだと分かる。</p>
+
+    <div class="gatetabs" role="tablist" style="margin-top:14px">
+      <button class="gchip c-and" id="chipAnd" aria-pressed="true">直列 ＝ AND</button>
+      <button class="gchip c-or" id="chipOr" aria-pressed="false">並列 ＝ OR</button>
+      <button class="gchip c-not" id="chipNot" aria-pressed="false">反転 ＝ NOT</button>
+      <button class="gchip c-xor" id="chipXor" aria-pressed="false">階段 ＝ XOR</button>
+    </div>
+
+    <div class="steer">
+      <span class="badge">やること</span>
+      <span class="txt" id="todo0">左のスイッチか、右の入力ボタンを動かして、<em>電球が光る条件</em> を見つけよう。</span>
+    </div>
+
+    <div class="cardgrid">
+      <div class="circuit" id="circuit0"><!-- スイッチ回路 --></div>
+      <div class="gatestage" id="gatestage0"><!-- ゲート図 --></div>
+    </div>
+
+    <div class="gatecard" style="margin-top:14px">
+      <div class="gname" id="gname0"></div>
+      <div class="ginfo-row">
+        <div class="gmeta">
+          <div class="grow"><span class="lb">意味</span><span id="gmean0"></span></div>
+          <div class="grow"><span class="lb">論理式</span><span class="gexpr" id="gexpr0"></span></div>
+          <div class="grow"><span class="lb">読み方</span><span id="gread0"></span></div>
+        </div>
+        <div>
+          <div class="cap">真理値表（いまの状態が光っている行）</div>
+          <table class="tt" id="tt0"></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- XOR基本回路コラム（XOR選択時に表示） -->
+    <div class="basiccol" id="basiccol" style="display:none">
+      <div class="bc-h">💡 どんな複雑な回路も、AND・OR・NOT の 3 つ（基本論理回路）を組み合わせれば必ず作れる</div>
+      <div class="bc-t">例えば、XOR を基本論理回路で表すと次のようになる。</div>
+      <button class="collapse-btn" id="showBasic">▶ XOR を AND・OR・NOT で組んだ回路を見る</button>
+      <div class="basicbody" id="basicBody">
+        <div class="xbstage" id="xbStage" style="margin-top:12px"><!-- XOR基本回路 --></div>
+      </div>
+    </div>
+
+    <div class="quizbox" id="quiz0">
+      <div class="qh">?　確認クイズ</div>
+      <div class="qwrap" id="qwrap0"></div>
+      <button class="gonext" id="next0">STEP 2「足し算の回路を作る」へ進む →</button>
+    </div>
+  </section>
+</div>
+
+<!-- ============ STEP2 半加算器を組む ============ -->
+<div class="tabpage" id="page1">
+  <section class="panel">
+    <h2 class="ttl">足し算を行う回路を作る</h2>
+    <p class="lead">コンピュータは論理ゲートを用いて計算している。<b>1 ビットの足し算</b>を行う回路を自分で組み立ててみよう。</p>
+
+    <!-- ① 2進法の足し算 -->
+    <div class="ha-block">
+      <div class="ha-h">① まず、2 進法の足し算を見てみよう</div>
+      <div class="addgrid">
+        <div class="addcell"><span class="ac-eq">0 + 0 =</span> <span class="ac-r">0</span></div>
+        <div class="addcell"><span class="ac-eq">0 + 1 =</span> <span class="ac-r">1</span></div>
+        <div class="addcell"><span class="ac-eq">1 + 0 =</span> <span class="ac-r">1</span></div>
+        <div class="addcell hot"><span class="ac-eq">1 + 1 =</span> <span class="ac-r">10</span></div>
+      </div>
+      <p class="lead" style="margin-top:10px"><b>1 + 1 だけ、答えが 2 けた</b>になる。下のけたは 0、上のけたに 1 くり上がる。<br>この「けた上がり」も、回路で作れるだろうか？</p>
+    </div>
+
+    <!-- ② 真理値表とマッチング -->
+    <div class="ha-block">
+      <div class="ha-h">② 足し算を表にして、知っているゲートと見くらべよう</div>
+      <p class="lead">入力 A・B に対して、答えを「くり上がり（上のけた）」と「和（下のけた）」の 2 つに分けて表にした。</p>
+
+      <div class="ha-match-wrap">
+        <table class="tt ha-tt" id="haTT">
+          <tr><th>A</th><th>B</th><th class="col-carry">くり上がり</th><th class="col-sum">和</th></tr>
+          <tr><td>0</td><td>0</td><td class="col-carry">0</td><td class="col-sum">0</td></tr>
+          <tr><td>0</td><td>1</td><td class="col-carry">0</td><td class="col-sum">1</td></tr>
+          <tr><td>1</td><td>0</td><td class="col-carry">0</td><td class="col-sum">1</td></tr>
+          <tr><td>1</td><td>1</td><td class="col-carry">1</td><td class="col-sum">0</td></tr>
+        </table>
+      </div>
+
+      <div class="steer">
+        <span class="badge">やること</span>
+        <span class="txt" id="todoMatch">「くり上がり」「和」の列を、<em>同じ動きをするゲート</em> にドラッグして線でつなごう。</span>
+      </div>
+
+      <div class="match-area" id="matchArea">
+        <div class="match-grid">
+          <div class="col-left">
+            <div class="mcard src card-carry" data-key="carry">くり上がり<div class="msub">0,0,0,1</div><div class="port right" data-port="carry"></div></div>
+            <div class="mcard src card-sum" data-key="sum">和<div class="msub">0,1,1,0</div><div class="port right" data-port="sum"></div></div>
+          </div>
+          <div class="col-right">
+            <div class="mcard tgt" data-gate="AND"><div class="port left" data-target="AND"></div>AND</div>
+            <div class="mcard tgt" data-gate="OR"><div class="port left" data-target="OR"></div>OR</div>
+            <div class="mcard tgt" data-gate="XOR"><div class="port left" data-target="XOR"></div>XOR</div>
+          </div>
+        </div>
+        <svg class="wires" id="matchWires"></svg>
+      </div>
+      <div class="reveal-box" id="matchReveal">
+        <b>発見！</b>　「くり上がり（上の桁）」は <b>AND</b> と、「和（下の桁）」は <b>XOR</b> とまったく同じだった。<br>
+        つまり、A・B を <b>XOR と AND の両方</b>に入れれば、足し算ができるはず。実際に組んでみよう。
+      </div>
+    </div>
+
+    <!-- ③ 半加算器を組んで動かす -->
+    <div class="ha-block" id="haBuild" style="display:none">
+      <div class="ha-h">③ 組み立てて、動かそう</div>
+      <p class="lead">②を参考に、<b>1 ビットの足し算を行う回路</b>を自分で組み立ててみよう。正しく組めたら A・B を押して確認してみよう。</p>
+      <div class="steer">
+        <span class="badge">やること</span>
+        <span class="txt" id="todoBuild">空欄のゲートを、<em>プルダウンで選ぼう</em>。②で分かった「くり上がり＝?、和＝?」を思い出して。</span>
+      </div>
+      <div class="hastage" id="haStage"><!-- 半加算器SVG --></div>
+    </div>
+
+    <!-- ④ 名づけとクイズ -->
+    <div class="ha-block" id="haName" style="display:none">
+      <div class="ha-h">④ この回路の名前</div>
+      <div class="reveal-box on" style="background:var(--and-bg);border-color:#BCD6EE">
+        いま組んだ回路を <b>半加算器（はんかさんき / half adder）</b>という。たった 2 つのゲートで、1 ビットの足し算ができた。
+      </div>
+      <div class="quizbox on" style="margin-top:14px">
+        <div class="qh">?　確認クイズ</div>
+        <div class="qwrap" id="qwrapHA"></div>
+        <button class="gonext" id="nextHA">STEP 3「くり上がりも足す」へ進む →</button>
+      </div>
+    </div>
+
+  </section>
+</div>
+
+<!-- ============ STEP3 全加算器（紹介） ============ -->
+<div class="tabpage" id="page2">
+  <section class="panel">
+    <h2 class="ttl">くり上がりも足す ― 全加算器</h2>
+    <p class="lead">半加算器には、じつは弱点がある。<b>下のけたからのくり上がりを受け取れない</b>のだ。だから「半」加算器。2 けた以上の足し算をするには、くり上がりも一緒に足せる回路がいる。それが <b>全加算器（full adder）</b>。</p>
+
+    <div class="ha-block">
+      <div class="ha-h">なぜ「半」なのか</div>
+      <p class="lead">たとえば 2 進法で <b>11 + 1</b> を計算すると、1 のけたで 1+1=10 とくり上がりが出て、次のけたでは「1 ＋ 0 ＋ <b>くり上がりの 1</b>」を足すことになる。<b>入力が 3 つ</b>（A・B・くり上がり）になる。半加算器は入力が 2 つしかないので、これができない。</p>
+    </div>
+
+    <div class="ha-block">
+      <div class="ha-h">全加算器の真理値表（入力が 3 つ）</div>
+      <div class="ha-match-wrap">
+        <table class="tt ha-tt">
+          <tr><th>A</th><th>B</th><th>Cin<br><span style="font-weight:400;font-size:10px">下からのくり上がり</span></th><th class="col-carry">Cout<br><span style="font-weight:400;font-size:10px">上へのくり上がり</span></th><th class="col-sum">S<br><span style="font-weight:400;font-size:10px">和</span></th></tr>
+          <tr><td>0</td><td>0</td><td>0</td><td class="col-carry">0</td><td class="col-sum">0</td></tr>
+          <tr><td>0</td><td>0</td><td>1</td><td class="col-carry">0</td><td class="col-sum">1</td></tr>
+          <tr><td>0</td><td>1</td><td>0</td><td class="col-carry">0</td><td class="col-sum">1</td></tr>
+          <tr><td>0</td><td>1</td><td>1</td><td class="col-carry">1</td><td class="col-sum">0</td></tr>
+          <tr><td>1</td><td>0</td><td>0</td><td class="col-carry">0</td><td class="col-sum">1</td></tr>
+          <tr><td>1</td><td>0</td><td>1</td><td class="col-carry">1</td><td class="col-sum">0</td></tr>
+          <tr><td>1</td><td>1</td><td>0</td><td class="col-carry">1</td><td class="col-sum">0</td></tr>
+          <tr><td>1</td><td>1</td><td>1</td><td class="col-carry">1</td><td class="col-sum">1</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="ha-block">
+      <div class="ha-h">じつは、半加算器を 2 つつなぐだけ</div>
+      <p class="lead">全加算器は、<b>半加算器を 2 つと、OR を 1 つ</b>組み合わせれば作れる。1 つ目で「A＋B」を計算し、2 つ目で「その結果＋くり上がり」を計算する。<b>A・B・Cin を押して、値がどう流れて答えになるか</b>見てみよう。</p>
+      <div class="fa-diagram" id="faDiagram"></div>
+      <p class="lead" style="margin-top:12px">そして、この全加算器を <b>けたの数だけ横につなげば、何けたの足し算でもできる</b>。8 個つなげば 8 ビット（0〜255）、64 個で 64 ビット。<b>コンピュータの中で数を計算しているのは、この積み重ね</b>だ。STEP1 で触ったスイッチと電球が、ここまでつながっている。</p>
+    </div>
+  </section>
+</div>
+
+</div><!-- /.wrap -->
+<script>
+"use strict";
+function $(id){ return document.getElementById(id); }
+
+/* ================= ゲート定義 ================= */
+var GATES = {
+  AND:{name:"AND（論理積）",mean:"両方とも 1 のときだけ 1",expr:"Y = A · B",read:"A かつ B",
+       tt:[[0,0,0],[0,1,0],[1,0,0],[1,1,1]],inputs:2,sym:"AND"},
+  OR: {name:"OR（論理和）",mean:"どちらかが 1 なら 1",expr:"Y = A ＋ B",read:"A または B",
+       tt:[[0,0,0],[0,1,1],[1,0,1],[1,1,1]],inputs:2,sym:"OR"},
+  NOT:{name:"NOT（否定）",mean:"0 と 1 をひっくり返す",expr:"Y = A\u0305",read:"A でない",
+       tt:[[0,1],[1,0]],inputs:1,sym:"NOT"},
+  XOR:{name:"XOR（排他的論理和）",mean:"どちらか一方だけが 1 のとき 1",expr:"Y = A \u2295 B",read:"A と B が違うとき",
+       tt:[[0,0,0],[0,1,1],[1,0,1],[1,1,0]],inputs:2,sym:"XOR"}
+};
+var MODE2GATE={series:"AND",parallel:"OR",not:"NOT",xor:"XOR"};
+
+/* ================= 論理計算 ================= */
+function calcY(gate,a,b){
+  if(gate==="AND") return (a&&b)?1:0;
+  if(gate==="OR") return (a||b)?1:0;
+  if(gate==="XOR") return (a!==b)?1:0;
+  return a?0:1;
+}
+
+/* ================= ゲート記号（カード用小） ================= */
+function gateSymbol(type){
+  var body="#2B3050";
+  var fill=type==="AND"?"#E4EFF9":type==="OR"?"#E2F4F0":type==="XOR"?"#FBE9E7":"#EEE7FA";
+  if(type==="AND") return '<svg viewBox="0 0 160 110"><line x1="10" y1="38" x2="50" y2="38" stroke="'+body+'" stroke-width="2.5"/><line x1="10" y1="72" x2="50" y2="72" stroke="'+body+'" stroke-width="2.5"/><path d="M50,25 L50,85 L80,85 A30,30 0 0 0 80,25 Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2.5"/><line x1="110" y1="55" x2="150" y2="55" stroke="'+body+'" stroke-width="2.5"/></svg>';
+  if(type==="OR") return '<svg viewBox="0 0 160 110"><line x1="10" y1="38" x2="52" y2="38" stroke="'+body+'" stroke-width="2.5"/><line x1="10" y1="72" x2="52" y2="72" stroke="'+body+'" stroke-width="2.5"/><path d="M45,25 Q65,55 45,85 Q85,85 108,55 Q85,25 45,25 Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2.5"/><line x1="108" y1="55" x2="150" y2="55" stroke="'+body+'" stroke-width="2.5"/></svg>';
+  if(type==="XOR") return '<svg viewBox="0 0 160 110"><line x1="10" y1="38" x2="46" y2="38" stroke="'+body+'" stroke-width="2.5"/><line x1="10" y1="72" x2="46" y2="72" stroke="'+body+'" stroke-width="2.5"/><path d="M36,25 Q56,55 36,85" fill="none" stroke="'+body+'" stroke-width="2.5"/><path d="M46,25 Q66,55 46,85 Q86,85 109,55 Q86,25 46,25 Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2.5"/><line x1="109" y1="55" x2="150" y2="55" stroke="'+body+'" stroke-width="2.5"/></svg>';
+  return '<svg viewBox="0 0 160 110"><line x1="10" y1="55" x2="48" y2="55" stroke="'+body+'" stroke-width="2.5"/><path d="M48,30 L48,80 L92,55 Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2.5"/><circle cx="99" cy="55" r="7" fill="#fff" stroke="'+body+'" stroke-width="2.5"/><line x1="106" y1="55" x2="150" y2="55" stroke="'+body+'" stroke-width="2.5"/></svg>';
+}
+
+/* ================= 状態（スイッチとゲートで共有） ================= */
+var S={mode:"series",a:0,b:0};
+function litNow(){
+  if(S.mode==="series") return (S.a&&S.b)?1:0;
+  if(S.mode==="parallel") return (S.a||S.b)?1:0;
+  if(S.mode==="xor") return (S.a!==S.b)?1:0;
+  return S.a?0:1;
+}
+function hot(c){ return c?"hot":""; }
+
+/* ================= 左：スイッチ回路 ================= */
+function lampG(lit){
+  return '<g class="'+(lit?"lamp-on":"lamp-off")+'"><circle class="lamp-body" cx="470" cy="130" r="25" fill="'+(lit?"#FFC94D":"#E4E7F2")+'"/><line x1="454" y1="114" x2="486" y2="146" stroke="#2B3050" stroke-width="1.5"/><line x1="486" y1="114" x2="454" y2="146" stroke="#2B3050" stroke-width="1.5"/><text class="lamp-label" x="470" y="180">電球 '+(lit?"点灯":"消灯")+'</text></g>';
+}
+function battG(){ return '<line class="batt" x1="60" y1="120" x2="60" y2="150"/><line class="batt" x1="72" y1="128" x2="72" y2="142"/><text class="batt-label" x="66" y="172">電池</text>'; }
+function swG(id,label,cx,cy,on){
+  var x2=on?cx+60:cx+50, y2=on?cy:cy-20;
+  return '<g class="sw '+(on?"on":"off")+'" id="'+id+'"><circle class="sw-dot" cx="'+cx+'" cy="'+cy+'" r="5"/><circle class="sw-dot" cx="'+(cx+60)+'" cy="'+cy+'" r="5"/><line class="sw-lever-glow" x1="'+cx+'" y1="'+cy+'" x2="'+x2+'" y2="'+y2+'"/><line class="sw-lever" x1="'+cx+'" y1="'+cy+'" x2="'+x2+'" y2="'+y2+'"/><text class="sw-label" x="'+(cx+30)+'" y="'+(cy-30)+'">'+label+'</text><rect class="sw-hit" x="'+(cx-10)+'" y="'+(cy-26)+'" width="80" height="52" rx="11" fill="transparent" style="cursor:pointer"/></g>';
+}
+/* 3路スイッチ（XOR=階段照明） */
+function spdtG(id,label,cx,cy,pos,mirror){
+  // pos: 0=下,1=上。mirror:true で左右反転（右側スイッチ）
+  var sgn = mirror?-1:1;
+  var com=[cx,cy], tu=[cx+50*sgn,cy-24], td=[cx+50*sgn,cy+24];
+  var end = pos? tu : td;
+  var g='<g class="sw '+(pos?"on":"off")+'" id="'+id+'">';
+  g+='<circle class="sw-dot" cx="'+com[0]+'" cy="'+com[1]+'" r="5"/>';
+  g+='<circle class="sw-dot" cx="'+tu[0]+'" cy="'+tu[1]+'" r="4"/>';
+  g+='<circle class="sw-dot" cx="'+td[0]+'" cy="'+td[1]+'" r="4"/>';
+  g+='<line class="sw-lever-glow" x1="'+com[0]+'" y1="'+com[1]+'" x2="'+end[0]+'" y2="'+end[1]+'"/>';
+  g+='<line class="sw-lever" x1="'+com[0]+'" y1="'+com[1]+'" x2="'+end[0]+'" y2="'+end[1]+'"/>';
+  g+='<text class="sw-label" x="'+cx+'" y="'+(cy-38)+'">'+label+'</text>';
+  g+='<rect class="sw-hit" x="'+(cx-18)+'" y="'+(cy-30)+'" width="90" height="60" rx="11" fill="transparent" style="cursor:pointer"/></g>';
+  return g;
+}
+
+function circuitSVG(){
+  var mode=S.mode,a=S.a,b=S.b,lit=litNow();
+  var s='<svg viewBox="0 0 560 240" xmlns="http://www.w3.org/2000/svg">'+battG();
+  if(mode==="series"){
+    s+='<path class="wireseg '+hot(a)+'" d="M66,120 L66,70 L150,70"/>'+swG("swA","A",150,70,a);
+    s+='<path class="wireseg '+hot(a)+'" d="M210,70 L280,70"/>'+swG("swB","B",280,70,b);
+    s+='<path class="wireseg '+hot(lit)+'" d="M340,70 L470,70 L470,105"/>'+lampG(lit);
+    s+='<path class="wireseg '+hot(lit)+'" d="M470,155 L470,205 L66,205 L66,150"/>';
+  } else if(mode==="parallel"){
+    s+='<path class="wireseg '+hot(a||b)+'" d="M66,120 L66,70 L120,70"/>';
+    s+='<path class="wireseg '+hot(a)+'" d="M120,70 L120,45 L150,45"/>'+swG("swA","A",150,45,a);
+    s+='<path class="wireseg '+hot(a)+'" d="M210,45 L300,45 L300,70"/>';
+    s+='<path class="wireseg '+hot(b)+'" d="M120,70 L120,115 L150,115"/>'+swG("swB","B",150,115,b);
+    s+='<path class="wireseg '+hot(b)+'" d="M210,115 L300,115 L300,70"/>';
+    s+='<path class="wireseg '+hot(lit)+'" d="M300,70 L470,70 L470,105"/>'+lampG(lit);
+    s+='<path class="wireseg '+hot(lit)+'" d="M470,155 L470,205 L66,205 L66,150"/>';
+  } else if(mode==="not"){
+    s+='<path class="wireseg '+hot(lit)+'" d="M66,120 L66,70 L150,70"/>';
+    var x2=a?200:210,y2=a?50:70;
+    s+='<g class="sw '+(a?"on":"off")+'" id="swA"><circle class="sw-dot" cx="150" cy="70" r="5"/><circle class="sw-dot" cx="210" cy="70" r="5"/><line class="sw-lever-glow" x1="150" y1="70" x2="'+x2+'" y2="'+y2+'"/><line class="sw-lever" x1="150" y1="70" x2="'+x2+'" y2="'+y2+'"/><text class="sw-label" x="180" y="40">A</text><rect class="sw-hit" x="140" y="44" width="80" height="52" rx="11" fill="transparent" style="cursor:pointer"/></g>';
+    s+='<path class="wireseg '+hot(lit)+'" d="M210,70 L470,70 L470,105"/>'+lampG(lit);
+    s+='<path class="wireseg '+hot(lit)+'" d="M470,155 L470,205 L66,205 L66,150"/>';
+  } else { // xor = 階段照明（3路スイッチ2つ）
+    s+='<path class="wireseg" d="M66,120 L66,70 L110,70"/>';
+    // 左スイッチ A（共通端子が左、cx=110）: 接点 上(160,46)・下(160,94)
+    // 右スイッチ B（共通端子が右、cx=390 mirror）: 接点 上(340,46)・下(340,94)
+    // Aのレバーが指す側だけに電気が流れる（共通端子は常時通電）
+    var aUp = a?1:0;      // A=1:上へ / A=0:下へ
+    var topHot = aUp;     // Aの上接点(160,46)が通電
+    var botHot = aUp?0:1; // Aの下接点(160,94)が通電
+    // 渡り線をクロス（交差）：A上(160,46)→B下(340,94) / A下(160,94)→B上(340,46)
+    s+='<path class="wireseg '+(topHot?"hot":"")+'" d="M160,46 L235,46 L265,94 L340,94"/>';
+    s+='<path class="wireseg '+(botHot?"hot":"")+'" d="M160,94 L235,94 L265,46 L340,46"/>';
+    // 左スイッチ A
+    s+=spdtG("swA","A",110,70,a,false);
+    // 右スイッチ B（mirror）: クロス配線なので接点割り当ては素直に b
+    s+=spdtG("swB","B",390,70,b,true);
+    s+='<path class="wireseg '+hot(lit)+'" d="M390,70 L470,70 L470,105"/>'+lampG(lit);
+    s+='<path class="wireseg '+hot(lit)+'" d="M470,155 L470,205 L66,205 L66,150"/>';
+  }
+  s+='</svg>';
+  return s;
+}
+
+/* ================= 右：論理ゲート図 ================= */
+function bigGate(gtype){
+  var body="#2B3050",fill=gtype==="AND"?"#E4EFF9":gtype==="OR"?"#E2F4F0":gtype==="XOR"?"#FBE9E7":"#EEE7FA";
+  if(gtype==="AND") return '<path fill="'+fill+'" stroke="'+body+'" stroke-width="2.5" d="M150,50 L150,190 L220,190 A70,70 0 0 0 220,50 Z"/>';
+  if(gtype==="OR") return '<path fill="'+fill+'" stroke="'+body+'" stroke-width="2.5" d="M145,50 Q195,120 145,190 Q245,190 292,120 Q245,50 145,50 Z"/>';
+  if(gtype==="XOR") return '<path fill="none" stroke="'+body+'" stroke-width="2.5" d="M133,50 Q183,120 133,190"/><path fill="'+fill+'" stroke="'+body+'" stroke-width="2.5" d="M148,50 Q198,120 148,190 Q248,190 295,120 Q248,50 148,50 Z"/>';
+  return '<path fill="'+fill+'" stroke="'+body+'" stroke-width="2.5" d="M150,80 L150,160 L232,120 Z"/><circle cx="244" cy="120" r="11" fill="#fff" stroke="'+body+'" stroke-width="2.5"/>';
+}
+function ioBtn(id,label,x,y,val){
+  return '<g class="io-btn" id="'+id+'"><text class="io-lb" x="'+(x+22)+'" y="'+(y-12)+'">'+label+'</text><rect class="io-box '+(val?"io-box1":"io-box0")+'" x="'+x+'" y="'+y+'" width="44" height="44" rx="9"/><text class="io-val '+(val?"io-val1":"io-val0")+'" x="'+(x+22)+'" y="'+(y+31)+'">'+val+'</text><rect x="'+(x-3)+'" y="'+(y-3)+'" width="50" height="50" rx="11" fill="transparent" style="cursor:pointer"/></g>';
+}
+function gateStageSVG(){
+  var gate=MODE2GATE[S.mode],a=S.a,b=S.b,y=calcY(gate,a,b),two=gate!=="NOT";
+  var s='<svg viewBox="0 0 460 240" xmlns="http://www.w3.org/2000/svg">';
+  if(two){
+    s+=ioBtn("gioA","A",20,55,a)+ioBtn("gioB","B",20,140,b);
+    s+='<path class="gate-wire '+hot(a)+'" d="M64,77 L150,77"/>';
+    s+='<path class="gate-wire '+hot(b)+'" d="M64,162 L150,162"/>';
+    s+=bigGate(gate);
+    s+='<text class="gate-label" x="205" y="125">'+gate+'</text>';
+    var gx=(gate==="OR"||gate==="XOR")?292:255;
+    s+='<path class="gate-wire '+hot(y)+'" d="M'+gx+',120 L360,120"/>';
+  } else {
+    s+=ioBtn("gioA","A",20,98,a);
+    s+='<path class="gate-wire '+hot(a)+'" d="M64,120 L150,120"/>';
+    s+=bigGate(gate)+'<text class="gate-label" x="188" y="125">NOT</text>';
+    s+='<path class="gate-wire '+hot(y)+'" d="M255,120 L360,120"/>';
+  }
+  s+='<text class="io-lb" x="385" y="84">Y</text>';
+  s+='<rect class="out-box '+(y?"out-box1":"out-box0")+'" x="360" y="96" width="50" height="48" rx="9"/>';
+  s+='<text class="out-val '+(y?"out-val1":"out-val0")+'" x="385" y="132">'+y+'</text>';
+  s+='</svg>';
+  return s;
+}
+
+/* ================= 真理値表 ================= */
+function renderTT(){
+  var g=GATES[MODE2GATE[S.mode]],h;
+  if(g.inputs===2){
+    h='<tr><th>A</th><th>B</th><th>Y</th></tr>';
+    g.tt.forEach(function(r){var act=(r[0]===S.a&&r[1]===S.b);h+='<tr class="'+(act?"active":"")+'"><td>'+r[0]+'</td><td>'+r[1]+'</td><td class="'+(r[2]?"out1":"out0")+'">'+r[2]+'</td></tr>';});
+  } else {
+    h='<tr><th>A</th><th>Y</th></tr>';
+    g.tt.forEach(function(r){var act=(r[0]===S.a);h+='<tr class="'+(act?"active":"")+'"><td>'+r[0]+'</td><td class="'+(r[1]?"out1":"out0")+'">'+r[1]+'</td></tr>';});
+  }
+  $("tt0").innerHTML=h;
+}
+
+/* ================= XOR基本回路 ================= */
+function xorBasicSVG(a,b){
+  var or_out=(a||b)?1:0,and_out=(a&&b)?1:0,not_out=and_out?0:1,y=(or_out&&not_out)?1:0;
+  var body="#2B3050";
+  function hcx(c){ return c?"#C0392B":"#9AA0BC"; }
+  function vlabel(x,yy,v){var col=v?"#C0392B":"#6B7290";return '<circle cx="'+x+'" cy="'+yy+'" r="11" fill="#fff" stroke="'+col+'" stroke-width="1.5"/><text x="'+x+'" y="'+(yy+4)+'" font-family="monospace" font-size="12" font-weight="800" fill="'+col+'" text-anchor="middle">'+v+'</text>';}
+  function inbox(id,x,yy,v,lb){return '<g class="xb-in" id="'+id+'"><rect x="'+x+'" y="'+yy+'" width="40" height="40" rx="8" fill="'+(v?"#14162B":"#fff")+'" stroke="'+(v?"#14162B":"#D3D8EA")+'" stroke-width="2.5"/><text x="'+(x+20)+'" y="'+(yy+28)+'" font-family="monospace" font-size="19" font-weight="800" fill="'+(v?"#fff":"#6B7290")+'" text-anchor="middle">'+v+'</text><text x="'+(x+20)+'" y="'+(yy-8)+'" font-family="monospace" font-size="14" font-weight="800" fill="#14162B" text-anchor="middle">'+lb+'</text><rect x="'+(x-3)+'" y="'+(yy-3)+'" width="46" height="46" rx="10" fill="transparent" style="cursor:pointer"/></g>';}
+  var s='<svg viewBox="0 0 620 320" xmlns="http://www.w3.org/2000/svg">';
+  s+=inbox("xbA",20,70,a,"A")+inbox("xbB",20,210,b,"B");
+  s+='<path d="M60,90 L95,90 L95,105 L150,105" fill="none" stroke="'+hcx(a)+'" stroke-width="2.5"/>';
+  s+='<path d="M60,90 L80,90 L80,210 L150,210" fill="none" stroke="'+hcx(a)+'" stroke-width="2.5"/>';
+  s+='<path d="M60,230 L110,230 L110,135 L150,135" fill="none" stroke="'+hcx(b)+'" stroke-width="2.5"/>';
+  s+='<path d="M60,230 L95,230 L95,240 L150,240" fill="none" stroke="'+hcx(b)+'" stroke-width="2.5"/>';
+  s+='<path d="M148,90 Q170,120 148,150 Q198,150 220,120 Q198,90 148,90 Z" fill="#E2F4F0" stroke="'+body+'" stroke-width="2.5"/><text x="180" y="124" font-family="monospace" font-size="12" font-weight="800" fill="'+body+'" text-anchor="middle">OR</text>';
+  s+='<path d="M150,195 L150,255 L180,255 A30,30 0 0 0 180,195 Z" fill="#E4EFF9" stroke="'+body+'" stroke-width="2.5"/><text x="172" y="229" font-family="monospace" font-size="11" font-weight="800" fill="'+body+'" text-anchor="middle">AND</text>';
+  s+='<path d="M220,120 L390,120 L390,150 L430,150" fill="none" stroke="'+hcx(or_out)+'" stroke-width="2.5"/>'+vlabel(285,120,or_out);
+  s+='<path d="M210,225 L255,225" fill="none" stroke="'+hcx(and_out)+'" stroke-width="2.5"/>'+vlabel(232,225,and_out);
+  s+='<path d="M255,205 L255,245 L290,225 Z" fill="#EEE7FA" stroke="'+body+'" stroke-width="2.5"/><circle cx="299" cy="225" r="8" fill="#fff" stroke="'+body+'" stroke-width="2.5"/><text x="272" y="267" font-family="monospace" font-size="10" font-weight="800" fill="'+body+'" text-anchor="middle">NOT</text>';
+  s+='<path d="M307,225 L390,225 L390,190 L430,190" fill="none" stroke="'+hcx(not_out)+'" stroke-width="2.5"/>'+vlabel(355,225,not_out);
+  s+='<path d="M430,140 L430,200 L460,200 A30,30 0 0 0 460,140 Z" fill="#E4EFF9" stroke="'+body+'" stroke-width="2.5"/><text x="452" y="174" font-family="monospace" font-size="11" font-weight="800" fill="'+body+'" text-anchor="middle">AND</text>';
+  s+='<path d="M490,170 L535,170" fill="none" stroke="'+hcx(y)+'" stroke-width="2.5"/>';
+  s+='<rect x="535" y="148" width="44" height="44" rx="8" fill="'+(y?"#C0392B":"#fff")+'" stroke="'+(y?"#C0392B":"#D3D8EA")+'" stroke-width="2.5"/><text x="557" y="178" font-family="monospace" font-size="22" font-weight="800" fill="'+(y?"#fff":"#9AA0BC")+'" text-anchor="middle">'+y+'</text><text x="557" y="138" font-family="monospace" font-size="14" font-weight="800" fill="#14162B" text-anchor="middle">Y</text>';
+  s+='</svg>';
+  return s;
+}
+function renderXorBasic(){
+  var el=$("xbStage"); if(!el) return;
+  el.innerHTML=xorBasicSVG(S.a,S.b);
+  var xa=$("xbA"),xb=$("xbB");
+  if(xa) xa.addEventListener("click",function(){ S.a^=1; update(); });
+  if(xb) xb.addEventListener("click",function(){ S.b^=1; update(); });
+}
+
+/* ================= 描画・イベント ================= */
+function bindSwitch(id,key){ var el=$(id); if(el) el.addEventListener("click",function(e){e.stopPropagation(); S[key]^=1; update();}); }
+function renderCircuit(){
+  $("circuit0").innerHTML=circuitSVG();
+  bindSwitch("swA","a");
+  if(S.mode!=="not") bindSwitch("swB","b");
+}
+function renderGateStage(){
+  $("gatestage0").innerHTML=gateStageSVG();
+  var ga=$("gioA"),gb=$("gioB");
+  if(ga) ga.addEventListener("click",function(){ S.a^=1; update(); });
+  if(gb) gb.addEventListener("click",function(){ S.b^=1; update(); });
+}
+function renderCard(){
+  var g=GATES[MODE2GATE[S.mode]];
+  $("gname0").textContent=g.name;
+  $("gmean0").textContent=g.mean;
+  $("gexpr0").textContent=g.expr;
+  $("gread0").textContent=g.read;
+  renderTT();
+}
+
+/* ================= 進行・やること ================= */
+var prog={series:false,parallel:false,not:false,xor:false};
+function steer(){
+  var lit=litNow();
+  if(S.mode==="series" && S.a&&S.b) prog.series=true;
+  if(S.mode==="parallel" && (S.a||S.b)) prog.parallel=true;
+  if(S.mode==="not" && S.a) prog.not=true;
+  if(S.mode==="xor" && (S.a!==S.b)) prog.xor=true;
+  var all=prog.series&&prog.parallel&&prog.not&&prog.xor;
+  var t;
+  if(!prog.series){
+    t=(S.mode==="series")?"直列（AND）で <em>電球を光らせて</em> みよう。（両方 ON に）":"まず <em>直列 ＝ AND</em> を選んで、電球を光らせよう。";
+  } else if(!prog.parallel){
+    t=(S.mode==="parallel")?"並列（OR）で <em>電球を光らせて</em> みよう。（片方だけでも光る？）":"直列クリア！　次は <em>並列 ＝ OR</em> を選ぼう。";
+  } else if(!prog.not){
+    t=(S.mode==="not")?"NOT（反転）。スイッチを<em>押して</em>、電球の変化を見よう。":"並列クリア！　次は <em>反転 ＝ NOT</em> を選ぼう。";
+  } else if(!prog.xor){
+    t=(S.mode==="xor")?"XOR（階段）。<em>片方だけ</em>切りかえると光る。両方そろえると消える。":"次は <em>階段 ＝ XOR</em> を選ぼう。下に大事な話があるよ。";
+  } else {
+    t="4 種類ぜんぶ試せた！　下の <em>確認クイズ</em> に答えよう。";
+  }
+  $("todo0").innerHTML=t;
+}
+
+function update(){
+  renderCircuit(); renderGateStage(); renderCard(); steer();
+  // XORコラムの表示
+  if(S.mode==="xor"){ $("basiccol").style.display="block"; renderXorBasic(); }
+  else { $("basiccol").style.display="none"; }
+  maybeQuiz();
+}
+
+/* ================= チップ ================= */
+function setMode(mode){
+  S.mode=mode; S.a=0; S.b=0;
+  var map={series:"chipAnd",parallel:"chipOr",not:"chipNot",xor:"chipXor"};
+  ["chipAnd","chipOr","chipNot","chipXor"].forEach(function(id){ $(id).setAttribute("aria-pressed","false"); });
+  $(map[mode]).setAttribute("aria-pressed","true");
+  update();
+}
+$("chipAnd").addEventListener("click",function(){ setMode("series"); });
+$("chipOr").addEventListener("click",function(){ setMode("parallel"); });
+$("chipNot").addEventListener("click",function(){ setMode("not"); });
+$("chipXor").addEventListener("click",function(){ setMode("xor"); });
+
+$("showBasic").addEventListener("click",function(){
+  var body=$("basicBody"), on=body.classList.toggle("on");
+  this.textContent = on ? "▼ XOR の基本回路を閉じる" : "▶ XOR を AND・OR・NOT で組んだ回路を見る";
+  if(on) renderXorBasic();
+});
+
+/* ================= クイズ ================= */
+var quizDone={};
+var QUIZ=[
+  {q:"直列つなぎ（AND）で電球が光るのは？",opts:[["A だけ ON",0],["どちらか一方でも ON",0],["両方 ON のときだけ",1]],
+   y:"正解！　直列は一本道。<b>両方 ON</b> でないとつながらない。これが AND。",n:"おしい。直列は一本道。<b>片方でも OFF だと切れる</b>。両方 ON のときだけ光る。"},
+  {q:"XOR で電球が光る（Y=1）のは？",opts:[["両方 1 のとき",0],["どちらか一方だけ 1 のとき",1],["両方 0 のとき",0]],
+   y:"正解！　XOR は<b>2 つが違うとき</b>だけ 1。両方 1 だと 0。",n:"おしい。XOR は<b>一方だけ 1</b>のとき光る。両方そろうと消える。"},
+  {q:"「どんな複雑な回路も、○○の組み合わせで作れる」。○○に入るのは？",opts:[["AND・OR・NOT の 3 つ（基本論理回路）",1],["XOR だけ",0],["スイッチと電球",0]],
+   y:"正解！　<b>AND・OR・NOT</b> の 3 つがあれば、XOR でも何でも作れる。だから基本論理回路と呼ぶ。",n:"おしい。答えは <b>AND・OR・NOT</b>。この 3 つが「基本」。XOR もこの組み合わせだった。"}
+];
+var qShown=0,qVisible=false;
+function nextQuiz(){
+  if(qShown>=QUIZ.length) return;
+  var qi=qShown,qz=QUIZ[qi];
+  var div=document.createElement("div"); div.className="qblock";
+  var oh=""; qz.opts.forEach(function(o){ oh+='<button data-ok="'+o[1]+'">'+o[0]+'</button>'; });
+  div.innerHTML='<div class="qt">Q'+(qi+1)+'. '+qz.q+'</div><div class="opts">'+oh+'</div><div class="fb" id="fbq_'+qi+'"></div>';
+  $("qwrap0").appendChild(div); qShown++;
+  Array.prototype.forEach.call(div.querySelectorAll(".opts button"),function(btn){
+    btn.addEventListener("click",function(){
+      if(quizDone[qi]) return; quizDone[qi]=true;
+      var ok=btn.getAttribute("data-ok")==="1";
+      Array.prototype.forEach.call(div.querySelectorAll("button"),function(b){ b.disabled=true; if(b.getAttribute("data-ok")==="1") b.classList.add("correct"); });
+      if(!ok) btn.classList.add("wrong");
+      var fb=$("fbq_"+qi); fb.className="fb on "+(ok?"y":"n"); fb.innerHTML=ok?qz.y:qz.n;
+      if(qShown<QUIZ.length) setTimeout(nextQuiz,350);
+      else setTimeout(function(){ $("next0").classList.add("on"); },350);
+    });
+  });
+}
+function maybeQuiz(){
+  if(!qVisible && prog.series&&prog.parallel&&prog.not&&prog.xor){
+    $("quiz0").classList.add("on"); nextQuiz(); qVisible=true;
+  }
+}
+
+/* ================= タブ制御 ================= */
+var unlocked=[true,false,false];
+var DEV_ALL=false;
+function selectTab(t){
+  if(!unlocked[t] && !DEV_ALL) return;
+  for(var i=0;i<3;i++){
+    var tb=document.querySelector('.tab[data-t="'+i+'"]');
+    tb.setAttribute("aria-selected",String(i===t));
+    var pg=$("page"+i); if(pg) pg.classList.toggle("on",i===t);
+  }
+  window.scrollTo({top:0,behavior:"smooth"});
+  if(t===2 && typeof renderFaDiagram==="function") renderFaDiagram();
+}
+function unlock(t){ if(t>=0&&t<3){ unlocked[t]=true; var tb=document.querySelector('.tab[data-t="'+t+'"]'); if(tb) tb.classList.remove("locked"); } }
+document.querySelectorAll(".tab").forEach(function(tb){ tb.addEventListener("click",function(){ selectTab(+tb.getAttribute("data-t")); }); });
+$("next0").addEventListener("click",function(){ unlock(1); selectTab(1); });
+$("unlockAll").addEventListener("click",function(){
+  var on=this.getAttribute("aria-pressed")!=="true";
+  this.setAttribute("aria-pressed",String(on)); DEV_ALL=on;
+  for(var i=0;i<3;i++){ if(on) unlock(i); }
+  this.textContent = on ? "🔓 全タブ解放中" : "🔓 タブのロックを解除";
+});
+
+/* 初期描画 */
+setMode("series");
+
+/* ==================================================================
+   STEP2 半加算器
+   ================================================================== */
+/* --- ② マッチング（ドラッグで線つなぎ） --- */
+var HA_CORRECT={carry:"AND",sum:"XOR"};
+var haSolved={};
+var haDragging=null, haStart=null, haTempWire=null;
+var matchArea=$("matchArea"), matchWires=$("matchWires");
+
+function haRelPos(el){
+  var a=matchArea.getBoundingClientRect(), r=el.getBoundingClientRect();
+  return {x:r.left+r.width/2-a.left, y:r.top+r.height/2-a.top};
+}
+function haDrawWire(x1,y1,x2,y2,color,id){
+  var p=document.createElementNS("http://www.w3.org/2000/svg","path");
+  var mx=(x1+x2)/2;
+  p.setAttribute("d","M"+x1+","+y1+" C"+mx+","+y1+" "+mx+","+y2+" "+x2+","+y2);
+  p.setAttribute("stroke",color); p.setAttribute("stroke-width","3.5"); p.setAttribute("fill","none");
+  p.setAttribute("stroke-linecap","round");
+  if(id) p.setAttribute("data-wire",id);
+  matchWires.appendChild(p); return p;
+}
+function haStartDrag(port,clientX,clientY){
+  haDragging=port.getAttribute("data-port");
+  haStart=haRelPos(port);
+}
+function haMoveDrag(clientX,clientY){
+  if(!haDragging) return;
+  var a=matchArea.getBoundingClientRect();
+  if(haTempWire) haTempWire.remove();
+  haTempWire=haDrawWire(haStart.x,haStart.y,clientX-a.left,clientY-a.top,"#94a3b8","temp");
+}
+function clearWireFor(src){
+  // src から出ている既存の線を削除し、両端のmatched状態を解除
+  var old=matchWires.querySelector('[data-wire="wire-'+src+'"]');
+  if(old){
+    var prevGate=old.getAttribute("data-gate");
+    old.remove();
+    var srcCard=document.querySelector('.mcard[data-key="'+src+'"]');
+    if(srcCard) srcCard.classList.remove("matched");
+    // そのゲートカードに他の正解線が残っていなければmatched解除
+    if(prevGate){
+      var stillUsed=matchWires.querySelector('[data-gate="'+prevGate+'"]');
+      if(!stillUsed){ var gc=document.querySelector('.mcard[data-gate="'+prevGate+'"]'); if(gc) gc.classList.remove("matched"); }
+    }
+  }
+  haSolved[src]=false;
+}
+function haEndDrag(clientX,clientY){
+  if(!haDragging) return;
+  if(haTempWire){ haTempWire.remove(); haTempWire=null; }
+  var el=document.elementFromPoint(clientX,clientY);
+  var card=el?el.closest("[data-gate]"):null;
+  var src=haDragging; haDragging=null; haStart=null;
+  if(!card){ return; }
+  var gate=card.getAttribute("data-gate");
+  // まず、この src の既存の線を消す（何度でも繋ぎ直せる）
+  clearWireFor(src);
+  var sp=document.querySelector('.port[data-port="'+src+'"]');
+  var tp=document.querySelector('.port[data-target="'+gate+'"]');
+  var s=haRelPos(sp), t=haRelPos(tp);
+  var correct=(HA_CORRECT[src]===gate);
+  var wire=haDrawWire(s.x,s.y,t.x,t.y, correct?"#0E8A6A":"#C4552C", null);
+  wire.setAttribute("data-wire","wire-"+src);
+  wire.setAttribute("data-gate",gate);
+  if(!correct){
+    // 間違い：赤い線を一瞬見せてヒント、その後線を消す
+    var nm = src==="carry"?"くり上がり":"和";
+    $("todoMatch").innerHTML="ちがうみたい。<em>1 + 1 の行</em>を見て、"+nm+"（"+(src==="carry"?"0,0,0,1":"0,1,1,0")+"）と "+gate+" の数字をくらべてみよう。線はドラッグでやり直せるよ。";
+    setTimeout(function(){ var w=matchWires.querySelector('[data-wire="wire-'+src+'"]'); if(w && w.getAttribute("data-gate")===gate && !haSolved[src]) w.remove(); }, 1400);
+    return;
+  }
+  // 正解
+  document.querySelector('.mcard[data-key="'+src+'"]').classList.add("matched");
+  card.classList.add("matched");
+  haSolved[src]=true;
+  var bothOK = haSolved.carry && haSolved.sum;
+  if(bothOK){
+    $("todoMatch").innerHTML="ぴったり一致！　<em>くり上がり ＝ AND、和 ＝ XOR</em> だと分かった。";
+    $("matchReveal").classList.add("on");
+    $("haBuild").style.display="block";
+    renderHaStage();
+  } else {
+    $("todoMatch").innerHTML="いいね！　もう片方の列も、同じゲートをさがしてつなごう。（線はやり直せます）";
+  }
+}
+/* マウス */
+document.querySelectorAll("#matchArea .port.right").forEach(function(port){
+  port.addEventListener("mousedown",function(e){ e.preventDefault(); haStartDrag(port,e.clientX,e.clientY); });
+});
+document.addEventListener("mousemove",function(e){ if(haDragging) haMoveDrag(e.clientX,e.clientY); });
+document.addEventListener("mouseup",function(e){ if(haDragging) haEndDrag(e.clientX,e.clientY); });
+/* タッチ（保険） */
+document.querySelectorAll("#matchArea .port.right").forEach(function(port){
+  port.addEventListener("touchstart",function(e){ e.preventDefault(); var t=e.touches[0]; haStartDrag(port,t.clientX,t.clientY); },{passive:false});
+});
+document.addEventListener("touchmove",function(e){ if(haDragging){ var t=e.touches[0]; haMoveDrag(t.clientX,t.clientY); } },{passive:false});
+document.addEventListener("touchend",function(e){ if(haDragging){ var t=e.changedTouches[0]; haEndDrag(t.clientX,t.clientY); } });
+
+/* --- ③ 半加算器ステージ（ゲートをプルダウンで選ぶ／上=くり上がり,下=和） --- */
+var haState={a:0,b:0};
+var haGate={top:"",bottom:""};   // top=くり上がり側, bottom=和側
+var HA_GCORRECT={top:"AND",bottom:"XOR"};
+var haDone={};
+function haCalcGate(g,a,b){ if(g==="AND")return a&&b?1:0; if(g==="OR")return a||b?1:0; if(g==="XOR")return a!==b?1:0; return 0; }
+function haInbox(id,x,y,v,lb){
+  return '<g class="he-in" id="'+id+'"><rect x="'+x+'" y="'+y+'" width="42" height="42" rx="8" fill="'+(v?"#14162B":"#fff")+'" stroke="'+(v?"#14162B":"#D3D8EA")+'" stroke-width="2.5"/><text x="'+(x+21)+'" y="'+(y+29)+'" font-family="monospace" font-size="20" font-weight="800" fill="'+(v?"#fff":"#6B7290")+'" text-anchor="middle">'+v+'</text><text x="'+(x+21)+'" y="'+(y-8)+'" font-family="monospace" font-size="14" font-weight="800" fill="#14162B" text-anchor="middle">'+lb+'</text><rect x="'+(x-3)+'" y="'+(y-3)+'" width="48" height="48" rx="10" fill="transparent" style="cursor:pointer"/></g>';
+}
+function haOutbox(x,y,v,lb,color){
+  var show=(v!==null);
+  return '<rect x="'+x+'" y="'+y+'" width="46" height="46" rx="8" fill="'+(show&&v?color:"#fff")+'" stroke="'+(show&&v?color:"#D3D8EA")+'" stroke-width="2.5"/><text x="'+(x+23)+'" y="'+(y+31)+'" font-family="monospace" font-size="22" font-weight="800" fill="'+(show&&v?"#fff":"#9AA0BC")+'" text-anchor="middle">'+(show?v:"?")+'</text><text x="'+(x+23)+'" y="'+(y-8)+'" font-family="monospace" font-size="12" font-weight="800" fill="#14162B" text-anchor="middle">'+lb+'</text>';
+}
+function haGateBox(x,y,gate){
+  // x,y は箱の左上（幅90 高さ50）。gateが空なら破線の空欄、あればゲート記号
+  var body="#2B3050";
+  if(!gate){
+    return '<rect x="'+x+'" y="'+y+'" width="90" height="50" rx="8" fill="#F1F3FA" stroke="#C4552C" stroke-width="2" stroke-dasharray="4 3"/>';
+  }
+  var fill = gate==="AND"?"#E4EFF9": gate==="OR"?"#E2F4F0":"#FBE9E7";
+  var cx=x+45, cy=y+25;
+  var g='<rect x="'+x+'" y="'+y+'" width="90" height="50" rx="8" fill="#fff" stroke="#0E8A6A" stroke-width="2"/>';
+  // 入力線2本＋ゲート本体＋出力線（箱内に収める）
+  if(gate==="AND"){
+    g+='<path d="M'+(x+8)+','+(cy-9)+' L'+(x+30)+','+(cy-9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+8)+','+(cy+9)+' L'+(x+30)+','+(cy+9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+30)+','+(cy-15)+' L'+(x+30)+','+(cy+15)+' L'+(x+45)+','+(cy+15)+' A15,15 0 0 0 '+(x+45)+','+(cy-15)+' Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+60)+','+cy+' L'+(x+82)+','+cy+'" stroke="'+body+'" stroke-width="2"/>';
+  } else if(gate==="OR"){
+    g+='<path d="M'+(x+8)+','+(cy-9)+' L'+(x+32)+','+(cy-9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+8)+','+(cy+9)+' L'+(x+32)+','+(cy+9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+28)+','+(cy-15)+' Q'+(x+40)+','+cy+' '+(x+28)+','+(cy+15)+' Q'+(x+52)+','+(cy+15)+' '+(x+64)+','+cy+' Q'+(x+52)+','+(cy-15)+' '+(x+28)+','+(cy-15)+' Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+64)+','+cy+' L'+(x+82)+','+cy+'" stroke="'+body+'" stroke-width="2"/>';
+  } else { // XOR
+    g+='<path d="M'+(x+6)+','+(cy-9)+' L'+(x+28)+','+(cy-9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+6)+','+(cy+9)+' L'+(x+28)+','+(cy+9)+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+22)+','+(cy-15)+' Q'+(x+34)+','+cy+' '+(x+22)+','+(cy+15)+'" fill="none" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+30)+','+(cy-15)+' Q'+(x+42)+','+cy+' '+(x+30)+','+(cy+15)+' Q'+(x+54)+','+(cy+15)+' '+(x+66)+','+cy+' Q'+(x+54)+','+(cy-15)+' '+(x+30)+','+(cy-15)+' Z" fill="'+fill+'" stroke="'+body+'" stroke-width="2"/>';
+    g+='<path d="M'+(x+66)+','+cy+' L'+(x+82)+','+cy+'" stroke="'+body+'" stroke-width="2"/>';
+  }
+  return g;
+}
+function halfAdderSVG(){
+  var a=haState.a,b=haState.b,body="#2B3050";
+  var topOut=haGate.top?haCalcGate(haGate.top,a,b):null;      // くり上がり
+  var botOut=haGate.bottom?haCalcGate(haGate.bottom,a,b):null; // 和
+  var correct=(haGate.top===HA_GCORRECT.top && haGate.bottom===HA_GCORRECT.bottom);
+  function hc(v){ return v?"#C0392B":"#9AA0BC"; }
+  var s='<svg viewBox="0 0 600 340" xmlns="http://www.w3.org/2000/svg">';
+  s+=haInbox("haA",30,75,a,"A")+haInbox("haB",30,225,b,"B");
+  s+='<path d="M72,96 L110,96 L110,100 L250,100" fill="none" stroke="'+hc(a)+'" stroke-width="2.5"/>';
+  s+='<path d="M72,96 L95,96 L95,240 L250,240" fill="none" stroke="'+hc(a)+'" stroke-width="2.5"/>';
+  s+='<path d="M72,246 L130,246 L130,130 L250,130" fill="none" stroke="'+hc(b)+'" stroke-width="2.5"/>';
+  s+='<path d="M72,246 L110,246 L110,270 L250,270" fill="none" stroke="'+hc(b)+'" stroke-width="2.5"/>';
+  // ゲートの箱：未選択は破線の空欄、選択済みはそのゲート記号を描画
+  s+=haGateBox(250,90,haGate.top);
+  s+=haGateBox(250,230,haGate.bottom);
+  s+='<path d="M340,115 L410,115" fill="none" stroke="'+hc(topOut)+'" stroke-width="2.5"/>';
+  s+='<path d="M340,255 L410,255" fill="none" stroke="'+hc(botOut)+'" stroke-width="2.5"/>';
+  s+=haOutbox(410,92,topOut,"くり上がり C","#2E75B6");
+  s+=haOutbox(410,232,botOut,"和 S","#C0392B");
+  if(correct){
+    s+='<text x="525" y="150" font-family="monospace" font-size="20" font-weight="800" fill="#14162B" text-anchor="middle">'+a+' + '+b+'</text>';
+    s+='<text x="525" y="182" font-family="monospace" font-size="18" font-weight="800" fill="'+((a&&b)?"#C0392B":"#6B7290")+'" text-anchor="middle">= '+topOut+''+botOut+'</text>';
+    s+='<text x="525" y="204" font-family="sans-serif" font-size="11" fill="#9AA0BC" text-anchor="middle">（2進法）</text>';
+  }
+  s+='</svg>';
+  return s;
+}
+function haSelectHTML(pos,val,okval){
+  var cls=(val===okval)?"gate-select ok":"gate-select";
+  var top=(pos==="top")?"22%":"63%";
+  var id=(pos==="top")?"haSelTop":"haSelBot";
+  return '<select class="'+cls+'" id="'+id+'" style="left:49%;top:'+top+'"><option value="">？えらぶ</option><option value="AND">AND</option><option value="OR">OR</option><option value="XOR">XOR</option></select>';
+}
+function renderHaStage(){
+  var el=$("haStage"); if(!el) return;
+  el.innerHTML=halfAdderSVG()+haSelectHTML("top",haGate.top,"AND")+haSelectHTML("bottom",haGate.bottom,"XOR");
+  var ha=$("haA"), hb=$("haB");
+  if(ha) ha.addEventListener("click",function(){ haState.a^=1; afterHaChange(); });
+  if(hb) hb.addEventListener("click",function(){ haState.b^=1; afterHaChange(); });
+  var st=$("haSelTop"), sb=$("haSelBot");
+  if(st){ st.value=haGate.top; st.addEventListener("change",function(){ haGate.top=this.value; afterHaChange(); }); }
+  if(sb){ sb.value=haGate.bottom; sb.addEventListener("change",function(){ haGate.bottom=this.value; afterHaChange(); }); }
+}
+function afterHaChange(){
+  renderHaStage();
+  var correct=(haGate.top===HA_GCORRECT.top && haGate.bottom===HA_GCORRECT.bottom);
+  var bothSet=haGate.top&&haGate.bottom;
+  if(!correct){
+    if(bothSet){
+      $("todoBuild").innerHTML="そのゲートの組み合わせだと、足し算にならない。②の表を思い出して、<em>上（くり上がり）と下（和）に合うゲート</em>を選ぼう。";
+    } else {
+      $("todoBuild").innerHTML="空欄のゲートを、<em>プルダウンで選ぼう</em>。②で分かった「くり上がり＝?、和＝?」を思い出して。";
+    }
+    return;
+  }
+  // 正解構成のとき、A/Bの4通りを記録
+  haDone[haState.a+""+haState.b]=true;
+  if(haState.a&&haState.b){
+    $("todoBuild").innerHTML="見て！　<em>1 + 1 = 10</em>　和は 0、くり上がりに 1。ゲートだけで足し算ができた！";
+  } else {
+    $("todoBuild").innerHTML="正しく組めた！　A・B を切りかえて 4 通りぜんぶ試そう。とくに <em>1 + 1</em> を。";
+  }
+  if(Object.keys(haDone).length>=4){
+    $("haName").style.display="block";
+    if(!haQuizVisible){ showHaQuiz(); haQuizVisible=true; }
+  }
+}
+
+/* --- ④ クイズ --- */
+var HA_QUIZ=[
+  {q:"半加算器で「和（下のけた）」を作っているゲートは？",opts:[["AND",0],["XOR",1],["OR",0]],
+   y:"正解！　和は <b>XOR</b>。1+1 のとき、両方 1 でも和は 0（くり上がるから）。XOR とぴったり同じ。",n:"おしい。和は <b>XOR</b>。1,0,0,1…ではなく 0,1,1,0 の動き。"},
+  {q:"「くり上がり（上のけた）」を作っているゲートは？",opts:[["AND",1],["XOR",0],["NOT",0]],
+   y:"正解！　くり上がりは <b>AND</b>。両方 1 のときだけ 1 くり上がる。",n:"おしい。くり上がりは <b>AND</b>。両方 1 のときだけ 1。"},
+  {q:"この半加算器は、何をする回路？",opts:[["1 ビットの足し算",1],["引き算",0],["数の大小くらべ",0]],
+   y:"正解！　<b>1 ビットの足し算</b>。これをたくさんつなぐと、大きな数の計算ができる。それがコンピュータの中身。",n:"おしい。これは <b>1 ビットの足し算</b>をする回路。コンピュータの計算の最小単位。"}
+];
+var haQuizShown=0, haQuizDone={}, haQuizVisible=false;
+function showHaQuiz(){ nextHaQuiz(); }
+function nextHaQuiz(){
+  if(haQuizShown>=HA_QUIZ.length) return;
+  var qi=haQuizShown, qz=HA_QUIZ[qi];
+  var div=document.createElement("div"); div.className="qblock";
+  var oh=""; qz.opts.forEach(function(o){ oh+='<button data-ok="'+o[1]+'">'+o[0]+'</button>'; });
+  div.innerHTML='<div class="qt">Q'+(qi+1)+'. '+qz.q+'</div><div class="opts">'+oh+'</div><div class="fb" id="fbha_'+qi+'"></div>';
+  $("qwrapHA").appendChild(div); haQuizShown++;
+  Array.prototype.forEach.call(div.querySelectorAll(".opts button"),function(btn){
+    btn.addEventListener("click",function(){
+      if(haQuizDone[qi]) return; haQuizDone[qi]=true;
+      var ok=btn.getAttribute("data-ok")==="1";
+      Array.prototype.forEach.call(div.querySelectorAll("button"),function(bb){ bb.disabled=true; if(bb.getAttribute("data-ok")==="1") bb.classList.add("correct"); });
+      if(!ok) btn.classList.add("wrong");
+      var fb=$("fbha_"+qi); fb.className="fb on "+(ok?"y":"n"); fb.innerHTML=ok?qz.y:qz.n;
+      if(haQuizShown<HA_QUIZ.length) setTimeout(nextHaQuiz,350);
+      else setTimeout(function(){ $("nextHA").classList.add("on"); },350);
+    });
+  });
+}
+$("nextHA").addEventListener("click",function(){ unlock(2); selectTab(2); renderFaDiagram(); });
+
+/* STEP3 全加算器のインタラクティブ図 */
+var faState={a:0,b:0,cin:0};
+function renderFaDiagram(){
+  var el=$("faDiagram"); if(!el) return;
+  var a=faState.a,b=faState.b,cin=faState.cin;
+  var ha1s=a^b, ha1c=a&b, s=ha1s^cin, ha2c=ha1s&cin, cout=ha1c|ha2c;
+  var body="#2B3050";
+  function hc(v){ return v?"#C0392B":"#9AA0BC"; }
+  function inbtn(id,x,y,v,lb){
+    return '<g class="fa-in" id="'+id+'"><rect x="'+x+'" y="'+y+'" width="38" height="38" rx="7" fill="'+(v?"#14162B":"#fff")+'" stroke="'+(v?"#14162B":"#D3D8EA")+'" stroke-width="2.5"/><text x="'+(x+19)+'" y="'+(y+26)+'" font-family="monospace" font-size="18" font-weight="800" fill="'+(v?"#fff":"#6B7290")+'" text-anchor="middle">'+v+'</text><text x="'+(x+19)+'" y="'+(y-7)+'" font-family="monospace" font-size="13" font-weight="800" fill="#14162B" text-anchor="middle">'+lb+'</text><rect x="'+(x-3)+'" y="'+(y-3)+'" width="44" height="44" rx="9" fill="transparent" style="cursor:pointer"/></g>';
+  }
+  function vlab(x,y,v){ var c=v?"#C0392B":"#6B7290"; return '<circle cx="'+x+'" cy="'+y+'" r="9" fill="#fff" stroke="'+c+'" stroke-width="1.5"/><text x="'+x+'" y="'+(y+4)+'" font-family="monospace" font-size="11" font-weight="800" fill="'+c+'" text-anchor="middle">'+v+'</text>'; }
+  function outbtn(x,y,v,lb,color){ return '<rect x="'+x+'" y="'+y+'" width="42" height="42" rx="7" fill="'+(v?color:"#fff")+'" stroke="'+(v?color:"#D3D8EA")+'" stroke-width="2.5"/><text x="'+(x+21)+'" y="'+(y+28)+'" font-family="monospace" font-size="19" font-weight="800" fill="'+(v?"#fff":"#9AA0BC")+'" text-anchor="middle">'+v+'</text><text x="'+(x+21)+'" y="'+(y-7)+'" font-family="monospace" font-size="12" font-weight="800" fill="#14162B" text-anchor="middle">'+lb+'</text>'; }
+
+  var s_svg='<svg viewBox="0 0 660 300" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;max-width:660px;margin:0 auto">';
+  // 入力
+  s_svg+=inbtn("faA",20,45,a,"A");
+  s_svg+=inbtn("faB",20,105,b,"B");
+  s_svg+=inbtn("faCin",20,210,cin,"Cin");
+  // A,B → HA1
+  s_svg+='<path d="M58,64 L100,64 L100,75 L100,75" fill="none" stroke="'+hc(a)+'" stroke-width="2.5"/>';
+  s_svg+='<path d="M58,124 L80,124 L80,110 L100,110" fill="none" stroke="'+hc(b)+'" stroke-width="2.5"/>';
+  // HA1
+  s_svg+='<rect x="100" y="55" width="95" height="75" rx="10" fill="#E4EFF9" stroke="'+body+'" stroke-width="2"/>';
+  s_svg+='<text x="147" y="88" font-family="sans-serif" font-size="12" font-weight="800" fill="'+body+'" text-anchor="middle">半加算器①</text>';
+  s_svg+='<text x="147" y="106" font-family="sans-serif" font-size="10" fill="#6B7290" text-anchor="middle">A ＋ B</text>';
+  // HA1和 → HA2, HA1くり上がり → OR
+  s_svg+='<path d="M195,80 L235,80 L235,140 L270,140" fill="none" stroke="'+hc(ha1s)+'" stroke-width="2.5"/>';
+  s_svg+=vlab(235,80,ha1s);
+  s_svg+='<path d="M195,110 L215,110 L215,250 L520,250 L520,205" fill="none" stroke="'+hc(ha1c)+'" stroke-width="2.5"/>';
+  s_svg+=vlab(215,180,ha1c);
+  // Cin → HA2
+  s_svg+='<path d="M58,229 L250,229 L250,170 L270,170" fill="none" stroke="'+hc(cin)+'" stroke-width="2.5"/>';
+  // HA2
+  s_svg+='<rect x="270" y="120" width="95" height="75" rx="10" fill="#E4EFF9" stroke="'+body+'" stroke-width="2"/>';
+  s_svg+='<text x="317" y="153" font-family="sans-serif" font-size="12" font-weight="800" fill="'+body+'" text-anchor="middle">半加算器②</text>';
+  s_svg+='<text x="317" y="171" font-family="sans-serif" font-size="10" fill="#6B7290" text-anchor="middle">①の和 ＋ Cin</text>';
+  // HA2和 → S出力（下、ORの下を回す）
+  s_svg+='<path d="M365,145 L455,145 L455,255 L560,255 L560,232" fill="none" stroke="'+hc(s)+'" stroke-width="2.5"/>';
+  s_svg+=vlab(430,145,s);
+  // HA2くり上がり → OR
+  s_svg+='<path d="M365,175 L420,175 L420,185 L475,185" fill="none" stroke="'+hc(ha2c)+'" stroke-width="2.5"/>';
+  s_svg+=vlab(400,175,ha2c);
+  // OR
+  s_svg+='<path d="M475,165 Q495,190 475,215 Q515,215 537,190 Q515,165 475,165 Z" fill="#E2F4F0" stroke="'+body+'" stroke-width="2"/>';
+  s_svg+='<text x="498" y="194" font-family="monospace" font-size="10" font-weight="800" fill="'+body+'" text-anchor="middle">OR</text>';
+  // OR → Cout出力（上）
+  s_svg+='<path d="M537,190 L548,190 L548,116 L560,116" fill="none" stroke="'+hc(cout)+'" stroke-width="2.5"/>';
+  // 出力（上=Cout, 下=S）
+  s_svg+=outbtn(560,93,cout,"Cout","#2E75B6");
+  s_svg+=outbtn(560,190,s,"S","#C0392B");
+  // 計算表示
+  var total=a+b+cin;
+  s_svg+='<text x="330" y="285" font-family="monospace" font-size="14" font-weight="800" fill="#14162B" text-anchor="middle">'+a+' + '+b+' + '+cin+' = '+total+'　（2進法で '+cout+''+s+'）</text>';
+  s_svg+='</svg>';
+  el.innerHTML=s_svg;
+  var fa=$("faA"),fb=$("faB"),fc=$("faCin");
+  if(fa) fa.addEventListener("click",function(){ faState.a^=1; renderFaDiagram(); });
+  if(fb) fb.addEventListener("click",function(){ faState.b^=1; renderFaDiagram(); });
+  if(fc) fc.addEventListener("click",function(){ faState.cin^=1; renderFaDiagram(); });
+}
+
+</script>
+</body>
+</html>

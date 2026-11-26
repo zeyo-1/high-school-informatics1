@@ -1,0 +1,61 @@
+---
+import Base from '../layouts/Base.astro';
+import { href } from '../lib/catalog';
+import { SITE_NAME, REPO } from '../lib/site';
+---
+
+<Base
+  title="このサイトについて"
+  description="さわってナットク！は、高校の「情報Ⅰ」の内容を動かして確かめられるデジタル教材集です。ログイン不要で、入力した内容はどこにも送りません。"
+  current="about"
+>
+  <div class="wrap prose">
+    <h1 class="page-h">このサイトについて</h1>
+    <p>
+      {SITE_NAME}は、高校の「情報Ⅰ」で学ぶ情報技術のしくみを、自分の手で動かして確かめられるデジタル教材集です。高校で情報を教えている教員が授業のために作った教材を、だれでも使えるように公開しています。教材は、学習指導要領の4つの内容にそって並べています。
+    </p>
+
+    <h2>安心して使えるように</h2>
+    <ul>
+      <li>ログインもインストールもいりません。</li>
+      <li>教材に入力した内容や操作の記録は、どこにも送りません。アクセス解析や広告も入れていません。</li>
+      <li>外部のサイトからファイルを読み込みません。</li>
+      <li>
+        サイトは GitHub Pages で公開しています。そのため GitHub 社のサーバーには、ふつうのWebサイトと同じようにアクセスの記録が残ることがあります。
+      </li>
+    </ul>
+
+    <h2>教材に出てくるものについて</h2>
+    <p>
+      モンスターの惑星「きちゅう」、ドーナツ屋さん、Webサイト「ねこ日記」などは、すべて架空のものです。人の名前、ID、パスワード、国の数字も、教材のために作ったものです。
+    </p>
+
+    <h2>使える環境</h2>
+    <p>
+      パソコン、Chromebook、iPad などのタブレット、スマートフォンの、新しいブラウザ（Chrome、Edge、Safari、Firefox）で使えます。音が出る教材は、教材の紹介にそのことを書いています。
+    </p>
+
+    <h2>ライセンス</h2>
+    <ul>
+      <li>
+        文章・図：<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">クリエイティブ・コモンズ 表示 4.0 国際（CC BY 4.0）</a>
+      </li>
+      <li>プログラム：<a href={`${REPO}/blob/main/LICENSE`}>MIT ライセンス</a></li>
+      <li>
+        題名と見出しのフォント：Mochiy Pop One（<a href={href('fonts/OFL.txt')}>SIL Open Font License 1.1</a>）
+      </li>
+    </ul>
+    <p>授業での使い方や出典の書き方は、<a href={href('for-teachers/')}>授業で使う方へ</a>にまとめています。</p>
+
+    <h2>ソースコードと、不具合の報告</h2>
+    <p>
+      このサイトのファイルはすべて <a href={REPO}>GitHub</a> で公開しています。まちがいや動かないところを見つけたら、<a
+        href={`${REPO}/issues`}>GitHub の Issues</a
+      >で知らせてください。
+    </p>
+  </div>
+</Base>
+
+<style>
+  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
+</style>

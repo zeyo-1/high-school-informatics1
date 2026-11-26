@@ -1,0 +1,88 @@
+---
+// トップの題名。1文字ずつが押せるキーになっていて、
+// 「さわってナットク」の8文字を全部押すと「！」のランプがつく。
+const groups = [
+  ['さ', 'わ', 'っ', 'て'],
+  ['ナ', 'ッ', 'ト', 'ク', '！'],
+];
+---
+
+<h1 class="keys" data-keys aria-label="さわってナットク！">
+  {
+    groups.map((g) => (
+      <span class="group" aria-hidden="true">
+        {g.map((ch) => (
+          <span class={ch === '！' ? 'key lamp' : 'key'} data-key={ch === '！' ? undefined : ''}>
+            {ch}
+          </span>
+        ))}
+      </span>
+    ))
+  }
+</h1>
+
+<script>
+  // キーを押すとへこむ。8つ全部押したら「！」が光る（ただの遊び。読み上げには影響しない）
+  const root = document.querySelector<HTMLElement>('[data-keys]');
+  if (root) {
+    const keys = Array.from(root.querySelectorAll<HTMLElement>('[data-key]'));
+    const lamp = root.querySelector<HTMLElement>('.lamp');
+    const pressed = new Set<HTMLElement>();
+    const release = (k: HTMLElement) => k.classList.remove('down');
+    for (const k of keys) {
+      k.addEventListener('pointerdown', () => {
+        k.classList.add('down');
+        pressed.add(k);
+        if (pressed.size === keys.length) lamp?.classList.add('on');
+      });
+      k.addEventListener('pointerup', () => release(k));
+      k.addEventListener('pointerleave', () => release(k));
+      k.addEventListener('pointercancel', () => release(k));
+    }
+    lamp?.addEventListener('pointerdown', () => {
+      lamp.classList.toggle('on');
+    });
+  }
+</script>
+
+<style>
+  .keys {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 22px;
+    margin: 0;
+    font-family: var(--pop);
+    font-weight: 400;
+    font-size: clamp(30px, 11vw, 74px);
+    line-height: 1;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .group { display: flex; gap: 0.12em; }
+  .key {
+    display: grid;
+    place-items: center;
+    width: 1.36em;
+    height: 1.42em;
+    padding-bottom: 0.04em;
+    border: 3px solid var(--ink);
+    border-bottom-width: 0.16em;
+    border-radius: 0.2em;
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform 70ms ease-out, border-bottom-width 70ms ease-out, background-color 0.25s;
+  }
+  .key.down {
+    transform: translateY(0.1em);
+    border-bottom-width: 0.06em;
+    background: var(--sunk);
+  }
+  .lamp { cursor: pointer; }
+  .lamp.on {
+    background: var(--lamp);
+    box-shadow: 0 0 0 0.12em rgba(255, 201, 77, 0.35);
+  }
+</style>

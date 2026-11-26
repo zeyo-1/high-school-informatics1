@@ -1,0 +1,105 @@
+---
+import Base from '../layouts/Base.astro';
+import TitleKeys from '../components/TitleKeys.astro';
+import LabItem from '../components/LabItem.astro';
+import { getCatalog, unitHref, href } from '../lib/catalog';
+import { SITE_SUB } from '../lib/site';
+
+const { units, labsOf, relatedOf } = await getCatalog();
+const description =
+  'ふだんは見えない情報技術のしくみを、自分の手で動かして確かめる教材集です。高校「情報Ⅰ」の学習指導要領にそって並べています。ログインもインストールもいりません。';
+---
+
+<Base description={description} current="home">
+  <section class="hero">
+    <div class="wrap">
+      <TitleKeys />
+      <p class="sub">{SITE_SUB}</p>
+      <p class="lead">
+        パケットの旅、論理回路、暗号、データベース。ふだんは見えない情報技術のしくみを、自分の手で動かして確かめる教材集です。ログインもインストールもいりません。パソコン・タブレット・スマートフォンで使えます。
+      </p>
+    </div>
+  </section>
+
+  <div class="wrap units">
+    <p class="units-lead">
+      高校「情報Ⅰ」の学習指導要領の4つの内容にそって並べています。数字はおすすめの順番です。
+    </p>
+    {
+      units.map((u) => {
+        const labs = labsOf(u.no);
+        const related = relatedOf(u.no);
+        return (
+          <section class={`unit u${u.no}`} aria-labelledby={`unit-${u.no}`}>
+            <h2 class="unit-h" id={`unit-${u.no}`}>
+              <a href={unitHref(u.no)}>
+                <span class="unitkey" aria-hidden="true">
+                  {u.no}
+                </span>
+                <span class="unit-name">
+                  <span class="sr-only">({u.no}) </span>
+                  {u.name}
+                  <span class="unit-plain">{u.plain}</span>
+                </span>
+              </a>
+            </h2>
+            {labs.length > 0 ? (
+              <ul class="labs">
+                {labs.map((lab, i) => (
+                  <li>
+                    <LabItem lab={lab} num={i + 1} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="empty">
+                この単元の教材は、いま準備しています。
+                {related.length > 0 && <>関係する教材は<a href={unitHref(u.no)}>単元のページ</a>にあります。</>}
+              </p>
+            )}
+          </section>
+        );
+      })
+    }
+    <p class="teachers">
+      授業で使う先生へ：教材ごとの使い方や、URLにつける設定は<a href={href('for-teachers/')}>授業で使う方へ</a>にまとめています。
+    </p>
+  </div>
+</Base>
+
+<style>
+  .hero { background: var(--surface); border-bottom: 1px solid var(--line); padding: 48px 0 44px; }
+  .sub { margin: 26px 0 0; font-size: clamp(17px, 2.4vw, 22px); font-weight: 700; color: var(--ink2); letter-spacing: 0.04em; }
+  .lead { margin: 12px 0 0; max-width: 38em; color: var(--ink2); }
+
+  .units-lead { margin: 36px 0 8px; color: var(--muted); font-size: 15px; }
+
+  .unit { margin-top: 36px; }
+  .unit-h a { display: flex; align-items: center; gap: 14px; color: var(--ink); text-decoration: none; }
+  .unit-h .unitkey { font-size: 22px; }
+  .unit-name { font-size: 22px; font-weight: 700; }
+  .unit-plain { display: block; font-size: 14px; font-weight: 700; color: var(--u-dk); }
+  .unit-h a:hover .unit-name { text-decoration: underline; text-underline-offset: 0.2em; }
+
+  .labs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+    gap: 12px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .empty {
+    margin: 14px 0 0;
+    padding: 16px 18px;
+    border: 1px dashed var(--line2);
+    border-radius: var(--r);
+    color: var(--muted);
+  }
+  .teachers { margin: 48px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink2); }
+
+  @media (max-width: 560px) {
+    .hero { padding: 32px 0 30px; }
+    .unit-name { font-size: 19px; }
+  }
+</style>

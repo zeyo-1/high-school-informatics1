@@ -1,0 +1,16 @@
+title: TCP と UDP
+subtitle: 同じ回線で、どう違う？
+catch: 同じ動きを2つの約束（プロトコル）で同時に送り、回線が悪くなったときの違いを見比べる。
+unit: 4
+topic: ネットワークのしくみ
+order: 2
+before: rules-for-internet-communication
+learn:
+  - TCP は、消えたデータを送り直してもらい、順番どおりにそろえてから使う
+  - UDP は、送り直さずに、届いたものをすぐ使う
+  - 目的に合わせて、どちらの約束で送るかを選ぶこと
+teacher:
+  tips:
+    - スライダーで「回線の悪さ（データが途中で消える確率）」を変えられます
+    - 最後に「どっちの約束で送る？」の4問があります
+oldUrl: https://zeyo-1.github.io/TCP-and-UDP/

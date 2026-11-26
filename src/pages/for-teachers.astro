@@ -1,0 +1,144 @@
+---
+import Base from '../layouts/Base.astro';
+import { getCatalog, labHref, unitHref } from '../lib/catalog';
+import { SITE_NAME, REPO } from '../lib/site';
+
+const { units, labs } = await getCatalog();
+const siteUrl = new URL(import.meta.env.BASE_URL, Astro.site).href;
+const full = (path: string) => new URL(path, Astro.site).href;
+---
+
+<Base
+  title="授業で使う方へ"
+  description="さわってナットク！の教材を授業で使うときのメモ。教材ごとの使い方、URLにつける設定、ライセンスと出典の書き方。"
+  current="teachers"
+>
+  <div class="wrap">
+    <div class="prose">
+      <h1 class="page-h">授業で使う方へ</h1>
+      <p>
+        {SITE_NAME}の教材は、どなたでも自由に授業で使えます。申し込みや連絡はいりません。生徒には、このサイトのURL（<code>{siteUrl}</code>）か、教材ごとのURLを配ってください。
+      </p>
+
+      <h2>どの教材にも共通すること</h2>
+      <ul>
+        <li>ログインやインストールはいりません。同じURLを、生徒の端末でも、プロジェクターに映した先生の画面でも使えます。</li>
+        <li>入力した内容や操作の記録は、どこにも送りません。教材の結果を集める機能もありません。</li>
+        <li>外部のサイトからファイルを読み込まないので、学校のネットワークでほかのサイトが制限されていても、このサイトが開ければ動きます。</li>
+        <li>
+          プロジェクターで文字を大きくしたいときは、ブラウザの拡大（Windows・Chromebook は <code>Ctrl</code> と <code>+</code>、Mac は <code>⌘</code> と <code>+</code>）を使ってください。
+        </li>
+      </ul>
+
+      <h2>教材を配ったり、作り変えたりするとき</h2>
+      <p>
+        文章・図は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>、プログラムは <a
+          href={`${REPO}/blob/main/LICENSE`}>MIT ライセンス</a
+        >で公開しています。出典を書けば、プリントに載せる、問題を作り変える、学校のサーバーにコピーを置く、といった使い方ができます。
+      </p>
+      <p class="example">
+        出典の書き方の例：<br />「{SITE_NAME}」（<a href={REPO}>{REPO}</a>）CC BY 4.0 をもとに作成
+      </p>
+      <p>
+        元のファイルは <a href={REPO}>GitHub</a> にあります。各教材は1つのフォルダにまとまっていて、ブラウザで開くだけで動きます。
+      </p>
+
+      <h2>前に公開していたURLについて</h2>
+      <p>
+        各教材は、以前は別々のURL（たとえば <code>https://zeyo-1.github.io/TCP-and-UDP/</code>）で公開していました。前のURLを開くと、このサイトの同じ教材へ自動で移動します。配布ずみのプリントやQRコードは、そのまま使えます。
+      </p>
+
+      <h2>教材ごとのメモ</h2>
+    </div>
+
+    {
+      units.map((u) => {
+        const list = labs.filter((l) => l.unit === u.no);
+        if (list.length === 0) return null;
+        return (
+          <section class={`teach-unit u${u.no}`} aria-labelledby={`tu-${u.no}`}>
+            <h3 id={`tu-${u.no}`} class="tu-h">
+              <a href={unitHref(u.no)}>
+                <span class="unitkey" aria-hidden="true">{u.no}</span>
+                <span><span class="sr-only">({u.no}) </span>{u.name}</span>
+              </a>
+            </h3>
+            {list.map((lab) => (
+              <article class="memo" aria-labelledby={`m-${lab.id}`}>
+                <h4 id={`m-${lab.id}`}>
+                  <a href={labHref(lab.id)}>{lab.title}</a>
+                  {lab.subtitle && <span class="sub">{lab.subtitle}</span>}
+                </h4>
+                <p class="url">
+                  <code>{full(labHref(lab.id))}</code>
+                </p>
+                {lab.minutes && <p class="time">目安：約{lab.minutes}分</p>}
+                {lab.teacher.tips.length > 0 && (
+                  <ul>
+                    {lab.teacher.tips.map((t) => (
+                      <li>{t}</li>
+                    ))}
+                  </ul>
+                )}
+                {lab.teacher.params.length > 0 && (
+                  <>
+                    <p class="params-h">URLの最後につける設定</p>
+                    <dl class="params">
+                      {lab.teacher.params.map((p) => (
+                        <>
+                          <dt>
+                            <code>{p.key}</code>
+                          </dt>
+                          <dd>{p.desc}</dd>
+                        </>
+                      ))}
+                    </dl>
+                    <p class="params-eg">
+                      例：<code>{full(labHref(lab.id))}{lab.teacher.params.map((p, i) => (i === 0 ? p.key : p.key.replace('?', '&'))).join('')}</code>
+                    </p>
+                  </>
+                )}
+              </article>
+            ))}
+          </section>
+        );
+      })
+    }
+  </div>
+</Base>
+
+<style>
+  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
+  .example {
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .teach-unit { margin-top: 28px; max-width: 46em; }
+  .tu-h a { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font-size: 19px; }
+  .tu-h .unitkey { font-size: 17px; }
+  .memo {
+    margin-top: 12px;
+    padding: 16px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+  }
+  .memo h4 { font-size: 18px; margin: 0; }
+  .memo h4 a { color: var(--ink); }
+  .memo .sub { display: block; font-size: 14px; color: var(--muted); }
+  .memo .url { margin: 6px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  .memo .time { margin: 4px 0 0; font-size: 14px; color: var(--muted); font-weight: 700; }
+  .memo ul { margin: 10px 0 0; padding-left: 1.3em; }
+  .memo li + li { margin-top: 4px; }
+  .params-h { margin: 14px 0 4px; font-weight: 700; font-size: 14px; color: var(--u-dk); }
+  .params { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+  .params dd { margin: 0; }
+  .params-eg { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+  @media (max-width: 560px) {
+    .params { grid-template-columns: 1fr; }
+    .params dd { margin-bottom: 6px; }
+  }
+</style>
