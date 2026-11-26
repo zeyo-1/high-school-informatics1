@@ -1,24 +1,33 @@
 ---
 import Base from '../layouts/Base.astro';
-import { href } from '../lib/catalog';
+import { href, labHref } from '../lib/catalog';
 import { SITE_NAME, REPO } from '../lib/site';
 ---
 
 <Base
   title="このサイトについて"
-  description="さわってナットク！は、高校の「情報Ⅰ」の内容を動かして確かめられるデジタル教材集です。ログイン不要で、入力した内容はどこにも送りません。"
+  description="さわってナットク！は、高校の「情報Ⅰ」の内容を、用語・クイズ・動く教材で学べるデジタル教材集です。ログイン不要で、入力した内容はどこにも送りません。"
   current="about"
 >
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">このサイトについて</li>
+      </ol>
+      <h1 class="page-title">このサイトについて</h1>
+    </div>
+  </header>
+
   <div class="wrap prose">
-    <h1 class="page-h">このサイトについて</h1>
-    <p>
-      {SITE_NAME}は、高校の「情報Ⅰ」で学ぶ情報技術のしくみを、自分の手で動かして確かめられるデジタル教材集です。高校で情報を教えている教員が授業のために作った教材を、だれでも使えるように公開しています。教材は、学習指導要領の4つの内容にそって並べています。
+    <p class="first">
+      {SITE_NAME}は、高校の「情報Ⅰ」で学ぶ情報技術のしくみを、用語・クイズ・動く教材の3つの方法で学べるデジタル教材集です。高校で情報を教えている教員が授業のために作った教材を、だれでも使えるように公開しています。内容は、学習指導要領の4つの内容（このサイトでは「分野」と呼んでいます）にそって並べています。
     </p>
 
     <h2>安心して使えるように</h2>
     <ul>
       <li>ログインもインストールもいりません。</li>
-      <li>教材に入力した内容や操作の記録は、どこにも送りません。アクセス解析や広告も入れていません。</li>
+      <li>教材に入力した内容や、クイズの結果などの操作の記録は、どこにも送りません。アクセス解析や広告も入れていません。</li>
       <li>外部のサイトからファイルを読み込みません。</li>
       <li>
         サイトは GitHub Pages で公開しています。そのため GitHub 社のサーバーには、ふつうのWebサイトと同じようにアクセスの記録が残ることがあります。
@@ -42,7 +51,7 @@ import { SITE_NAME, REPO } from '../lib/site';
       </li>
       <li>プログラム：<a href={`${REPO}/blob/main/LICENSE`}>MIT ライセンス</a></li>
       <li>
-        題名と見出しのフォント：Mochiy Pop One（<a href={href('fonts/OFL.txt')}>SIL Open Font License 1.1</a>）
+        「きちゅう 1億分の1」の見出しのフォント：Mochiy Pop One（<a href={labHref('life-on-planet-kichu') + 'fonts/OFL.txt'}>SIL Open Font License 1.1</a>）
       </li>
     </ul>
     <p>授業での使い方や出典の書き方は、<a href={href('for-teachers/')}>授業で使う方へ</a>にまとめています。</p>
@@ -57,5 +66,5 @@ import { SITE_NAME, REPO } from '../lib/site';
 </Base>
 
 <style>
-  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
+  .first { margin-top: 32px; }
 </style>

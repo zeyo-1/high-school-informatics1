@@ -1,0 +1,43 @@
+---
+// 学び方ごとの「分野を選ぶ」ページ
+import Base from '../layouts/Base.astro';
+import FieldPicker from './FieldPicker.astro';
+import { href, modeOf, type ModeKey } from '../lib/catalog';
+
+interface Props {
+  mode: ModeKey;
+}
+const { mode } = Astro.props;
+const m = modeOf(mode);
+---
+
+<Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の4つの分野から選べます。`} current={mode}>
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">{m.label}</li>
+      </ol>
+      <div class="title-row">
+        <span class="mark" aria-hidden="true">{m.mark}</span>
+        <div>
+          <h1 class="page-title">{m.label}</h1>
+          <p class="page-lead">{m.desc}</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="wrap section" aria-labelledby="pick">
+    <h2 id="pick" class="pick">分野を選ぶ</h2>
+    <p class="pick-note">高校「情報Ⅰ」の学習指導要領の4つの内容です。</p>
+    <FieldPicker mode={mode} />
+  </section>
+</Base>
+
+<style>
+  .title-row { display: flex; gap: 18px; align-items: flex-start; }
+  .title-row .mark { font-size: 20px; margin-top: 4px; }
+  .pick { font-size: 18px; }
+  .pick-note { margin: 2px 0 18px; color: var(--muted); font-size: 14px; }
+</style>

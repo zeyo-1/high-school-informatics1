@@ -1,16 +1,24 @@
 ---
 import Base from '../layouts/Base.astro';
-import { href } from '../lib/catalog';
+import { href, modeHref, MODES } from '../lib/catalog';
 ---
 
 <Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。">
+  <header class="page-head">
+    <div class="wrap">
+      <h1 class="page-title">ページが見つかりません</h1>
+      <p class="page-lead">URLがまちがっているか、ページの場所が変わった可能性があります。</p>
+    </div>
+  </header>
   <div class="wrap prose">
-    <h1 class="page-h">ページが見つかりません</h1>
-    <p>URLがまちがっているか、ページの場所が変わった可能性があります。</p>
-    <p><a href={href()}>教材一覧</a>から探してください。</p>
+    <p class="first">次のページから探してください。</p>
+    <ul>
+      <li><a href={href()}>トップ</a></li>
+      {MODES.map((m) => <li><a href={modeHref(m.key)}>{m.label}</a></li>)}
+    </ul>
   </div>
 </Base>
 
 <style>
-  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
+  .first { margin-top: 28px; }
 </style>

@@ -1,23 +1,18 @@
 ---
 // すべてのページに共通の枠（ヘッダー・フッター・共有用の情報）
 import '../styles/global.css';
-import { href } from '../lib/catalog';
+import { href, MODES, modeHref, type ModeKey } from '../lib/catalog';
 import { SITE_NAME, SITE_SUB, REPO } from '../lib/site';
 
 interface Props {
   title?: string; // ページ名（トップでは省略）
   description: string;
-  current?: 'home' | 'teachers' | 'about';
+  current?: ModeKey | 'teachers' | 'about';
 }
 const { title, description, current } = Astro.props;
 const fullTitle = title ? `${title} | ${SITE_NAME}` : `${SITE_NAME} ― ${SITE_SUB}`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const ogImage = new URL(href('og.png'), Astro.site);
-const nav = [
-  { key: 'home', label: '教材一覧', to: href() },
-  { key: 'teachers', label: '授業で使う方へ', to: href('for-teachers/') },
-  { key: 'about', label: 'このサイトについて', to: href('about/') },
-];
 ---
 
 <!doctype html>
@@ -30,7 +25,7 @@ const nav = [
     <link rel="canonical" href={canonical} />
     <link rel="icon" href={href('favicon.svg')} type="image/svg+xml" />
     <link rel="sitemap" href={href('sitemap-index.xml')} />
-    <meta name="theme-color" content="#f6f7fc" />
+    <meta name="theme-color" content="#ffffff" />
     <meta property="og:type" content={title ? 'article' : 'website'} />
     <meta property="og:site_name" content={SITE_NAME} />
     <meta property="og:title" content={fullTitle} />
@@ -45,16 +40,23 @@ const nav = [
     <header class="site-header">
       <div class="wrap bar">
         <a class="brand" href={href()}>
-          <span class="brand-name">{SITE_NAME}</span>
-          <span class="brand-sub">{SITE_SUB}</span>
+          <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#0f1a2a"></rect>
+            <rect x="14" y="6" width="4" height="13" rx="2" fill="#e9a23b"></rect>
+            <circle cx="16" cy="24" r="2.4" fill="#e9a23b"></circle>
+          </svg>
+          <span class="brand-text">
+            <span class="brand-name">{SITE_NAME}</span>
+            <span class="brand-sub">{SITE_SUB}</span>
+          </span>
         </a>
-        <nav aria-label="サイト内">
+        <nav aria-label="学び方">
           <ul>
             {
-              nav.map((n) => (
+              MODES.map((m) => (
                 <li>
-                  <a href={n.to} aria-current={current === n.key ? 'page' : undefined}>
-                    {n.label}
+                  <a href={modeHref(m.key)} aria-current={current === m.key ? 'page' : undefined}>
+                    {m.label}
                   </a>
                 </li>
               ))
@@ -69,14 +71,21 @@ const nav = [
     </main>
 
     <footer class="site-footer">
-      <div class="wrap">
-        <p>
-          <a href={href()}>{SITE_NAME}</a>は、高校の「情報Ⅰ」の内容を、動かして確かめられるデジタル教材集です。
-        </p>
+      <div class="wrap foot">
+        <div>
+          <p class="foot-name">{SITE_NAME}</p>
+          <p class="foot-sub">{SITE_SUB}</p>
+        </div>
+        <ul class="foot-links">
+          {MODES.map((m) => <li><a href={modeHref(m.key)}>{m.label}</a></li>)}
+          <li><a href={href('for-teachers/')} aria-current={current === 'teachers' ? 'page' : undefined}>授業で使う方へ</a></li>
+          <li><a href={href('about/')} aria-current={current === 'about' ? 'page' : undefined}>このサイトについて</a></li>
+          <li><a href={REPO}>GitHub</a></li>
+        </ul>
         <p class="license">
-          文章・図：<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a> ／
-          プログラム：<a href={`${REPO}/blob/main/LICENSE`}>MIT</a> ／
-          <a href={REPO}>GitHub でソースを見る</a>
+          文章・図：<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>　プログラム：<a
+            href={`${REPO}/blob/main/LICENSE`}>MIT ライセンス</a
+          >
         </p>
       </div>
     </footer>
@@ -91,60 +100,60 @@ const nav = [
     background: var(--ink);
     color: #fff;
     padding: 8px 14px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     z-index: 10;
   }
   .skip:focus { top: 12px; }
 
-  .site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
+  .site-header { border-bottom: 1px solid var(--line); background: var(--bg); }
   .bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 24px;
-    padding-top: 12px;
-    padding-bottom: 12px;
+    gap: 10px 28px;
+    min-height: 68px;
+    padding-top: 10px;
+    padding-bottom: 10px;
   }
-  .brand {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 12px;
-    color: var(--ink);
-    text-decoration: none;
-  }
-  .brand-name { font-family: var(--pop); font-size: 20px; letter-spacing: 0.02em; }
-  .brand-sub { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .brand { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+  .logo { width: 32px; height: 32px; flex: none; }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.3; }
+  .brand-name { font-size: 17px; font-weight: 700; font-feature-settings: 'palt' 1; letter-spacing: 0.03em; }
+  .brand-sub { font-size: 12px; color: var(--muted); letter-spacing: 0.04em; }
 
-  nav ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0; padding: 0; list-style: none; }
   nav a {
     display: block;
-    padding: 8px 12px;
-    border-radius: 999px;
-    color: var(--ink2);
-    font-size: 14px;
+    padding: 10px 0 8px;
+    border-bottom: 2px solid transparent;
+    color: var(--ink-2);
+    font-size: 15px;
     font-weight: 700;
     text-decoration: none;
   }
-  nav a:hover { background: var(--sunk); }
-  nav a[aria-current='page'] { background: var(--ink); color: #fff; }
+  nav a:hover { color: var(--accent); }
+  nav a[aria-current='page'] { color: var(--accent); border-bottom-color: var(--accent); }
 
-  main { padding-bottom: 72px; }
+  main { min-height: 50vh; }
 
-  @media (max-width: 560px) {
-    .bar { padding-top: 10px; padding-bottom: 8px; }
-    nav ul { gap: 2px; margin-left: -8px; }
-    nav a { padding: 6px 8px; font-size: 13px; }
+  .site-footer { margin-top: 80px; border-top: 1px solid var(--line); background: var(--bg-alt); padding: 36px 0 44px; font-size: 14px; color: var(--muted); }
+  .foot { display: grid; grid-template-columns: auto 1fr; gap: 16px 48px; align-items: start; }
+  .foot p { margin: 0; }
+  .foot-name { color: var(--ink); font-weight: 700; }
+  .foot-sub { font-size: 12px; }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; padding: 0; list-style: none; justify-content: flex-end; }
+  .foot-links a { color: var(--ink-2); text-decoration: none; }
+  .foot-links a:hover { color: var(--accent); text-decoration: underline; }
+  .license { grid-column: 1 / -1; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; }
+  .license a { color: var(--muted); }
+
+  @media (max-width: 720px) {
+    .bar { min-height: 0; padding-top: 12px; padding-bottom: 0; }
+    nav { width: 100%; border-top: 1px solid var(--line); }
+    nav ul { gap: 0 22px; }
+    nav a { font-size: 14px; padding: 10px 0 8px; }
+    .foot { grid-template-columns: 1fr; }
+    .foot-links { justify-content: flex-start; }
   }
-
-  .site-footer {
-    border-top: 1px solid var(--line);
-    background: var(--surface);
-    padding: 28px 0 40px;
-    font-size: 14px;
-    color: var(--muted);
-  }
-  .site-footer p { margin: 0 0 6px; }
-  .site-footer a { color: var(--ink2); }
 </style>

@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { getCatalog, labHref, unitHref } from '../lib/catalog';
+import { getCatalog, href, labHref, modeHref } from '../lib/catalog';
 import { SITE_NAME, REPO } from '../lib/site';
 
 const { units, labs } = await getCatalog();
@@ -10,20 +10,38 @@ const full = (path: string) => new URL(path, Astro.site).href;
 
 <Base
   title="授業で使う方へ"
-  description="さわってナットク！の教材を授業で使うときのメモ。教材ごとの使い方、URLにつける設定、ライセンスと出典の書き方。"
+  description="さわってナットク！を授業で使うときのメモ。3つの学び方、教材ごとの使い方、URLにつける設定、ライセンスと出典の書き方。"
   current="teachers"
 >
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">授業で使う方へ</li>
+      </ol>
+      <h1 class="page-title">授業で使う方へ</h1>
+      <p class="page-lead">
+        {SITE_NAME}の教材は、どなたでも自由に授業で使えます。申し込みや連絡はいりません。
+      </p>
+    </div>
+  </header>
+
   <div class="wrap">
     <div class="prose">
-      <h1 class="page-h">授業で使う方へ</h1>
+      <h2>3つの学び方</h2>
+      <ul>
+        <li><a href={modeHref('terms')}>用語を学ぶ</a>：分野ごとの用語集です。「カードで覚える」に切りかえると、単語カードとして使えます。</li>
+        <li><a href={modeHref('quiz')}>クイズで学ぶ</a>：1問ずつ答え合わせをして、解説を読みます。最後に、まちがえた問題だけを解き直せます。</li>
+        <li><a href={modeHref('labs')}>さわって学ぶ</a>：しくみを動かして確かめる教材です。教材ごとのURLを生徒に配ることもできます。</li>
+      </ul>
       <p>
-        {SITE_NAME}の教材は、どなたでも自由に授業で使えます。申し込みや連絡はいりません。生徒には、このサイトのURL（<code>{siteUrl}</code>）か、教材ごとのURLを配ってください。
+        どのページも、URLを配ればすぐに開けます（例：<code>{siteUrl}</code>）。同じ分野の3つの学び方は、各ページの上のタブで行き来できます。
       </p>
 
-      <h2>どの教材にも共通すること</h2>
+      <h2>どのページにも共通すること</h2>
       <ul>
         <li>ログインやインストールはいりません。同じURLを、生徒の端末でも、プロジェクターに映した先生の画面でも使えます。</li>
-        <li>入力した内容や操作の記録は、どこにも送りません。教材の結果を集める機能もありません。</li>
+        <li>入力した内容や、クイズの結果などの操作の記録は、どこにも送りません。結果を集める機能もありません。</li>
         <li>外部のサイトからファイルを読み込まないので、学校のネットワークでほかのサイトが制限されていても、このサイトが開ければ動きます。</li>
         <li>
           プロジェクターで文字を大きくしたいときは、ブラウザの拡大（Windows・Chromebook は <code>Ctrl</code> と <code>+</code>、Mac は <code>⌘</code> と <code>+</code>）を使ってください。
@@ -40,7 +58,7 @@ const full = (path: string) => new URL(path, Astro.site).href;
         出典の書き方の例：<br />「{SITE_NAME}」（<a href={REPO}>{REPO}</a>）CC BY 4.0 をもとに作成
       </p>
       <p>
-        元のファイルは <a href={REPO}>GitHub</a> にあります。各教材は1つのフォルダにまとまっていて、ブラウザで開くだけで動きます。
+        用語とクイズは、<a href={`${REPO}/tree/main/src/content`}>GitHub の src/content</a> にある YAML ファイル（分野ごとに1つ）に書いてあります。書き方はファイルの先頭にまとめています。
       </p>
 
       <h2>前に公開していたURLについて</h2>
@@ -48,7 +66,7 @@ const full = (path: string) => new URL(path, Astro.site).href;
         各教材は、以前は別々のURL（たとえば <code>https://zeyo-1.github.io/TCP-and-UDP/</code>）で公開していました。前のURLを開くと、このサイトの同じ教材へ自動で移動します。配布ずみのプリントやQRコードは、そのまま使えます。
       </p>
 
-      <h2>教材ごとのメモ</h2>
+      <h2>さわって学ぶ：教材ごとのメモ</h2>
     </div>
 
     {
@@ -56,11 +74,10 @@ const full = (path: string) => new URL(path, Astro.site).href;
         const list = labs.filter((l) => l.unit === u.no);
         if (list.length === 0) return null;
         return (
-          <section class={`teach-unit u${u.no}`} aria-labelledby={`tu-${u.no}`}>
+          <section class="teach-unit" aria-labelledby={`tu-${u.no}`}>
             <h3 id={`tu-${u.no}`} class="tu-h">
-              <a href={unitHref(u.no)}>
-                <span class="unitkey" aria-hidden="true">{u.no}</span>
-                <span><span class="sr-only">({u.no}) </span>{u.name}</span>
+              <a href={modeHref('labs', u.no)}>
+                <span class="no">({u.no})</span> {u.name}
               </a>
             </h3>
             {list.map((lab) => (
@@ -94,7 +111,11 @@ const full = (path: string) => new URL(path, Astro.site).href;
                       ))}
                     </dl>
                     <p class="params-eg">
-                      例：<code>{full(labHref(lab.id))}{lab.teacher.params.map((p, i) => (i === 0 ? p.key : p.key.replace('?', '&'))).join('')}</code>
+                      例：
+                      <code>
+                        {full(labHref(lab.id))}
+                        {lab.teacher.params.map((p, i) => (i === 0 ? p.key : p.key.replace('?', '&'))).join('')}
+                      </code>
                     </p>
                   </>
                 )}
@@ -108,36 +129,26 @@ const full = (path: string) => new URL(path, Astro.site).href;
 </Base>
 
 <style>
-  .page-h { font-size: clamp(24px, 3.6vw, 30px); margin: 36px 0 16px; }
-  .example {
-    padding: 12px 16px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    font-size: 15px;
-  }
-  .teach-unit { margin-top: 28px; max-width: 46em; }
-  .tu-h a { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font-size: 19px; }
-  .tu-h .unitkey { font-size: 17px; }
-  .memo {
-    margin-top: 12px;
-    padding: 16px 20px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--r);
-  }
-  .memo h4 { font-size: 18px; margin: 0; }
+  .example { padding: 14px 18px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 15px; }
+  .teach-unit { margin-top: 28px; max-width: 48em; }
+  .tu-h { font-size: 17px; }
+  .tu-h a { color: var(--ink); text-decoration: none; }
+  .tu-h a:hover { color: var(--accent); text-decoration: underline; }
+  .tu-h .no { color: var(--accent); }
+  .memo { margin-top: 12px; padding: 18px 22px; border: 1px solid var(--line); border-radius: var(--r); }
+  .memo h4 { font-size: 17px; }
   .memo h4 a { color: var(--ink); }
   .memo .sub { display: block; font-size: 14px; color: var(--muted); }
-  .memo .url { margin: 6px 0 0; font-size: 14px; overflow-wrap: anywhere; }
-  .memo .time { margin: 4px 0 0; font-size: 14px; color: var(--muted); font-weight: 700; }
-  .memo ul { margin: 10px 0 0; padding-left: 1.3em; }
+  .memo .url { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+  .memo .time { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+  .memo ul { margin: 10px 0 0; padding-left: 1.3em; font-size: 15px; }
   .memo li + li { margin-top: 4px; }
-  .params-h { margin: 14px 0 4px; font-weight: 700; font-size: 14px; color: var(--u-dk); }
-  .params { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+  .params-h { margin: 14px 0 4px; font-weight: 700; font-size: 14px; }
+  .params { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 15px; }
   .params dd { margin: 0; }
-  .params-eg { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
-  @media (max-width: 560px) {
+  .params-eg { margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+  @media (max-width: 600px) {
+    .memo { padding: 16px; }
     .params { grid-template-columns: 1fr; }
     .params dd { margin-bottom: 6px; }
   }

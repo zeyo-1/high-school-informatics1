@@ -1,0 +1,47 @@
+# 分野 (2) コミュニケーションと情報デザイン の用語
+#   term  … 用語（ページの中で、この文字がそのまま見出しとリンク先になる）
+#   reading / en … 読み方 / 英語（なくてもよい）
+#   topic … units.yaml の topics のどれか
+#   desc  … 説明
+#   labs  … 関係する「さわって学ぶ」教材のフォルダ名（なくてもよい）
+unit: 2
+terms:
+  - term: アナログ
+    en: analog
+    topic: デジタル化のしくみ
+    desc: 温度や音の波のように、切れ目なく連続して変化する量を、そのまま連続した量として表す方法。
+    labs: [digitization-of-sound]
+  - term: デジタル
+    en: digital
+    topic: デジタル化のしくみ
+    desc: 量を一定の間隔で区切り、とびとびの数値で表す方法。コンピュータでは、0と1の組み合わせ（2進数）で表す。
+    labs: [digitization-of-sound]
+  - term: 標本化
+    reading: ひょうほんか
+    en: sampling
+    topic: デジタル化のしくみ
+    desc: アナログの波を一定の時間ごとに区切り、区切った時点の値を取り出すこと。サンプリングともいう。
+    labs: [digitization-of-sound]
+  - term: 量子化
+    reading: りょうしか
+    en: quantization
+    topic: デジタル化のしくみ
+    desc: 標本化で取り出した値を、あらかじめ決めた段階のうち最も近い値に置き換えて、整数で表すこと。
+    labs: [digitization-of-sound]
+  - term: 符号化
+    reading: ふごうか
+    en: encoding
+    topic: デジタル化のしくみ
+    desc: 量子化した値を、0と1の並び（2進数）に置き換えること。
+    labs: [digitization-of-sound]
+  - term: 標本化周波数
+    reading: ひょうほんかしゅうはすう
+    en: sampling frequency
+    topic: デジタル化のしくみ
+    desc: 1秒間に標本化する回数。単位は Hz（ヘルツ）。大きいほど元の波に近く再現できるが、データ量は増える。
+    labs: [digitization-of-sound]
+  - term: 量子化ビット数
+    reading: りょうしかビットすう
+    topic: デジタル化のしくみ
+    desc: 量子化で使う段階の数を、ビット数で表したもの。n ビットなら 2 の n 乗段階で表せる。
+    labs: [digitization-of-sound]

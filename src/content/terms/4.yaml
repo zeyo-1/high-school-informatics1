@@ -1,0 +1,57 @@
+# 分野 (4) 情報通信ネットワークとデータの活用 の用語（書き方は terms/2.yaml を参照）
+unit: 4
+terms:
+  - term: プロトコル
+    en: protocol
+    topic: ネットワークのしくみ
+    desc: 通信を行うための約束ごと。データの形式や、やりとりの手順などを決めたもの。
+    labs: [rules-for-internet-communication, tcp-and-udp]
+  - term: パケット
+    en: packet
+    topic: ネットワークのしくみ
+    desc: 送るデータを小さく分け、あて先や順番などの情報をつけたもの。
+    labs: [rules-for-internet-communication]
+  - term: TCP
+    topic: ネットワークのしくみ
+    desc: 相手に届いたかを確かめ、届かなかったデータは送り直して、順番どおりにそろえてから渡すプロトコル。
+    labs: [tcp-and-udp]
+  - term: UDP
+    topic: ネットワークのしくみ
+    desc: 届いたかの確認や送り直しをせず、届いたデータをすぐに渡すプロトコル。遅れが少ないので、音声通話などに使われる。
+    labs: [tcp-and-udp]
+  - term: リクエスト
+    en: request
+    topic: ネットワークのしくみ
+    desc: ブラウザなどのクライアントが、サーバに「このデータを送ってほしい」と要求すること。
+    labs: [the-process-of-loading-a-website]
+  - term: レスポンス
+    en: response
+    topic: ネットワークのしくみ
+    desc: リクエストを受けたサーバが、要求されたデータなどを返すこと。
+    labs: [the-process-of-loading-a-website]
+  - term: 共通鍵暗号方式
+    reading: きょうつうかぎあんごうほうしき
+    topic: 情報セキュリティ
+    desc: 暗号化と復号に同じ鍵を使う方式。処理は速いが、その鍵を相手に安全に渡すことが課題になる。
+    labs: [secure-information-and-communications]
+  - term: 公開鍵暗号方式
+    reading: こうかいかぎあんごうほうしき
+    topic: 情報セキュリティ
+    desc: 公開鍵で暗号化し、ペアになる秘密鍵でだけ復号できる方式。公開鍵は誰に知られてもよい。
+    labs: [secure-information-and-communications]
+  - term: 電子署名
+    reading: でんししょめい
+    topic: 情報セキュリティ
+    desc: 送信者が自分の秘密鍵で作り、受信者が送信者の公開鍵で確かめるしるし。送信者が本人であることと、内容が改ざんされていないことを確かめられる。
+    labs: [secure-information-and-communications]
+  - term: 主キー
+    reading: しゅキー
+    en: primary key
+    topic: データベース
+    desc: テーブルの中で、1件1件のデータ（レコード）を区別するための項目。同じ値が重複しない。
+    labs: [the-truth-about-donut-shops]
+  - term: SQL
+    reading: エスキューエル
+    topic: データベース
+    desc: 関係データベースのデータを取り出したり、追加・変更・削除したりするための言語。
+    labs: [the-truth-about-donut-shops]

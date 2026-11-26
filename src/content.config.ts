@@ -5,21 +5,21 @@ import { defineCollection } from 'astro:content';
 import { file, glob } from 'astro/loaders';
 import { z } from 'astro/zod';
 
-// 学習指導要領「情報Ⅰ」の内容 (1)〜(4)
+// 学習指導要領「情報Ⅰ」の内容 (1)〜(4)。サイトでは「分野」と呼ぶ
 const unitNo = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 
-// 単元（src/content/units.yaml）
+// 分野（src/content/units.yaml）
 const units = defineCollection({
   loader: file('src/content/units.yaml'),
   schema: z.object({
     no: unitNo,
     name: z.string(), // 学習指導要領での名前
     plain: z.string(), // ふつうの言葉での一言
-    topics: z.array(z.string()).default([]), // 単元の中の小見出し（並べる順）
+    topics: z.array(z.string()).default([]), // 分野の中の小見出し（並べる順）
   }),
 });
 
-// 手を動かす教材（src/content/labs/*.yaml。ファイル名がそのまま URL になる）
+// さわって学ぶ教材（src/content/labs/*.yaml。ファイル名がそのまま URL になる）
 //   例：tcp-and-udp.yaml → /labs/tcp-and-udp/（中身は public/labs/tcp-and-udp/）
 const labs = defineCollection({
   loader: glob({ pattern: '*.yaml', base: './src/content/labs' }),
@@ -28,9 +28,9 @@ const labs = defineCollection({
     subtitle: z.string().optional(),
     catch: z.string(), // 一覧に出す一文
     unit: unitNo,
-    alsoUnits: z.array(unitNo).default([]), // 関連する単元
+    alsoUnits: z.array(unitNo).default([]), // 関連する分野
     topic: z.string(), // units.yaml の topics のどれか
-    order: z.number(), // 単元の中でのおすすめの順
+    order: z.number(), // 分野の中でのおすすめの順
     learn: z.array(z.string()).min(1), // この教材でわかること
     minutes: z.number().optional(), // 目安の時間（分）
     notes: z.array(z.string()).default([]), // 使う前に知っておくこと（音が出る など）
@@ -45,5 +45,48 @@ const labs = defineCollection({
   }),
 });
 
-// 読んで学ぶ教材・クイズは、ステップ3・4でここに足す
-export const collections = { units, labs };
+// 用語（src/content/terms/<分野の番号>.yaml。1分野1ファイル）
+const terms = defineCollection({
+  loader: glob({ pattern: '*.yaml', base: './src/content/terms' }),
+  schema: z.object({
+    unit: unitNo,
+    terms: z
+      .array(
+        z.object({
+          term: z.string(),
+          reading: z.string().optional(),
+          en: z.string().optional(),
+          topic: z.string(),
+          desc: z.string(),
+          labs: z.array(z.string()).default([]),
+        }),
+      )
+      .min(1),
+  }),
+});
+
+// クイズ（src/content/quizzes/<分野の番号>.yaml。1分野1ファイル）
+const quizzes = defineCollection({
+  loader: glob({ pattern: '*.yaml', base: './src/content/quizzes' }),
+  schema: z.object({
+    unit: unitNo,
+    questions: z
+      .array(
+        z
+          .object({
+            q: z.string(),
+            choices: z.array(z.string()).min(2).max(6),
+            answer: z.string(),
+            explain: z.string(),
+            terms: z.array(z.string()).default([]),
+            lab: z.string().optional(),
+          })
+          .refine((x) => x.choices.includes(x.answer), {
+            message: 'answer（正解）が choices（選択肢）の中にありません。同じ文字で書いてください',
+          }),
+      )
+      .min(1),
+  }),
+});
+
+export const collections = { units, labs, terms, quizzes };

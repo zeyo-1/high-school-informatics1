@@ -1,0 +1,52 @@
+# 分野 (3) コンピュータとプログラミング の用語（書き方は terms/2.yaml を参照）
+unit: 3
+terms:
+  - term: 論理回路
+    reading: ろんりかいろ
+    en: logic circuit
+    topic: コンピュータが計算するしくみ
+    desc: 0と1の入力に対して、決まった規則で0か1を出力する回路。コンピュータの計算は、論理回路の組み合わせで行われている。
+    labs: [logic-circuits]
+  - term: 論理積（AND）
+    reading: ろんりせき
+    topic: コンピュータが計算するしくみ
+    desc: 入力がすべて1のときだけ、1を出力する。
+    labs: [logic-circuits]
+  - term: 論理和（OR）
+    reading: ろんりわ
+    topic: コンピュータが計算するしくみ
+    desc: 入力のうち1つでも1があれば、1を出力する。
+    labs: [logic-circuits]
+  - term: 否定（NOT）
+    reading: ひてい
+    topic: コンピュータが計算するしくみ
+    desc: 入力が1なら0を、0なら1を出力する。入力を反転させる。
+    labs: [logic-circuits]
+  - term: 真理値表
+    reading: しんりちひょう
+    en: truth table
+    topic: コンピュータが計算するしくみ
+    desc: 入力のすべての組み合わせと、そのときの出力を表にまとめたもの。
+    labs: [logic-circuits]
+  - term: 半加算器
+    reading: はんかさんき
+    en: half adder
+    topic: コンピュータが計算するしくみ
+    desc: 1けたの2進数どうしを足して、和とけた上がりを出力する回路。下のけたからのけた上がりは扱わない。
+    labs: [logic-circuits]
+  - term: モデル化
+    en: modeling
+    topic: モデル化とシミュレーション
+    desc: 実際の物事や現象から大切な性質だけを取り出し、図や式、プログラムなどで単純に表すこと。
+    labs: [life-on-planet-kichu]
+  - term: シミュレーション
+    en: simulation
+    topic: モデル化とシミュレーション
+    desc: モデルを使って、実際には試しにくい物事の動きや結果を、コンピュータなどで再現したり予測したりすること。
+    labs: [life-on-planet-kichu]
+  - term: 乱数
+    reading: らんすう
+    en: random number
+    topic: モデル化とシミュレーション
+    desc: 規則性がなく、次に出る値を予測できない数。確率で起きる出来事をシミュレーションするときに使う。
+    labs: [life-on-planet-kichu]
