@@ -1,0 +1,78 @@
+---
+// 謎解きで学ぶ：細かい分野ごとのクエストの一覧（例：/nazo/4/security/）
+import TopicLayout from '../../../components/TopicLayout.astro';
+import { getCatalog, questHref } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { units, topicsOf } = await getCatalog();
+  return units.flatMap((u) =>
+    topicsOf(u.no)
+      .filter((t) => t.quests.length > 0)
+      .map((t) => ({ params: { unit: String(u.no), topic: t.slug } })),
+  );
+}
+
+const no = Number(Astro.params.unit);
+const slug = Astro.params.topic;
+const { units, topicsOf } = await getCatalog();
+const unit = units.find((u) => u.no === no)!;
+const topic = topicsOf(no).find((t) => t.slug === slug)!;
+const TYPE = { novel: 'ノベル型' } as const;
+---
+
+<TopicLayout
+  mode="nazo"
+  no={no}
+  slug={slug}
+  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」の謎解き。${topic.quests.map((q) => q.title).join('・')}`}
+>
+  <p class="intro">授業で、2人で1台の端末を使って進めることを想定しています。章ごとに「操作する人」と「ナビ」を交代します。1人でも遊べます。</p>
+  <div class="list">
+    {
+      topic.quests.map((q) => (
+        <article class="quest" aria-labelledby={`q-${q.id}`}>
+          <p class="meta">
+            <span class="tag">{TYPE[q.type]}</span>
+            <span>目安 約{q.minutes}分</span>
+            <span>2人で1台</span>
+            <span>全{q.chapters.length}章</span>
+          </p>
+          <h3 class="title" id={`q-${q.id}`}>
+            <a href={questHref(q.id)}>{q.title}</a>
+          </h3>
+          {q.subtitle && <p class="sub">{q.subtitle}</p>}
+          <p class="summary">{q.summary}</p>
+          <div class="learn">
+            <p class="learn-h">このクエストでわかること</p>
+            <ul>
+              {q.learn.map((t) => (
+                <li>{t}</li>
+              ))}
+            </ul>
+          </div>
+          <p class="go">
+            <a class="btn" href={questHref(q.id)}>はじめる</a>
+          </p>
+        </article>
+      ))
+    }
+  </div>
+</TopicLayout>
+
+<style>
+  .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; max-width: 46em; }
+  .list { border-top: 2px solid var(--ink); }
+  .quest { padding: 28px 0; border-bottom: 1px solid var(--line); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .tag { padding: 0 8px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-weight: 700; }
+  .title { font-size: 22px; }
+  .title a { color: var(--ink); text-decoration: none; }
+  .title a:hover { color: var(--accent); text-decoration: underline; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 15px; font-weight: 700; }
+  .summary { margin: 10px 0 0; max-width: 44em; }
+  .learn { margin-top: 16px; padding-left: 16px; border-left: 2px solid var(--line-strong); }
+  .learn-h { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .learn ul { margin: 0; padding-left: 1.2em; }
+  .learn li { font-size: 15px; }
+  .go { margin: 20px 0 0; }
+</style>

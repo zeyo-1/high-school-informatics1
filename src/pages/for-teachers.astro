@@ -1,16 +1,16 @@
 ---
 import Base from '../layouts/Base.astro';
-import { getCatalog, href, labHref, modeHref } from '../lib/catalog';
+import { getCatalog, href, labHref, modeHref, questHref } from '../lib/catalog';
 import { SITE_NAME, REPO } from '../lib/site';
 
-const { units, labs } = await getCatalog();
+const { units, labs, quests } = await getCatalog();
 const siteUrl = new URL(import.meta.env.BASE_URL, Astro.site).href;
 const full = (path: string) => new URL(path, Astro.site).href;
 ---
 
 <Base
   title="授業で使う方へ"
-  description="さわってナットク！を授業で使うときのメモ。3つの学び方、教材ごとの使い方、URLにつける設定、ライセンスと出典の書き方。"
+  description="さわってナットク！を授業で使うときのメモ。4つの学び方、謎解きのペアでの使い方、教材ごとの使い方、URLにつける設定、ライセンスと出典の書き方。"
   current="teachers"
 >
   <header class="page-head">
@@ -28,7 +28,7 @@ const full = (path: string) => new URL(path, Astro.site).href;
 
   <div class="wrap">
     <div class="prose">
-      <h2>3つの学び方</h2>
+      <h2>4つの学び方</h2>
       <p>
         どの学び方も、分野を押すとその場で開いて「細かい分野」が出ます。細かい分野を選ぶと、学習ページが開きます。各学習ページの上のボタンで、同じ細かい分野のほかの学び方や、同じ分野のほかの細かい分野に移れます。
       </p>
@@ -38,10 +38,55 @@ const full = (path: string) => new URL(path, Astro.site).href;
         </li>
         <li><a href={modeHref('quiz')}>クイズで学ぶ</a>：細かい分野ごとのクイズです。1問ずつ答え合わせをして解説を読み、最後に、まちがえた問題だけを解き直せます。</li>
         <li><a href={modeHref('labs')}>さわって学ぶ</a>：しくみを動かして確かめる教材です。教材ごとのURLを生徒に配ることもできます。</li>
+        <li><a href={modeHref('nazo')}>謎解きで学ぶ</a>：物語の謎を、ペアで相談しながら解いて進めます（くわしくは下の「謎解きで学ぶ」）。</li>
       </ul>
       <p>
         どのページも、URLを配ればすぐに開けます（例：<code>{siteUrl}</code>）。
       </p>
+
+      <h2>謎解きで学ぶ（ペアで使う）</h2>
+      <ul>
+        <li>2人で1台の端末を使います。はじめに2人のニックネームを入れると、物語の中で名前を呼ばれます。</li>
+        <li>章が変わるときは、章の番号と題名が出る画面（小休憩）をはさみます。</li>
+        <li>ところどころに「相談タイム」があり、タイマー（30〜60秒ほど）が動きます。話し合えたら、時間の前でも先に進めます。</li>
+        <li>画面上の「会話ログ」で、それまでのセリフや問題をいつでも読み返せます。</li>
+        <li>
+          最後に「クリアの合言葉」と、かかった時間・ヒントの回数・まちがいの回数が出ます。クエストに出てきた用語を、その場で復習することもできます。合言葉は、生徒が先に知ってしまわないよう、このページには書いていません。GitHub の
+          <a href={`${REPO}/tree/main/src/content/quests`}>src/content/quests</a> にある各クエストのファイルの <code>password</code> に書いてあります。
+        </li>
+        <li>途中でページを閉じても、同じ端末なら「続きから」で、その章のはじめから再開できます（記録は端末の中だけに保存します）。</li>
+        <li>URLの最後に <code>?chapter=3</code> をつけると、第3章から始められます。授業を2回に分けるときなどに使えます。</li>
+      </ul>
+      {
+        quests.length > 0 && (
+          <table class="qt">
+            <thead>
+              <tr>
+                <th scope="col">謎解き</th>
+                <th scope="col">分野</th>
+                <th scope="col">目安</th>
+                <th scope="col">章</th>
+              </tr>
+            </thead>
+            <tbody>
+              {quests.map((q) => (
+                <tr>
+                  <td>
+                    <a href={questHref(q.id)}>{q.title}</a>
+                    <br />
+                    <code class="qurl">{full(questHref(q.id))}</code>
+                  </td>
+                  <td>
+                    ({q.unit}) {q.topic}
+                  </td>
+                  <td>約{q.minutes}分</td>
+                  <td>{q.chapters.length}章</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )
+      }
 
       <h2>どのページにも共通すること</h2>
       <ul>
@@ -134,6 +179,10 @@ const full = (path: string) => new URL(path, Astro.site).href;
 </Base>
 
 <style>
+  .qt { width: 100%; border-collapse: collapse; font-size: 15px; margin: 4px 0 8px; }
+  .qt th { text-align: left; font-size: 13px; color: var(--muted); border-bottom: 2px solid var(--ink); padding: 6px 8px; }
+  .qt td { border-bottom: 1px solid var(--line); padding: 10px 8px; vertical-align: top; }
+  .qurl { font-size: 12px; overflow-wrap: anywhere; }
   .example { padding: 14px 18px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 15px; }
   .teach-unit { margin-top: 28px; max-width: 48em; }
   .tu-h { font-size: 17px; }

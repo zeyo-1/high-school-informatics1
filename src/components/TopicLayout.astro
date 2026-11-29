@@ -24,7 +24,12 @@ const seq = topicSequence(mode);
 const i = seq.findIndex((t) => t.no === no && t.slug === slug);
 const prev = seq[i - 1];
 const next = seq[i + 1];
-const pageTitle = { terms: `${topic.name}の用語`, quiz: `${topic.name}のクイズ`, labs: `${topic.name}の教材` }[mode];
+const pageTitle = {
+  terms: `${topic.name}の用語`,
+  quiz: `${topic.name}のクイズ`,
+  labs: `${topic.name}の教材`,
+  nazo: `${topic.name}の謎解き`,
+}[mode];
 ---
 
 <Base title={`${pageTitle} (${no}) ${unit.name}`} description={description} current={mode}>

@@ -56,7 +56,8 @@ const ogImage = new URL(href('og.png'), Astro.site);
               MODES.map((m) => (
                 <li>
                   <a href={modeHref(m.key)} aria-current={current === m.key ? 'page' : undefined}>
-                    {m.label}
+                    <span class="full">{m.label}</span>
+                    <span class="short" aria-hidden="true">{m.short}</span>
                   </a>
                 </li>
               ))
@@ -133,6 +134,7 @@ const ogImage = new URL(href('og.png'), Astro.site);
     text-decoration: none;
   }
   nav a:hover { color: var(--accent); }
+  nav .short { display: none; }
   nav a[aria-current='page'] { color: var(--accent); border-bottom-color: var(--accent); }
 
   main { min-height: 50vh; }
@@ -151,8 +153,10 @@ const ogImage = new URL(href('og.png'), Astro.site);
   @media (max-width: 720px) {
     .bar { min-height: 0; padding-top: 12px; padding-bottom: 0; }
     nav { width: 100%; border-top: 1px solid var(--line); }
-    nav ul { gap: 0 22px; }
+    nav ul { gap: 0 20px; }
     nav a { font-size: 14px; padding: 10px 0 8px; }
+    nav .full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    nav .short { display: inline; }
     .foot { grid-template-columns: 1fr; }
     .foot-links { justify-content: flex-start; }
   }

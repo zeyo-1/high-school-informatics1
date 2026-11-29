@@ -8,11 +8,17 @@ export type UnitNo = Unit['no'];
 export type Lab = CollectionEntry<'labs'>['data'] & { id: string };
 export type Term = CollectionEntry<'terms'>['data']['terms'][number] & { unit: UnitNo };
 export type Question = CollectionEntry<'quizzes'>['data']['questions'][number];
+export type Quest = CollectionEntry<'quests'>['data'] & { id: string };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 /** サイトの中のページへのリンク（公開場所のフォルダ名を前につける） */
 export const href = (path = '') => `${BASE}/${path.replace(/^\//, '')}`;
 export const labHref = (id: string) => href(`labs/${id}/`);
+export const questHref = (id: string) => href(`nazo/play/${id}/`);
+/** 五十音ずらしの暗号（謎解きの道具と同じ並び） */
+export const KANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+export const caesarDecode = (s: string, n: number) =>
+  [...s].map((c) => (KANA.includes(c) ? KANA[(KANA.indexOf(c) - n + KANA.length * 10) % KANA.length] : c)).join('');
 export const termId = (term: string) => `term-${term}`;
 
 /** 3つの学び方 */
@@ -21,6 +27,7 @@ export const MODES = [
     key: 'terms',
     mark: '語',
     label: '用語を学ぶ',
+    short: '用語',
     unit: '語',
     desc: '大事な用語の意味を確かめます。一覧で読むほか、単語カードで覚えられます。',
   },
@@ -28,6 +35,7 @@ export const MODES = [
     key: 'quiz',
     mark: '問',
     label: 'クイズで学ぶ',
+    short: 'クイズ',
     unit: '問',
     desc: '問題を解いて、理解できたかを確かめます。答えるたびに解説が出ます。',
   },
@@ -35,8 +43,17 @@ export const MODES = [
     key: 'labs',
     mark: '触',
     label: 'さわって学ぶ',
+    short: 'さわって',
     unit: '本',
     desc: 'しくみを自分の手で動かして確かめます。この教材集の中心です。',
+  },
+  {
+    key: 'nazo',
+    mark: '謎',
+    label: '謎解きで学ぶ',
+    short: '謎解き',
+    unit: '本',
+    desc: '物語の謎やクエストを、相談しながら解いて進めます。授業でペアで使うことを想定しています。',
   },
 ] as const;
 export type ModeKey = (typeof MODES)[number]['key'];
@@ -55,6 +72,9 @@ export async function getCatalog() {
     .sort((a, b) => a.unit - b.unit || a.order - b.order);
   const termFiles = (await getCollection('terms')).map((t) => t.data);
   const quizFiles = (await getCollection('quizzes')).map((q) => q.data);
+  const quests: Quest[] = (await getCollection('quests'))
+    .map((q) => ({ ...q.data, id: q.id }))
+    .sort((a, b) => a.unit - b.unit || a.order - b.order);
 
   // 書きまちがいを見つけたら、ビルドを止めて知らせる
   const problems: string[] = [];
@@ -106,12 +126,36 @@ export async function getCatalog() {
     });
   }
 
+  const SCENES = ['shop', 'night', 'kitchen'];
+  for (const qs of quests) {
+    const where = `quests/${qs.id}.yaml`;
+    if (!topicNames(qs.unit).includes(qs.topic)) problems.push(`${where}: ${badTopic(qs.unit, qs.topic)}`);
+    for (const id of qs.labs) if (!labIds.has(id)) problems.push(`${where}: labs に書いた「${id}」という教材がありません`);
+    qs.chapters.forEach((ch, c) =>
+      ch.steps.forEach((st, i) => {
+        const at = `${where}: ${c + 1}章の${i + 1}番目`;
+        if ('who' in st && st.who && !qs.cast[st.who]) problems.push(`${at}: who「${st.who}」が cast にありません`);
+        if ('show' in st) for (const w of st.show) if (!qs.cast[w]) problems.push(`${at}: show の「${w}」が cast にありません`);
+        if ('scene' in st && !SCENES.includes(st.scene))
+          problems.push(`${at}: scene「${st.scene}」はありません（${SCENES.join('・')} から選んでください）`);
+        if ('term' in st && !terms.some((t) => t.unit === qs.unit && t.term === st.term))
+          problems.push(`${at}: term「${st.term}」が terms/${qs.unit}.yaml にありません`);
+        if ('caesar' in st) {
+          const got = caesarDecode(st.caesar.cipher, st.caesar.shift);
+          if (got !== st.caesar.plain)
+            problems.push(`${at}: 暗号文「${st.caesar.cipher}」を ${st.caesar.shift} 戻すと「${got}」になり、plain「${st.caesar.plain}」と合いません`);
+        }
+      }),
+    );
+  }
+
   if (problems.length) throw new Error('教材のデータにまちがいがあります:\n- ' + problems.join('\n- '));
 
   const labsOf = (no: number) => labs.filter((l) => l.unit === no);
   const termsOf = (no: number) => terms.filter((t) => t.unit === no);
   const questionsOf = (no: number) => quizFiles.find((f) => f.unit === no)?.questions ?? [];
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
+  const questsOf = (no: number) => quests.filter((q) => q.unit === no);
 
   /** 分野の「細かい分野」と、そこに入る用語・クイズ・教材 */
   const topicsOf = (no: number) =>
@@ -120,9 +164,11 @@ export async function getCatalog() {
       terms: termsOf(no).filter((x) => x.topic === t.name),
       questions: questionsOf(no).filter((x) => x.topic === t.name),
       labs: labsOf(no).filter((x) => x.topic === t.name),
+      quests: questsOf(no).filter((x) => x.topic === t.name),
     }));
   type Topic = ReturnType<typeof topicsOf>[number];
-  const itemsOf = (mode: ModeKey, t: Topic) => (mode === 'terms' ? t.terms : mode === 'quiz' ? t.questions : t.labs);
+  const itemsOf = (mode: ModeKey, t: Topic) =>
+    mode === 'terms' ? t.terms : mode === 'quiz' ? t.questions : mode === 'labs' ? t.labs : t.quests;
   /** 細かい分野の、学び方ごとの数 */
   const topicCount = (mode: ModeKey, t: Topic) => itemsOf(mode, t).length;
 
@@ -135,7 +181,13 @@ export async function getCatalog() {
 
   /** 分野ごと・学び方ごとの数（0 なら「準備中」） */
   const countOf = (mode: ModeKey, no: number) =>
-    mode === 'terms' ? termsOf(no).length : mode === 'quiz' ? questionsOf(no).length : labsOf(no).length;
+    mode === 'terms'
+      ? termsOf(no).length
+      : mode === 'quiz'
+        ? questionsOf(no).length
+        : mode === 'labs'
+          ? labsOf(no).length
+          : questsOf(no).length;
   const unitLabel = (mode: ModeKey) => modeOf(mode).unit;
 
   /** 学び方ごとに、中身のある細かい分野を順番に並べたもの（前後のページへのリンクに使う） */
@@ -146,7 +198,9 @@ export async function getCatalog() {
     units,
     labs,
     terms,
+    quests,
     labById: (id: string) => labs.find((l) => l.id === id),
+    questsOf,
     labsOf,
     termsOf,
     questionsOf,

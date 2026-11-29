@@ -15,6 +15,7 @@ const { units, topicsOf, topicCount, topicCountText, hasPage, countText, related
 function preview(t: ReturnType<typeof topicsOf>[number]) {
   if (mode === 'terms') return { head: '主な用語', items: t.terms.map((x) => x.term) };
   if (mode === 'labs') return { head: '教材', items: t.labs.map((x) => x.title) };
+  if (mode === 'nazo') return { head: '謎解き', items: t.quests.map((x) => x.title) };
   const words = [...new Set(t.questions.flatMap((q) => q.terms))];
   return words.length ? { head: '出てくる用語', items: words } : { head: '問題の例', items: t.questions.slice(0, 1).map((q) => q.q) };
 }
@@ -77,7 +78,7 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
                                   {i < shown.length - 1 && '、'}
                                 </>
                               ))}
-                              {rest > 0 && <span class="t-rest">ほか{rest}{p.head === '教材' ? '本' : '語'}</span>}
+                              {rest > 0 && <span class="t-rest">ほか{rest}{p.head === '教材' || p.head === '謎解き' ? '本' : '語'}</span>}
                             </span>
                           </a>
                         ) : (

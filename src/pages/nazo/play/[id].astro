@@ -1,0 +1,40 @@
+---
+// 謎解きで学ぶ：クエストを遊ぶページ（例：/nazo/play/recipe-and-three-keys/）
+import Base from '../../../layouts/Base.astro';
+import NovelPlayer from '../../../components/NovelPlayer.astro';
+import { getCatalog, topicHref, labHref } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { quests } = await getCatalog();
+  return quests.map((q) => ({ params: { id: q.id } }));
+}
+
+const { quests, topicsOf, termsOf, termHrefOf, labById } = await getCatalog();
+const quest = quests.find((q) => q.id === Astro.params.id)!;
+const topic = topicsOf(quest.unit).find((t) => t.name === quest.topic)!;
+
+// クエストに出てくる用語の説明とリンク
+const used = new Set(quest.chapters.flatMap((c) => c.steps.flatMap((s) => ('term' in s ? [s.term] : []))));
+const terms = Object.fromEntries(
+  termsOf(quest.unit)
+    .filter((t) => used.has(t.term))
+    .map((t) => [t.term, { desc: t.desc, href: termHrefOf(quest.unit, t.term) }]),
+);
+const next = [
+  ...quest.labs.map((id) => ({ label: `さわって学ぶ「${labById(id)?.title}」`, href: labHref(id) })),
+  ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', quest.unit, topic.slug) }] : []),
+];
+---
+
+<Base title={`${quest.title}（謎解き）`} description={`謎解きで学ぶ：${quest.summary}`} current="nazo">
+  <div class="play">
+    <NovelPlayer quest={quest} terms={terms} backHref={topicHref('nazo', quest.unit, topic.slug)} next={next} />
+  </div>
+</Base>
+
+<style>
+  .play { padding: 20px 0 0; background: var(--bg-alt); border-bottom: 1px solid var(--line); }
+  @media (max-width: 640px) {
+    .play { padding: 0; }
+  }
+</style>

@@ -1,0 +1,1061 @@
+---
+// 謎解き：ノベル型の部品。クエストのデータ（章とステップ）を1つずつ進める。
+//  - 2人で1台：最初にニックネームを入れる。章が変わるときはアイキャッチ（小休憩）の画面
+//  - 相談タイムはタイマーつき（時間の前でも先に進める）。会話ログはいつでも見られる
+//  - クリア画面で、出てきた用語をすべて復習できる
+//  - ヒントとまちがいの数、かかった時間を数え、最後に「クリアの合言葉」を出す
+//  - 進み具合はこの端末の中だけに保存（どこにも送らない）
+import { spriteSvg, sceneSvg, SCENES } from '../lib/pixel';
+import type { Quest } from '../lib/catalog';
+
+interface Props {
+  quest: Quest;
+  terms: Record<string, { desc: string; href: string }>;
+  backHref: string; // 終わるときに戻るページ
+  next: { label: string; href: string }[]; // クリア後に出すリンク
+}
+const { quest, terms, backHref, next } = Astro.props;
+const data = {
+  id: quest.id,
+  title: quest.title,
+  subtitle: quest.subtitle ?? '',
+  minutes: quest.minutes,
+  password: quest.password,
+  cast: Object.fromEntries(Object.entries(quest.cast).map(([k, v]) => [k, { name: v.name, svg: spriteSvg(v.sprite) }])),
+  scenes: Object.fromEntries(Object.keys(SCENES).map((k) => [k, sceneSvg(k as keyof typeof SCENES)])),
+  chapters: quest.chapters,
+  terms,
+  backHref,
+  next,
+};
+---
+
+<div class="game" data-game>
+  <header class="bar">
+    <a class="bar-back" href={backHref}>終わる</a>
+    <p class="bar-title">{quest.title}</p>
+    <p class="bar-ch" data-ch-label></p>
+    <button type="button" class="bar-log" data-log-open aria-haspopup="dialog" hidden>会話ログ</button>
+    <p class="bar-time" aria-label="かかった時間"><span data-time>0:00</span></p>
+  </header>
+
+  <div class="stage" data-stage>
+    <div class="bg" data-bg></div>
+    <div class="chars" data-chars></div>
+    <div class="timer" data-timer hidden aria-hidden="true">
+      <p class="timer-h">相談タイム</p>
+      <div class="timer-c">
+        <svg viewBox="0 0 40 40"><circle class="t-bg" cx="20" cy="20" r="16"></circle><circle class="t-fg" data-timer-ring cx="20" cy="20" r="16"></circle></svg>
+        <span data-timer-n>45</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="box" data-box tabindex="0" aria-label="セリフ。押すと次へ進みます">
+    <p class="name" data-name hidden></p>
+    <p class="text" data-text aria-live="polite"></p>
+    <span class="more" data-more aria-hidden="true">▼</span>
+  </div>
+
+  <div class="panel" data-panel hidden></div>
+
+  <div class="screen" data-screen></div>
+
+  <div class="log" data-log hidden role="dialog" aria-modal="true" aria-labelledby="log-h">
+    <div class="log-head">
+      <h2 id="log-h">会話ログ</h2>
+      <button type="button" class="g-btn sub" data-log-close>閉じる</button>
+    </div>
+    <ol class="log-list" data-log-list></ol>
+  </div>
+
+  <noscript><p class="nojs">この謎解きを遊ぶには、JavaScript を有効にしてください。</p></noscript>
+  <script is:inline type="application/json" data-data set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />
+</div>
+
+<script>
+  type Opt = { text: string; ok: boolean; reply: string };
+  type Step =
+    | { who?: string; text: string }
+    | { scene: string }
+    | { show: string[] }
+    | { choice: { q: string; hint?: string; options: Opt[] } }
+    | { caesar: { q: string; cipher: string; shift: number; plain: string; hint?: string; ok: string } }
+    | { check: { q: string; button: string; items: { label: string; body: string; result: string; ok: boolean }[] } }
+    | { talk: string; seconds?: number }
+    | { term: string };
+  type Data = {
+    id: string;
+    title: string;
+    subtitle: string;
+    minutes: number;
+    password: string;
+    cast: Record<string, { name: string; svg: string }>;
+    scenes: Record<string, string>;
+    chapters: { title: string; steps: Step[] }[];
+    terms: Record<string, { desc: string; href: string }>;
+    backHref: string;
+    next: { label: string; href: string }[];
+  };
+
+  const KANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+  const decode = (s: string, n: number) =>
+    [...s].map((c) => (KANA.includes(c) ? KANA[(KANA.indexOf(c) - n + KANA.length * 10) % KANA.length] : c)).join('');
+
+  const root = document.querySelector<HTMLElement>('[data-game]');
+  if (root) {
+    const D: Data = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}');
+    const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const KEY = `sawatte.nazo.${D.id}`;
+    const store = {
+      get(): any {
+        try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; }
+      },
+      set(v: unknown) {
+        try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 保存できなくても遊べる */ }
+      },
+      clear() {
+        try { localStorage.removeItem(KEY); } catch { /* なにもしない */ }
+      },
+    };
+
+    // ---- 状態 ----
+    const S = {
+      names: { A: 'Aさん', B: 'Bさん' } as { A: string; B: string },
+      ch: 0,
+      i: 0,
+      hints: 0,
+      mistakes: 0,
+      elapsed: 0, // 秒
+      shown: [] as string[],
+      log: [] as { who?: string; text: string; kind: string }[], // 会話ログ
+    };
+    const nameOf = (k: 'A' | 'B') => S.names[k];
+    // 名前は「〇〇さん」で書いてあるので、入力に「さん」がついていたら重ねない
+    const bare = (n: string) => n.replace(/さん$/, '');
+    const fill = (t: string) => t.replace(/\{A\}/g, bare(nameOf('A'))).replace(/\{B\}/g, bare(nameOf('B')));
+
+    // ---- タイマー ----
+    let timer: number | undefined;
+    const showTime = () => {
+      const m = Math.floor(S.elapsed / 60);
+      $('[data-time]').textContent = `${m}:${String(S.elapsed % 60).padStart(2, '0')}`;
+    };
+    const runTimer = (on: boolean) => {
+      clearInterval(timer);
+      if (on) timer = window.setInterval(() => { S.elapsed++; showTime(); }, 1000);
+    };
+
+    // ---- 画面の部品 ----
+    const screen = $('[data-screen]');
+    const panel = $('[data-panel]');
+    const box = $('[data-box]');
+    const nameEl = $('[data-name]');
+    const textEl = $('[data-text]');
+    const more = $('[data-more]');
+
+    function setScene(name: string) {
+      $('[data-bg]').innerHTML = D.scenes[name] ?? '';
+    }
+    function setChars(list: string[], speaker?: string) {
+      S.shown = list;
+      $('[data-chars]').innerHTML = list
+        .map((id) => {
+          const c = D.cast[id];
+          const dim = speaker && speaker !== id ? ' dim' : '';
+          return `<figure class="ch${dim}" data-id="${id}">${c.svg}<figcaption>${esc(c.name)}</figcaption></figure>`;
+        })
+        .join('');
+    }
+    function highlight(speaker?: string) {
+      root!.querySelectorAll<HTMLElement>('.ch').forEach((el) => el.classList.toggle('dim', !!speaker && el.dataset.id !== speaker));
+    }
+
+    // セリフを1文字ずつ出す（押すとすぐ全部出る）
+    let typing: number | undefined;
+    let full = '';
+    function say(who: string | undefined, text: string, kind: '' | 'ok' | 'ng' | 'q' = '') {
+      full = fill(text);
+      S.log.push({ who, text: full, kind });
+      box.className = `box ${kind}`;
+      if (who) {
+        nameEl.hidden = false;
+        nameEl.textContent = who;
+      } else nameEl.hidden = true;
+      clearInterval(typing);
+      if (reduce) {
+        textEl.textContent = full;
+        return;
+      }
+      let n = 0;
+      textEl.textContent = '';
+      typing = window.setInterval(() => {
+        n += 2;
+        textEl.textContent = full.slice(0, n);
+        if (n >= full.length) clearInterval(typing);
+      }, 28);
+    }
+    const typingNow = () => textEl.textContent !== full;
+    const finishTyping = () => {
+      clearInterval(typing);
+      textEl.textContent = full;
+    };
+
+    // ---- 進め方 ----
+    // line：セリフ表示中　panel：問題に答えている途中　tap：正解したあと（画面を押すと次へ）
+    let waiting: 'line' | 'panel' | 'tap' | 'none' = 'none';
+    const setWait = (w: typeof waiting) => {
+      waiting = w;
+      root!.dataset.wait = w;
+    };
+    function advanceLine() {
+      if (waiting !== 'line' && waiting !== 'tap') return;
+      if (typingNow()) return finishTyping();
+      if (waiting === 'tap') return done();
+      S.i++;
+      run();
+    }
+    // ゲーム画面（舞台・セリフ枠・問題の欄）のどこを押しても次へ。ボタンやリンクは除く
+    root.addEventListener('click', (e) => {
+      if (waiting !== 'line' && waiting !== 'tap') return;
+      const t = e.target as HTMLElement;
+      if (!t.closest('[data-stage], [data-box], [data-panel]')) return;
+      if (t.closest('a, input, textarea, select, button:not(:disabled)')) return;
+      advanceLine();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceLine();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((waiting !== 'line' && waiting !== 'tap') || !logBox.hidden) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, button, a, [data-box]')) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceLine();
+      }
+    });
+
+    // ---- 会話ログ ----
+    const logBox = $('[data-log]');
+    const logOpen = $<HTMLButtonElement>('[data-log-open]');
+    const logList = $('[data-log-list]');
+    function openLog() {
+      logList.innerHTML = S.log.length
+        ? S.log
+            .map((e) =>
+              e.kind === 'ch'
+                ? `<li class="lg-ch">${esc(e.text)}</li>`
+                : `<li class="lg ${e.kind}">${e.who ? `<span class="lg-who">${esc(e.who)}</span>` : ''}<span class="lg-text">${esc(e.text)}</span></li>`,
+            )
+            .join('')
+        : '<li class="lg-empty">まだ会話はありません。</li>';
+      logBox.hidden = false;
+      logList.scrollTop = logList.scrollHeight;
+      $<HTMLButtonElement>('[data-log-close]').focus();
+    }
+    function closeLog() {
+      logBox.hidden = true;
+      logOpen.focus();
+    }
+    logOpen.addEventListener('click', openLog);
+    $('[data-log-close]').addEventListener('click', closeLog);
+    logBox.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLog();
+    });
+
+    // ---- 相談タイムのタイマー ----
+    const timerEl = $('[data-timer]');
+    let talkTick: number | undefined;
+    function stopTalkTimer() {
+      clearInterval(talkTick);
+      timerEl.hidden = true;
+      timerEl.classList.remove('over');
+    }
+    function startTalkTimer(total: number) {
+      let left = total;
+      const ring = root!.querySelector<SVGCircleElement>('[data-timer-ring]')!;
+      const C = 2 * Math.PI * 16;
+      ring.style.strokeDasharray = String(C);
+      const draw = () => {
+        $('[data-timer-n]').textContent = String(left);
+        ring.style.strokeDashoffset = String(C * (1 - left / total));
+        const t = panel.querySelector('[data-talk-t]');
+        if (t) t.textContent = `のこり ${left}秒`;
+        const n = panel.querySelector('[data-talk-n]');
+        if (n) n.textContent = String(left);
+        const r = panel.querySelector<SVGCircleElement>('[data-talk-ring]');
+        if (r) {
+          r.style.strokeDasharray = String(C);
+          r.style.strokeDashoffset = String(C * (1 - left / total));
+        }
+      };
+      timerEl.hidden = false;
+      timerEl.classList.remove('over');
+      draw();
+      clearInterval(talkTick);
+      talkTick = window.setInterval(() => {
+        left = Math.max(0, left - 1);
+        draw();
+        if (left === 0) {
+          clearInterval(talkTick);
+          timerEl.classList.add('over');
+          panel.querySelector('.talk')?.classList.add('over');
+          const t = panel.querySelector('[data-talk-t]');
+          if (t) t.textContent = '時間です';
+          const note = panel.querySelector('[data-talk-note]');
+          if (note) note.textContent = '時間になりました。話し合ったことを確かめてから、先へ進もう。';
+          panel.querySelector('.p-actions .primary')?.classList.add('pulse');
+        }
+      }, 1000);
+    }
+
+    function openPanel(html: string) {
+      panel.innerHTML = html;
+      panel.hidden = false;
+      root!.classList.add('has-panel');
+      setWait('panel');
+      more.hidden = true;
+      requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }));
+    }
+    function closePanel() {
+      panel.hidden = true;
+      panel.innerHTML = '';
+      root!.classList.remove('has-panel');
+    }
+    // タイトル・章・クリアの画面を出す／しまう
+    function showScreen(html: string) {
+      screen.innerHTML = html;
+      screen.hidden = false;
+      root!.classList.add('on-screen');
+      root!.scrollIntoView({ block: 'start' });
+    }
+    function hideScreen() {
+      screen.hidden = true;
+      root!.classList.remove('on-screen');
+    }
+    const castRow = () =>
+      `<div class="cast" aria-hidden="true">${Object.values(D.cast)
+        .map((c) => `<figure>${c.svg}<figcaption>${esc(c.name)}</figcaption></figure>`)
+        .join('')}</div>`;
+    function done() {
+      stopTalkTimer();
+      closePanel();
+      S.i++;
+      run();
+    }
+    // 「次へ」ボタンを出して、押したら次のステップへ
+    function nextButton(label = '次へ') {
+      const wrap = document.createElement('div');
+      wrap.className = 'p-actions';
+      wrap.innerHTML = `<button type="button" class="g-btn primary">${label}</button>`;
+      panel.appendChild(wrap);
+      const b = wrap.querySelector('button')!;
+      b.addEventListener('click', done);
+      b.focus();
+    }
+    // 正解したあと：ボタンは出さず、画面を押すと次へ進む
+    function tapToGo() {
+      const p = document.createElement('p');
+      p.className = 'p-tap';
+      p.innerHTML = '<span class="p-tap-m" aria-hidden="true">▼</span>画面を押すと、次へ進みます';
+      panel.appendChild(p);
+      more.hidden = false;
+      box.focus({ preventScroll: true });
+      // 答えを選んだときのクリックで、そのまま進んでしまわないように少し待つ
+      setTimeout(() => setWait('tap'), 0);
+    }
+    function hintButton(hint?: string) {
+      if (!hint) return '';
+      return `<div class="p-hint"><button type="button" class="g-btn sub" data-hint>ヒントを見る</button><p class="hint-text" data-hint-text hidden>${esc(fill(hint))}</p></div>`;
+    }
+    function wireHint() {
+      const b = panel.querySelector<HTMLButtonElement>('[data-hint]');
+      if (!b) return;
+      b.addEventListener('click', () => {
+        panel.querySelector<HTMLElement>('[data-hint-text]')!.hidden = false;
+        b.disabled = true;
+        S.hints++;
+      });
+    }
+
+    function run() {
+      const chapter = D.chapters[S.ch];
+      if (!chapter) return finish();
+      if (S.i >= chapter.steps.length) {
+        S.ch++;
+        S.i = 0;
+        return S.ch < D.chapters.length ? chapterScreen() : finish();
+      }
+      const st = chapter.steps[S.i] as any;
+
+      if ('scene' in st) {
+        setScene(st.scene);
+        S.i++;
+        return run();
+      }
+      if ('show' in st) {
+        setChars(st.show);
+        S.i++;
+        return run();
+      }
+      if ('text' in st) {
+        const who = st.who ? D.cast[st.who]?.name : undefined;
+        highlight(st.who);
+        say(who, st.text);
+        setWait('line');
+        more.hidden = false;
+        box.focus({ preventScroll: true });
+        return;
+      }
+
+      highlight(undefined);
+      if ('choice' in st) {
+        const c = st.choice;
+        say('問題', c.q, 'q');
+        openPanel(
+          `<div class="opts">${c.options
+            .map((o: Opt, k: number) => `<button type="button" class="opt" data-k="${k}"><span class="opt-k">${'ABCDEF'[k]}</span><span>${esc(fill(o.text))}</span></button>`)
+            .join('')}</div>${hintButton(c.hint)}`,
+        );
+        wireHint();
+        panel.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) =>
+          b.addEventListener('click', () => {
+            const o: Opt = c.options[Number(b.dataset.k)];
+            if (o.ok) {
+              b.classList.add('ok');
+              panel.querySelectorAll<HTMLButtonElement>('.opt').forEach((x) => (x.disabled = true));
+              say('正解！', o.reply, 'ok');
+              panel.querySelector('.p-hint')?.remove();
+              tapToGo();
+            } else {
+              b.classList.add('ng');
+              b.disabled = true;
+              S.mistakes++;
+              say('ざんねん', o.reply, 'ng');
+            }
+          }),
+        );
+        return;
+      }
+
+      if ('caesar' in st) {
+        const c = st.caesar;
+        let n = 0;
+        say('問題', c.q, 'q');
+        openPanel(`
+          <div class="cz">
+            <p class="cz-h">暗号文</p>
+            <p class="tiles">${[...c.cipher].map((x: string) => `<span>${esc(x)}</span>`).join('')}</p>
+            <div class="cz-ctl">
+              <button type="button" class="g-btn sub sq" data-minus aria-label="1つ減らす">−</button>
+              <p class="cz-n"><span>前に</span><strong data-n>0</strong><span>文字もどす</span></p>
+              <button type="button" class="g-btn sub sq" data-plus aria-label="1つ増やす">＋</button>
+            </div>
+            <p class="cz-h">読んだ文</p>
+            <p class="tiles out" data-out aria-live="polite"></p>
+            <p class="cz-strip-h" aria-hidden="true">五十音の順（ア→ン、ンの次はアにもどる）</p>
+            <p class="cz-strip" aria-hidden="true">${KANA}</p>
+          </div>
+          <div class="p-actions"><button type="button" class="g-btn primary" data-decide>この数で決定</button></div>
+          ${hintButton(c.hint)}`);
+        wireHint();
+        const out = panel.querySelector<HTMLElement>('[data-out]')!;
+        const draw = () => {
+          panel.querySelector('[data-n]')!.textContent = String(n);
+          out.innerHTML = [...decode(c.cipher, n)].map((x) => `<span>${esc(x)}</span>`).join('');
+        };
+        draw();
+        panel.querySelector('[data-minus]')!.addEventListener('click', () => { n = Math.max(0, n - 1); draw(); });
+        panel.querySelector('[data-plus]')!.addEventListener('click', () => { n = Math.min(10, n + 1); draw(); });
+        panel.querySelector('[data-decide]')!.addEventListener('click', () => {
+          if (n === c.shift) {
+            out.classList.add('ok');
+            panel.querySelectorAll<HTMLButtonElement>('button').forEach((x) => (x.disabled = true));
+            panel.querySelector('.p-actions')?.remove();
+            panel.querySelector('.p-hint')?.remove();
+            say('正解！', c.ok, 'ok');
+            tapToGo();
+          } else {
+            S.mistakes++;
+            say('ざんねん', `「${decode(c.cipher, n)}」……まだしっくりこないね。ほかの数も試してみよう。`, 'ng');
+          }
+        });
+        return;
+      }
+
+      if ('check' in st) {
+        const c = st.check;
+        say('問題', c.q, 'q');
+        openPanel(
+          `<div class="letters">${c.items
+            .map(
+              (it: any, k: number) => `
+            <div class="letter">
+              <p class="l-label">${esc(it.label)}</p>
+              <p class="l-body">${esc(fill(it.body))}</p>
+              <button type="button" class="g-btn sub" data-k="${k}">${esc(c.button)}</button>
+              <p class="l-result ${it.ok ? 'ok' : 'ng'}" data-r="${k}" hidden><span class="l-mark">${it.ok ? '◯' : '×'}</span>${esc(it.result)}</p>
+            </div>`,
+            )
+            .join('')}</div>`,
+        );
+        const seen = new Set<number>();
+        panel.querySelectorAll<HTMLButtonElement>('.letter button').forEach((b) =>
+          b.addEventListener('click', () => {
+            const k = Number(b.dataset.k);
+            panel.querySelector<HTMLElement>(`[data-r="${k}"]`)!.hidden = false;
+            b.remove();
+            seen.add(k);
+            if (seen.size === c.items.length) tapToGo();
+          }),
+        );
+        return;
+      }
+
+      if ('talk' in st) {
+        say('相談タイム', st.talk, 'q');
+        openPanel(`
+          <div class="talk">
+            <div class="talk-ring" aria-hidden="true">
+              <svg viewBox="0 0 40 40"><circle class="t-bg" cx="20" cy="20" r="16"></circle><circle class="t-fg" data-talk-ring cx="20" cy="20" r="16"></circle></svg>
+              <span data-talk-n></span>
+            </div>
+            <div class="talk-body">
+              <p class="talk-h"><span>相談タイム</span><span class="talk-t" data-talk-t aria-live="off"></span></p>
+              <p class="talk-q">${esc(fill(st.talk))}</p>
+              <p class="talk-note" data-talk-note>2人で話し合おう。話し合えたら、時間になる前でも先に進めます。</p>
+            </div>
+          </div>`);
+        startTalkTimer(st.seconds ?? 45);
+        nextButton('話し合えた（先へ進む）');
+        return;
+      }
+
+      if ('term' in st) {
+        const t = D.terms[st.term];
+        say('用語カード', `「${st.term}」を覚えよう。`, 'q');
+        openPanel(`
+          <div class="term">
+            <p class="term-h">用語</p>
+            <p class="term-w">${esc(st.term)}</p>
+            <p class="term-d">${esc(t?.desc ?? '')}</p>
+            ${t ? `<a class="term-a" href="${t.href}" target="_blank" rel="noopener">用語集で見る（新しいタブ）</a>` : ''}
+          </div>`);
+        nextButton();
+        return;
+      }
+    }
+
+    // ---- 章のはじめ：アイキャッチ（小休憩の画面） ----
+    function sceneFor(ch: number) {
+      // この章の最初の背景。なければ、それまでの章の最後の背景
+      const own = (D.chapters[ch].steps as any[]).find((x) => 'scene' in x);
+      if (own) return own.scene as string;
+      let last = '';
+      for (let c = 0; c < ch; c++) for (const x of D.chapters[c].steps as any[]) if ('scene' in x) last = x.scene;
+      return last;
+    }
+    function chapterScreen() {
+      runTimer(false);
+      setWait('none');
+      closePanel();
+      store.set({ ch: S.ch, names: S.names, hints: S.hints, mistakes: S.mistakes, elapsed: S.elapsed });
+      const chap = D.chapters[S.ch];
+      const total = D.chapters.length;
+      $('[data-ch-label]').textContent = `第${S.ch + 1}章／全${total}章`;
+      S.log.push({ text: `第${S.ch + 1}章　${chap.title}`, kind: 'ch' });
+      const ids = [...new Set((chap.steps as any[]).flatMap((x) => ('show' in x ? x.show : [])))] as string[];
+      const first = S.ch === 0;
+      showScreen(`
+        <div class="eye">
+          <div class="eye-art" aria-hidden="true">${D.scenes[sceneFor(S.ch)] ?? ''}</div>
+          <div class="eye-card">
+            ${first ? '' : `<p class="eye-done">第${S.ch}章 クリア！</p>`}
+            <p class="eye-no">第${S.ch + 1}章</p>
+            <h2 class="eye-title">${esc(chap.title)}</h2>
+            <p class="eye-dots" role="img" aria-label="全${total}章のうち、${S.ch + 1}章め">${D.chapters
+              .map((_, k) => `<span class="${k < S.ch ? 'done' : k === S.ch ? 'now' : ''}"></span>`)
+              .join('')}</p>
+            ${ids.length ? `<div class="eye-cast" aria-hidden="true">${ids.map((id) => `<figure>${D.cast[id].svg}<figcaption>${esc(D.cast[id].name)}</figcaption></figure>`).join('')}</div>` : ''}
+            ${first ? '' : '<p class="eye-rest">ひと息ついたら、つづけよう。</p>'}
+            <button type="button" class="g-btn primary big" data-go>${first ? 'はじめる' : 'つづける'}</button>
+          </div>
+        </div>`);
+      const go = screen.querySelector<HTMLButtonElement>('[data-go]')!;
+      go.focus();
+      go.addEventListener('click', () => {
+        hideScreen();
+        logOpen.hidden = false;
+        runTimer(true);
+        S.i = 0;
+        run();
+      });
+    }
+
+    // ---- クリア ----
+    function finish() {
+      runTimer(false);
+      setWait('none');
+      closePanel();
+      store.clear();
+      const m = Math.floor(S.elapsed / 60);
+      const sec = S.elapsed % 60;
+      // クエストに出てくる用語をすべて（途中の章から始めても全部）
+      const all = [...new Set(D.chapters.flatMap((c) => (c.steps as any[]).flatMap((x) => ('term' in x ? [x.term] : []))))] as string[];
+      const review = all
+        .map(
+          (t, k) => `
+          <li class="rv">
+            <p class="rv-w">${esc(t)}</p>
+            <p class="rv-d" data-rv="${k}" hidden>${esc(D.terms[t]?.desc ?? '')}</p>
+            <p class="rv-act">
+              <button type="button" class="g-btn sub sm" data-rv-btn="${k}" aria-expanded="false">意味を見る</button>
+              ${D.terms[t] ? `<a href="${D.terms[t].href}">用語集で見る</a>` : ''}
+            </p>
+          </li>`,
+        )
+        .join('');
+      showScreen(`
+        <div class="sc clear">
+          ${castRow()}
+          <p class="sc-kicker">クエストクリア</p>
+          <h2 class="sc-title">${esc(D.title)}</h2>
+          <div class="pw"><p class="pw-h">クリアの合言葉</p><p class="pw-w">${esc(D.password)}</p><p class="pw-n">先生に、この画面を見せよう。</p></div>
+          <dl class="stats">
+            <div><dt>かかった時間</dt><dd>${m}分${String(sec).padStart(2, '0')}秒</dd></div>
+            <div><dt>ヒント</dt><dd>${S.hints}回</dd></div>
+            <div><dt>まちがい</dt><dd>${S.mistakes}回</dd></div>
+          </dl>
+          <p class="sc-sub">${esc(bare(nameOf('A')))}さん・${esc(bare(nameOf('B')))}さん</p>
+          ${
+            all.length
+              ? `<section class="review" aria-labelledby="rv-h">
+                  <div class="rv-head"><h3 id="rv-h">用語の復習（${all.length}語）</h3><button type="button" class="g-btn sub sm" data-rv-all aria-pressed="false">すべての意味を見る</button></div>
+                  <p class="rv-note">用語を見て意味を思い出してから、「意味を見る」で確かめよう。</p>
+                  <ol class="rv-list">${review}</ol>
+                </section>`
+              : ''
+          }
+          ${D.next.length ? `<p class="sc-h">続けて学ぶ</p><p class="next-links">${D.next.map((x) => `<a href="${x.href}">${esc(x.label)}</a>`).join('')}</p>` : ''}
+          <div class="sc-actions"><button type="button" class="g-btn sub" data-again>もう一度遊ぶ</button><a class="g-btn sub" href="${D.backHref}">一覧に戻る</a></div>
+        </div>`);
+      screen.querySelector<HTMLButtonElement>('[data-again]')!.addEventListener('click', () => location.reload());
+      const setRv = (k: string, open: boolean) => {
+        screen.querySelector<HTMLElement>(`[data-rv="${k}"]`)!.hidden = !open;
+        const b = screen.querySelector<HTMLButtonElement>(`[data-rv-btn="${k}"]`)!;
+        b.textContent = open ? '意味を隠す' : '意味を見る';
+        b.setAttribute('aria-expanded', String(open));
+      };
+      screen.querySelectorAll<HTMLButtonElement>('[data-rv-btn]').forEach((b) =>
+        b.addEventListener('click', () => setRv(b.dataset.rvBtn!, b.getAttribute('aria-expanded') !== 'true')),
+      );
+      screen.querySelector<HTMLButtonElement>('[data-rv-all]')?.addEventListener('click', (e) => {
+        const b = e.currentTarget as HTMLButtonElement;
+        const open = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', String(open));
+        b.textContent = open ? 'すべての意味を隠す' : 'すべての意味を見る';
+        screen.querySelectorAll<HTMLButtonElement>('[data-rv-btn]').forEach((x) => setRv(x.dataset.rvBtn!, open));
+      });
+    }
+
+    // ---- タイトル画面 ----
+    function titleScreen() {
+      const saved = store.get();
+      const param = Number(new URLSearchParams(location.search).get('chapter'));
+      const startCh = Number.isInteger(param) && param >= 1 && param <= D.chapters.length ? param - 1 : 0;
+      $('[data-ch-label]').textContent = '';
+      setScene(D.chapters[0].steps.find((s: any) => 'scene' in s) ? (D.chapters[0].steps.find((s: any) => 'scene' in s) as any).scene : '');
+      showScreen(`
+        <div class="sc">
+          ${castRow()}
+          <p class="sc-kicker">謎解きで学ぶ</p>
+          <h2 class="sc-title">${esc(D.title)}</h2>
+          ${D.subtitle ? `<p class="sc-sub">${esc(D.subtitle)}</p>` : ''}
+          <p class="sc-p">2人で1台の画面を見ながら、相談して謎を解いていきます。目安は約${D.minutes}分です。</p>
+          <form class="names" data-names>
+            <label><span>1人目のニックネーム</span><input name="A" maxlength="10" placeholder="Aさん" autocomplete="off"></label>
+            <label><span>2人目のニックネーム</span><input name="B" maxlength="10" placeholder="Bさん" autocomplete="off"></label>
+            <p class="names-note">名前やニックネームは、この画面の中だけで使います。どこにも送りません。1人で遊ぶときは空欄のままで大丈夫です。</p>
+            <div class="sc-actions">
+              <button type="submit" class="g-btn primary big">${startCh ? `第${startCh + 1}章からはじめる` : 'はじめる'}</button>
+              ${saved && !startCh ? `<button type="button" class="g-btn sub big" data-resume>続きから（第${saved.ch + 1}章）</button>` : ''}
+            </div>
+          </form>
+        </div>`);
+      const form = screen.querySelector<HTMLFormElement>('[data-names]')!;
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const a = String(fd.get('A') || '').trim();
+        const b = String(fd.get('B') || '').trim();
+        S.names = { A: a ? (a.endsWith('さん') ? a : `${a}さん`) : 'Aさん', B: b ? (b.endsWith('さん') ? b : `${b}さん`) : 'Bさん' };
+        S.ch = startCh;
+        if (startCh) {
+          // 途中の章から始めるときは、それまでの背景とキャラをそろえる
+          for (let c = 0; c < startCh; c++)
+            for (const s of D.chapters[c].steps as any[]) {
+              if ('scene' in s) setScene(s.scene);
+              if ('show' in s) setChars(s.show);
+            }
+        }
+        chapterScreen();
+      });
+      screen.querySelector('[data-resume]')?.addEventListener('click', () => {
+        S.names = saved.names;
+        S.ch = saved.ch;
+        S.hints = saved.hints;
+        S.mistakes = saved.mistakes;
+        S.elapsed = saved.elapsed;
+        showTime();
+        for (let c = 0; c < S.ch; c++)
+          for (const s of D.chapters[c].steps as any[]) {
+            if ('scene' in s) setScene(s.scene);
+            if ('show' in s) setChars(s.show);
+          }
+        chapterScreen();
+      });
+    }
+
+    titleScreen();
+  }
+</script>
+
+<style>
+  .game {
+    --g-ink: #0f1a2a;
+    --g-box: #101b2e;
+    --g-line: #2c3b57;
+    --g-gold: #ffc94d;
+    position: relative;
+    max-width: 960px;
+    margin: 0 auto;
+    color: var(--g-ink);
+  }
+  .game [hidden] { display: none !important; }
+
+  .bar {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto auto;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 10px 14px;
+    background: var(--g-box);
+    color: #dfe6f0;
+    font-size: 13px;
+  }
+  .bar p { margin: 0; }
+  .bar-back { color: #dfe6f0; font-weight: 700; text-decoration: none; padding: 4px 10px; border: 1px solid #4a5a78; border-radius: 4px; }
+  .bar-back:hover { background: #22314d; color: #fff; }
+  .bar-title { font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-log { padding: 4px 12px; border: 1px solid #4a5a78; border-radius: 4px; background: transparent; color: #dfe6f0; font: inherit; font-weight: 700; cursor: pointer; }
+  .bar-log:hover { background: #22314d; color: #fff; }
+  .bar-time { font-variant-numeric: tabular-nums; }
+
+  .stage { position: relative; aspect-ratio: 16 / 9; max-height: 52vh; width: 100%; overflow: hidden; background: #1b2340; transition: max-height 0.25s; }
+  .game.has-panel .stage { max-height: 30vh; }
+  .game.on-screen > .stage, .game.on-screen > .box, .game.on-screen > .panel { display: none; }
+  .bg, .bg :global(svg) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .chars { position: absolute; inset: auto 0 6% 0; display: flex; justify-content: center; gap: 12%; pointer-events: none; }
+  .chars :global(.ch) {
+    margin: 0;
+    width: 22%;
+    padding: 4% 4% 2%;
+    background: #1b2740;
+    border: 3px solid #fff;
+    border-radius: 6px;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .chars :global(.ch svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .chars :global(.ch figcaption) { margin-top: 4px; text-align: center; color: #fff; font-size: clamp(10px, 1.6vw, 14px); font-weight: 700; }
+  .chars :global(.ch.dim) { opacity: 0.45; transform: scale(0.94); }
+
+  /* 相談タイムのタイマー（舞台の右上） */
+  .timer {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    padding: 8px 10px 10px;
+    background: var(--g-box);
+    border: 3px solid #fff;
+    border-radius: 8px;
+    color: #fff;
+    text-align: center;
+  }
+  .timer-h { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--g-gold); }
+  .timer-c { position: relative; width: 64px; height: 64px; margin: 0 auto; }
+  .timer-c svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .timer-c .t-bg { fill: none; stroke: #2c3b57; stroke-width: 5; }
+  .timer-c .t-fg { fill: none; stroke: var(--g-gold); stroke-width: 5; stroke-linecap: butt; transition: stroke-dashoffset 1s linear; }
+  .timer-c span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer.over { border-color: #ff8a7a; }
+  .timer.over .timer-h { color: #ff8a7a; }
+  .timer.over span { color: #ff8a7a; animation: blink 1s steps(2) infinite; }
+
+  .box {
+    position: relative;
+    min-height: 118px;
+    padding: 16px 22px 20px;
+    background: var(--g-box);
+    color: #fff;
+    border-top: 3px solid #fff;
+    cursor: pointer;
+    outline: none;
+  }
+  .box:focus-visible { box-shadow: inset 0 0 0 2px var(--g-gold); }
+  .name {
+    display: inline-block;
+    margin: 0 0 6px;
+    padding: 2px 12px;
+    border: 2px solid #fff;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .box.q .name { background: #fff; color: var(--g-box); }
+  .box.ok .name { background: #1d7a4e; border-color: #1d7a4e; }
+  .box.ng .name { background: #b42318; border-color: #b42318; }
+  .text { margin: 0; font-size: 18px; line-height: 1.8; font-weight: 700; letter-spacing: 0.02em; min-height: 3.6em; }
+  .more { position: absolute; right: 18px; bottom: 10px; color: var(--g-gold); font-size: 14px; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .panel { padding: 18px 16px 22px; background: #f1f4f8; border-bottom: 1px solid var(--line); }
+  /* 押すと次へ進めるときは、画面全体を押せる見た目に */
+  .game[data-wait='line'] .stage, .game[data-wait='tap'] .stage, .game[data-wait='tap'] .panel { cursor: pointer; }
+  /* 使い終わったボタンの上を押しても、次へ進めるように */
+  .game[data-wait='tap'] .panel :global(button:disabled) { pointer-events: none; }
+  .panel :global(.p-tap) { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; font-size: 14px; font-weight: 700; color: var(--g-box); }
+  .panel :global(.p-tap-m) { color: #b8860b; animation: blink 1s steps(2) infinite; }
+  .panel :global(.p-actions) { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  .panel :global(.p-hint) { margin-top: 12px; }
+  .panel :global(.hint-text) { margin: 8px 0 0; padding: 10px 14px; background: #fff7df; border: 1px solid #f0d48a; border-radius: 6px; font-size: 15px; }
+
+  .game :global(.g-btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 20px;
+    border: 2px solid var(--g-box);
+    border-bottom-width: 4px;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--g-box);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .game :global(.g-btn.primary) { background: var(--g-box); color: #fff; }
+  .game :global(.g-btn.primary:hover) { background: #22314d; }
+  .game :global(.g-btn.sub:hover) { background: #e8eef6; }
+  .game :global(.g-btn:active) { transform: translateY(2px); border-bottom-width: 2px; }
+  .game :global(.g-btn:disabled) { opacity: 0.4; cursor: default; }
+  .game :global(.g-btn.big) { min-height: 52px; padding: 10px 28px; font-size: 16px; }
+  .game :global(.g-btn.sq) { width: 48px; padding: 0; font-size: 22px; }
+
+  /* 選択問題 */
+  .panel :global(.opts) { display: grid; gap: 10px; }
+  .panel :global(.opt) {
+    display: grid;
+    grid-template-columns: 2em 1fr;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 10px 14px;
+    border: 2px solid var(--g-box);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--g-ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .panel :global(.opt:hover:not(:disabled)) { background: #e8eef6; }
+  .panel :global(.opt-k) { display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 4px; background: var(--g-box); color: #fff; font-size: 14px; }
+  .panel :global(.opt.ok) { border-color: #1d7a4e; background: #e7f3ec; }
+  .panel :global(.opt.ok .opt-k) { background: #1d7a4e; }
+  .panel :global(.opt.ng) { border-color: #b42318; background: #fbeae8; opacity: 0.75; }
+  .panel :global(.opt.ng .opt-k) { background: #b42318; }
+  .panel :global(.opt:disabled) { cursor: default; }
+
+  /* 暗号の道具 */
+  .panel :global(.cz) { text-align: center; }
+  .panel :global(.cz-h) { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .panel :global(.tiles) { display: flex; justify-content: center; gap: 8px; margin: 0 0 14px; }
+  .panel :global(.tiles span) {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 56px;
+    border: 2px solid var(--g-box);
+    border-radius: 6px;
+    background: #fff;
+    font-size: 28px;
+    font-weight: 700;
+  }
+  .panel :global(.tiles.out span) { background: #fff7df; }
+  .panel :global(.tiles.out.ok span) { background: #e7f3ec; border-color: #1d7a4e; }
+  .panel :global(.cz-ctl) { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 0 0 14px; }
+  .panel :global(.cz-n) { display: flex; align-items: baseline; gap: 6px; margin: 0; font-weight: 700; }
+  .panel :global(.cz-n strong) { font-size: 34px; min-width: 1.4em; font-variant-numeric: tabular-nums; }
+  .panel :global(.cz-strip-h) { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+  .panel :global(.cz-strip) { margin: 2px 0 0; font-size: 13px; letter-spacing: 0.15em; color: var(--ink-2); overflow-wrap: anywhere; }
+
+  /* 手紙の確認 */
+  .panel :global(.letters) { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .panel :global(.letter) { padding: 14px 16px; background: #fffdf6; border: 2px solid #d8c9a6; border-radius: 6px; }
+  .panel :global(.l-label) { margin: 0; font-weight: 700; }
+  .panel :global(.l-body) { margin: 6px 0 12px; font-size: 16px; }
+  .panel :global(.l-result) { margin: 0; padding: 8px 10px; border-radius: 4px; font-size: 14px; font-weight: 700; }
+  .panel :global(.l-result.ok) { background: #e7f3ec; color: #1d7a4e; }
+  .panel :global(.l-result.ng) { background: #fbeae8; color: #b42318; }
+  .panel :global(.l-mark) { margin-right: 6px; }
+
+  /* 相談タイム・用語カード */
+  .panel :global(.talk), .panel :global(.term) { padding: 16px 18px; background: #fff; border: 2px solid var(--g-box); border-radius: 6px; }
+  .panel :global(.talk-h), .panel :global(.term-h) { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .panel :global(.talk) { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+  .panel :global(.talk-ring) { position: relative; width: 96px; height: 96px; }
+  .panel :global(.talk-ring svg) { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .panel :global(.talk-ring .t-bg) { fill: none; stroke: #dfe5ee; stroke-width: 5; }
+  .panel :global(.talk-ring .t-fg) { fill: none; stroke: var(--g-box); stroke-width: 5; transition: stroke-dashoffset 1s linear; }
+  .panel :global(.talk-ring span) { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .panel :global(.talk.over) { border-color: #b42318; }
+  .panel :global(.talk.over .t-fg) { stroke: #b42318; }
+  .panel :global(.talk.over .talk-ring span) { color: #b42318; }
+  .panel :global(.talk-h) { display: flex; justify-content: space-between; gap: 12px; }
+  .panel :global(.talk-t) { color: var(--g-box); font-variant-numeric: tabular-nums; }
+  .panel :global(.talk.over .talk-t) { color: #b42318; }
+  .game :global(.g-btn.pulse) { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 201, 77, 0.55); } }
+  .panel :global(.talk-q) { margin: 6px 0 0; font-size: 18px; font-weight: 700; line-height: 1.7; }
+  .panel :global(.talk-note) { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .panel :global(.term-w) { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
+  .panel :global(.term-d) { margin: 6px 0 0; font-size: 16px; }
+  .panel :global(.term-a) { display: inline-block; margin-top: 8px; font-size: 14px; }
+
+  /* タイトル・章・クリアの画面 */
+  .screen { background: var(--g-box); color: #fff; }
+  .screen :global(.cast) { display: flex; justify-content: center; gap: 14px; margin-bottom: 18px; }
+  .screen :global(.cast figure) { margin: 0; width: 64px; }
+  .screen :global(.cast svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .screen :global(.cast figcaption) { margin-top: 4px; font-size: 11px; color: #a9b6c8; text-align: center; white-space: nowrap; }
+  .screen :global(.sc) { max-width: 640px; margin: 0 auto; padding: 44px 24px 40px; text-align: center; }
+  .screen :global(.sc-kicker) { margin: 0; color: var(--g-gold); font-weight: 700; letter-spacing: 0.1em; }
+  .screen :global(.sc-title) { margin: 8px 0 0; font-size: clamp(26px, 5vw, 38px); color: #fff; }
+  .screen :global(.sc-sub) { margin: 6px 0 0; color: #c9d4e3; font-weight: 700; }
+  .screen :global(.sc-p) { margin: 18px 0 0; color: #dfe6f0; text-align: left; }
+  .screen :global(.names) { margin-top: 20px; display: grid; gap: 12px; text-align: left; }
+  .screen :global(.names label) { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 700; color: #c9d4e3; }
+  .screen :global(.names input) { width: 100%; min-width: 0; min-height: 46px; padding: 8px 12px; border: 2px solid #fff; border-radius: 6px; font: inherit; font-size: 17px; color: var(--g-ink); }
+  .screen :global(.names-note) { margin: 0; font-size: 13px; color: #a9b6c8; }
+  .screen :global(.sc-actions) { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+  /* 章のアイキャッチ */
+  .screen :global(.eye) { position: relative; display: grid; place-items: center; min-height: 480px; padding: 32px 18px; overflow: hidden; }
+  .screen :global(.eye-art) { position: absolute; inset: 0; opacity: 0.35; }
+  .screen :global(.eye-art svg) { width: 100%; height: 100%; display: block; }
+  .screen :global(.eye-card) {
+    position: relative;
+    width: min(100%, 520px);
+    padding: 28px 24px 26px;
+    background: var(--g-box);
+    border: 4px solid #fff;
+    border-radius: 10px;
+    box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.35);
+    text-align: center;
+    animation: eye-in 0.45s ease-out both;
+  }
+  @keyframes eye-in { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .screen :global(.eye-done) { display: inline-block; margin: 0 0 12px; padding: 2px 12px; border-radius: 999px; background: #1d7a4e; color: #fff; font-size: 13px; font-weight: 700; }
+  .screen :global(.eye-no) { margin: 0; color: var(--g-gold); font-size: 18px; font-weight: 700; letter-spacing: 0.2em; }
+  .screen :global(.eye-title) { margin: 6px 0 0; font-size: clamp(26px, 5vw, 36px); color: #fff; }
+  .screen :global(.eye-dots) { display: flex; justify-content: center; gap: 8px; margin: 16px 0 0; }
+  .screen :global(.eye-dots span) { width: 28px; height: 8px; border-radius: 4px; background: #2c3b57; }
+  .screen :global(.eye-dots .done) { background: #8fb3d9; }
+  .screen :global(.eye-dots .now) { background: var(--g-gold); }
+  .screen :global(.eye-cast) { display: flex; justify-content: center; gap: 16px; margin-top: 18px; }
+  .screen :global(.eye-cast figure) { margin: 0; width: 60px; }
+  .screen :global(.eye-cast svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .screen :global(.eye-cast figcaption) { margin-top: 4px; font-size: 11px; color: #a9b6c8; white-space: nowrap; }
+  .screen :global(.eye-rest) { margin: 16px 0 0; color: #c9d4e3; font-size: 14px; }
+  .screen :global(.eye [data-go]) { margin-top: 20px; }
+
+  /* クリア画面：用語の復習 */
+  .screen :global(.review) { margin: 28px auto 0; max-width: 560px; text-align: left; }
+  .screen :global(.rv-head) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+  .screen :global(.rv-head h3) { margin: 0; font-size: 17px; color: #fff; }
+  .screen :global(.rv-note) { margin: 6px 0 0; font-size: 13px; color: #a9b6c8; }
+  .screen :global(.rv-list) { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .screen :global(.rv) { padding: 12px 14px; border: 2px solid #4a5a78; border-radius: 6px; }
+  .screen :global(.rv-w) { margin: 0; font-size: 18px; font-weight: 700; color: #fff; }
+  .screen :global(.rv-d) { margin: 6px 0 0; color: #dfe6f0; font-size: 15px; }
+  .screen :global(.rv-act) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 0; font-size: 14px; }
+  .game :global(.g-btn.sm) { min-height: 36px; padding: 4px 14px; font-size: 13px; border-bottom-width: 3px; }
+
+  /* 会話ログ */
+  .log { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--g-box); color: #fff; }
+  .log-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 2px solid #2c3b57; }
+  .log-head h2 { margin: 0; font-size: 17px; color: #fff; }
+  .log .g-btn.sub, .log :global(.g-btn.sub) { background: transparent; color: #fff; border-color: #fff; }
+  .log-list { flex: 1; margin: 0; padding: 12px 18px 24px; list-style: none; overflow: auto; }
+  .log-list :global(li) { padding: 8px 0; border-bottom: 1px solid #22314d; line-height: 1.7; }
+  .log-list :global(.lg) { display: grid; grid-template-columns: 7em 1fr; gap: 12px; }
+  .log-list :global(.lg-text:only-child) { grid-column: 2; }
+  .log-list :global(.lg-who) { color: var(--g-gold); font-weight: 700; }
+  .log-list :global(.lg.ok .lg-who) { color: #7fd1a5; }
+  .log-list :global(.lg.ng .lg-who) { color: #ff8a7a; }
+  .log-list :global(.lg-ch) { margin-top: 10px; padding: 6px 10px; border: 0; border-radius: 4px; background: #22314d; font-weight: 700; }
+  .log-list :global(.lg-empty) { color: #a9b6c8; }
+  .screen :global(.g-btn.sub) { background: transparent; color: #fff; border-color: #fff; }
+  .screen :global(.g-btn.sub:hover) { background: #22314d; }
+  .screen :global(.g-btn.primary) { background: var(--g-gold); color: var(--g-box); border-color: #fff; }
+  .screen :global(.pw) { margin: 24px auto 0; padding: 18px; border: 3px solid var(--g-gold); border-radius: 8px; max-width: 360px; }
+  .screen :global(.pw-h) { margin: 0; font-size: 13px; font-weight: 700; color: #c9d4e3; }
+  .screen :global(.pw-w) { margin: 4px 0 0; font-size: 44px; font-weight: 700; letter-spacing: 0.12em; color: var(--g-gold); }
+  .screen :global(.pw-n) { margin: 4px 0 0; font-size: 13px; color: #c9d4e3; }
+  .screen :global(.stats) { display: flex; justify-content: center; gap: 24px; margin: 18px 0 0; }
+  .screen :global(.stats dt) { font-size: 12px; color: #a9b6c8; }
+  .screen :global(.stats dd) { margin: 0; font-size: 18px; font-weight: 700; }
+  .screen :global(.sc-h) { margin: 22px 0 6px; font-size: 13px; font-weight: 700; color: #a9b6c8; }
+  .screen :global(.next-links) { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; margin: 0; }
+  .screen :global(a:not(.g-btn)) { color: #9cc8f0; font-weight: 700; }
+
+  .nojs { padding: 20px; background: #fff; }
+
+  @media (max-width: 640px) {
+    .bar { grid-template-columns: auto 1fr auto auto; font-size: 12px; padding: 8px 10px; gap: 6px 10px; }
+    .bar-title { display: none; }
+    .timer { top: 6px; right: 6px; padding: 4px 6px 6px; border-width: 2px; }
+    .timer-h { font-size: 10px; margin-bottom: 2px; }
+    .timer-c { width: 46px; height: 46px; }
+    .timer-c span { font-size: 18px; }
+    .log-list :global(.lg) { grid-template-columns: 1fr; gap: 0; }
+    .log-list :global(.lg-text:only-child) { grid-column: 1; }
+    .panel :global(.talk) { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    .panel :global(.talk-h) { justify-content: center; }
+    .panel :global(.talk-ring) { width: 84px; height: 84px; }
+    .stage { max-height: none; }
+    .chars { gap: 6%; }
+    .chars :global(.ch) { width: 30%; border-width: 2px; }
+    .box { padding: 12px 16px 18px; min-height: 110px; }
+    .text { font-size: 16px; }
+    .panel :global(.tiles span) { width: 44px; height: 48px; font-size: 24px; }
+    .screen :global(.eye) { min-height: 420px; }
+    .screen :global(.sc) { padding: 28px 18px 32px; }
+    .screen :global(.cast figure) { width: 52px; }
+    .game.has-panel .stage { max-height: 34vh; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .more, .timer.over span, .game :global(.g-btn.pulse), .screen :global(.eye-card), .panel :global(.p-tap-m) { animation: none; }
+  }
+</style>

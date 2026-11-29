@@ -29,6 +29,18 @@ terms:
     topic: ネットワークのしくみ
     desc: リクエストを受けたサーバが、要求されたデータなどを返すこと。
     labs: [the-process-of-loading-a-website]
+  - term: 暗号化
+    reading: あんごうか
+    en: encryption
+    topic: 情報セキュリティ
+    desc: 第三者に内容を読まれないように、決まった方法と鍵を使って、データを読めない形（暗号文）に変えること。元のデータを平文という。
+    labs: [secure-information-and-communications]
+  - term: 復号
+    reading: ふくごう
+    en: decryption
+    topic: 情報セキュリティ
+    desc: 暗号文を、鍵を使って元のデータ（平文）に戻すこと。
+    labs: [secure-information-and-communications]
   - term: 共通鍵暗号方式
     reading: きょうつうかぎあんごうほうしき
     topic: 情報セキュリティ
