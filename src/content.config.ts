@@ -15,7 +15,15 @@ const units = defineCollection({
     no: unitNo,
     name: z.string(), // 学習指導要領での名前
     plain: z.string(), // ふつうの言葉での一言
-    topics: z.array(z.string()).default([]), // 分野の中の小見出し（並べる順）
+    // 分野の中の「細かい分野」（並べる順）。name は用語・教材の topic に書く名前、slug は URL に使う名前
+    topics: z
+      .array(
+        z.object({
+          name: z.string(),
+          slug: z.string().regex(/^[a-z0-9-]+$/, 'slug は英小文字・数字・ハイフンだけで書いてください'),
+        }),
+      )
+      .default([]),
   }),
 });
 
@@ -29,7 +37,7 @@ const labs = defineCollection({
     catch: z.string(), // 一覧に出す一文
     unit: unitNo,
     alsoUnits: z.array(unitNo).default([]), // 関連する分野
-    topic: z.string(), // units.yaml の topics のどれか
+    topic: z.string(), // units.yaml の topics の name のどれか
     order: z.number(), // 分野の中でのおすすめの順
     learn: z.array(z.string()).min(1), // この教材でわかること
     minutes: z.number().optional(), // 目安の時間（分）

@@ -16,10 +16,11 @@
 ## サイトの構造
 
 トップで学び方を選ぶ → 分野を選ぶ → 学習ページ、の順に進みます。
+用語を学ぶだけは、分野を押すとその場で開いて「細かい分野」と主な用語が出て、細かい分野を選ぶと学習ページへ進みます。
 
 | 学び方 | 分野を選ぶページ | 学習ページ | 中身のファイル |
 |---|---|---|---|
-| 用語を学ぶ（用語集＋単語カード） | `/terms/` | `/terms/1/` 〜 `/terms/4/` | `src/content/terms/<分野の番号>.yaml` |
+| 用語を学ぶ（用語集＋単語カード） | `/terms/`（分野を開く：`/terms/#field-4`） | `/terms/<分野>/<細かい分野>/`（例：`/terms/4/network/`） | `src/content/terms/<分野の番号>.yaml` |
 | クイズで学ぶ（1問ずつ解説つき） | `/quiz/` | `/quiz/1/` 〜 `/quiz/4/` | `src/content/quizzes/<分野の番号>.yaml` |
 | さわって学ぶ（動く教材） | `/labs/` | `/labs/1/` 〜 `/labs/4/` | `src/content/labs/*.yaml`（紹介）と `public/labs/*/`（教材本体） |
 
@@ -52,7 +53,7 @@
 │   ├── favicon.svg / og.png       タブのアイコン / 共有したときの画像
 ├── src/
 │   ├── content/                   ← ふだん書きかえるのはここ
-│   │   ├── units.yaml             分野の名前・一言・小見出し
+│   │   ├── units.yaml             分野の名前・一言・細かい分野
 │   │   ├── terms/<番号>.yaml       用語（1分野1ファイル）
 │   │   ├── quizzes/<番号>.yaml     クイズ（1分野1ファイル）
 │   │   └── labs/*.yaml            さわって学ぶ教材の紹介（1教材1ファイル。ファイル名＝フォルダ名）
@@ -86,9 +87,21 @@ terms:
   - term: パケット            # 用語（必須）
     reading: ぱけっと         # 読み方（なくてもよい）
     en: packet               # 英語（なくてもよい）
-    topic: ネットワークのしくみ # units.yaml の topics のどれか（必須）
+    topic: ネットワークのしくみ # units.yaml の topics の name のどれか（必須）
     desc: 送るデータを小さく分け、あて先や順番などの情報をつけたもの。  # 説明（必須）
     labs: [rules-for-internet-communication]  # 関係する教材のフォルダ名（なくてもよい）
+```
+
+用語は、ファイルに書いた順に並びます。細かい分野ごとに**上から4つ**が、分野を選ぶページの「主な用語」に出ます。
+
+### 細かい分野
+
+`src/content/units.yaml` の各分野の `topics` に書きます。`name` は用語・教材の `topic` に書く名前、`slug` は URL に使う名前です。
+
+```yaml
+  topics:
+    - name: ネットワークのしくみ
+      slug: network        # → /terms/4/network/（英小文字・数字・ハイフン）
 ```
 
 ### クイズ
@@ -116,7 +129,7 @@ questions:
 | `catch` | 一覧に出す一文 | 必須 |
 | `unit` | 分野の番号（1〜4） | 必須 |
 | `alsoUnits` | 関連する分野の番号（例：`[1]`） | |
-| `topic` | 分野の中の小見出し（`units.yaml` の topics のどれか） | 必須 |
+| `topic` | 細かい分野（`units.yaml` の topics の name のどれか） | 必須 |
 | `order` | 分野の中でのおすすめの順（小さいほど先） | 必須 |
 | `learn` | この教材でわかること（箇条書き） | 必須 |
 | `minutes` | 目安の時間（分） | |

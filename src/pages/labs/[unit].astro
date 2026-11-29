@@ -28,7 +28,7 @@ const unitName = (n: number) => `分野 (${n}) ${units.find((u) => u.no === n)?.
   <div class="wrap section">
     {labs.length > 1 && <p class="intro">番号はおすすめの順番です。どの教材からでも始められます。</p>}
     {
-      unit.topics.map((topic) => {
+      unit.topics.map(({ name: topic }) => {
         const inTopic = labs.filter((l) => l.topic === topic);
         if (inTopic.length === 0) return null;
         return (

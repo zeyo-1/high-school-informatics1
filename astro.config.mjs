@@ -15,5 +15,11 @@ export default defineConfig({
   site,
   base,
   trailingSlash: 'always',
-  integrations: [sitemap({ customPages: labPages })],
+  integrations: [
+    sitemap({
+      customPages: labPages,
+      // /terms/4/ などは、前のURLから移動させるためだけのページなので載せない
+      filter: (page) => !/\/terms\/\d+\/$/.test(page),
+    }),
+  ],
 });

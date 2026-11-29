@@ -1,15 +1,18 @@
 ---
-// 分野ごとの用語集。「一覧で読む」と「カードで覚える」を切りかえられる
-// （JavaScript が動かないときは一覧だけが出る）
+// 用語集。「一覧で読む」と「カードで覚える」を切りかえられる
+//  - 一覧で読む：用語・説明をそれぞれ隠せる。隠したものは1つずつ押して確かめられる
+//  - カードで覚える：はじめは説明を見せて用語を答える。1つのボタンで「答えを見る」→「次へ」
+// （JavaScript が動かないときは、一覧だけが出る）
 import { labHref, termId, type Term, type Lab } from '../lib/catalog';
 
 interface Props {
   terms: Term[];
-  topics: string[];
+  topics: string[]; // 並べる順の細かい分野。2つ以上なら見出しをつける
   labById: (id: string) => Lab | undefined;
 }
 const { terms, topics, labById } = Astro.props;
-const groups = topics.map((t) => ({ topic: t, items: terms.filter((x) => x.term && x.topic === t) })).filter((g) => g.items.length);
+const groups = topics.map((t) => ({ topic: t, items: terms.filter((x) => x.topic === t) })).filter((g) => g.items.length);
+const showGroupHeads = groups.length > 1;
 const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading: t.reading ?? '', en: t.en ?? '', desc: t.desc }));
 ---
 
@@ -19,28 +22,44 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
       <button type="button" class="seg-btn" data-view="list" aria-pressed="true">一覧で読む</button>
       <button type="button" class="seg-btn" data-view="cards" aria-pressed="false">カードで覚える</button>
     </div>
-    <p class="count">{terms.length}語</p>
+    <div class="show" role="group" aria-label="一覧に表示するもの" data-show>
+      <label class="sw"><input type="checkbox" checked data-show-term /><span>用語を表示</span></label>
+      <label class="sw"><input type="checkbox" checked data-show-desc /><span>説明を表示</span></label>
+    </div>
   </div>
+  <p class="show-note" data-show-note hidden>隠したところを押すと、1つずつ確かめられます。</p>
 
   <div class="list" data-list>
     {
       groups.map((g) => (
-        <section class="group" aria-labelledby={`g-${g.topic}`}>
-          <h2 id={`g-${g.topic}`}>{g.topic}</h2>
+        <section class="group" aria-label={g.topic}>
+          {showGroupHeads && <h2>{g.topic}</h2>}
           <dl class="terms">
             {g.items.map((t) => (
               <div class="term" id={termId(t.term)}>
                 <dt>
-                  <span class="word">{t.term}</span>
-                  {(t.reading || t.en) && (
-                    <span class="meta">
-                      {t.reading && <span>{t.reading}</span>}
-                      {t.en && <span lang="en">{t.en}</span>}
+                  <span class="cv" data-cv="term">
+                    <span class="cv-text">
+                      <span class="word">{t.term}</span>
+                      {(t.reading || t.en) && (
+                        <span class="meta">
+                          {t.reading && <span>{t.reading}</span>}
+                          {t.en && <span lang="en">{t.en}</span>}
+                        </span>
+                      )}
                     </span>
-                  )}
+                    <button type="button" class="cv-btn" hidden>
+                      用語を表示
+                    </button>
+                  </span>
                 </dt>
                 <dd>
-                  <p class="desc">{t.desc}</p>
+                  <span class="cv" data-cv="desc">
+                    <span class="cv-text desc">{t.desc}</span>
+                    <button type="button" class="cv-btn" hidden>
+                      説明を表示
+                    </button>
+                  </span>
                   {t.labs.length > 0 && (
                     <p class="rel">
                       さわって学ぶ：
@@ -63,22 +82,23 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
 
   <section class="cards" data-cards hidden aria-label="単語カード">
     <div class="card-top">
-      <p class="pos" aria-live="polite"><span data-pos>1</span> / {cards.length}</p>
+      <p class="pos"><span data-pos>1</span> / {cards.length}</p>
       <div class="opts">
         <label><input type="checkbox" data-shuffle /> 順番をシャッフル</label>
-        <label><input type="checkbox" data-reverse /> 説明から見る</label>
+        <label><input type="checkbox" data-term-first /> 用語から見る</label>
       </div>
     </div>
-    <button type="button" class="card" data-card aria-label="カード。押すと裏返ります">
-      <span class="side" data-side>表</span>
-      <span class="face" data-face aria-live="polite"></span>
+    <button type="button" class="card" data-card>
+      <span class="side" data-side>問題</span>
+      <span class="ask" data-ask></span>
+      <span class="face" data-face></span>
     </button>
+    <p class="sr-only" aria-live="polite" data-live></p>
     <div class="controls">
       <button type="button" class="btn sub" data-prev>前へ</button>
-      <button type="button" class="btn" data-flip>裏返す</button>
-      <button type="button" class="btn sub" data-next>次へ</button>
+      <button type="button" class="btn main" data-main>答えを見る</button>
     </div>
-    <p class="hint">キーボードでは ← → で前後、スペースキーで裏返せます。</p>
+    <p class="hint">カードかボタンを押すと答えが出て、もう一度押すと次へ進みます。キーボードの ← → でも前後に移れます。</p>
   </section>
 
   <script is:inline type="application/json" data-data set:html={JSON.stringify(cards).replace(/</g, '\\u003c')} />
@@ -90,48 +110,83 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   if (root) {
     const data: Card[] = JSON.parse(root.querySelector('[data-data]')!.textContent || '[]');
     const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
-    const tools = $('[data-tools]');
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+    // ---- 一覧で読む：用語・説明の表示／非表示 ----
+    const showBox = $('[data-show]');
+    const showNote = $('[data-show-note]');
+    const showTerm = $<HTMLInputElement>('[data-show-term]');
+    const showDesc = $<HTMLInputElement>('[data-show-desc]');
+    function applyMask() {
+      const hide = { term: !showTerm.checked, desc: !showDesc.checked };
+      root!.querySelectorAll<HTMLElement>('[data-cv]').forEach((cv) => {
+        const hidden = hide[cv.dataset.cv as 'term' | 'desc'];
+        cv.classList.toggle('masked', hidden);
+        cv.querySelector<HTMLButtonElement>('.cv-btn')!.hidden = !hidden;
+      });
+      showNote.hidden = !(hide.term || hide.desc);
+      // 用語を隠しているときは、答えのヒントになる「さわって学ぶ」の教材名も隠す
+      root!.querySelector('[data-list]')!.classList.toggle('hide-rel', hide.term);
+    }
+    showTerm.addEventListener('change', applyMask);
+    showDesc.addEventListener('change', applyMask);
+    root.querySelectorAll<HTMLButtonElement>('.cv-btn').forEach((b) =>
+      b.addEventListener('click', () => {
+        b.closest('.cv')!.classList.remove('masked');
+        b.hidden = true;
+      }),
+    );
+
+    // ---- カードで覚える ----
     const list = $('[data-list]');
     const cardsBox = $('[data-cards]');
     const card = $<HTMLButtonElement>('[data-card]');
     const face = $('[data-face]');
+    const ask = $('[data-ask]');
     const side = $('[data-side]');
-    const posEl = $('[data-pos]');
+    const live = $('[data-live]');
+    const mainBtn = $<HTMLButtonElement>('[data-main]');
     const shuffle = $<HTMLInputElement>('[data-shuffle]');
-    const reverse = $<HTMLInputElement>('[data-reverse]');
+    const termFirst = $<HTMLInputElement>('[data-term-first]');
 
     let order = data.map((_, i) => i);
     let pos = 0;
-    let flipped = false;
+    let answered = false; // 答え（裏）を見せているか
 
-    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    function termHtml(c: Card) {
+      const meta = [c.reading, c.en].filter(Boolean).map(esc).join('　');
+      return `<span class="f-term">${esc(c.term)}</span>${meta ? `<span class="f-meta">${meta}</span>` : ''}`;
+    }
     function render() {
       const c = data[order[pos]];
-      const showTerm = reverse.checked ? flipped : !flipped;
-      posEl.textContent = String(pos + 1);
-      side.textContent = flipped ? '裏' : '表';
-      card.classList.toggle('is-back', flipped);
-      if (showTerm) {
-        const meta = [c.reading, c.en].filter(Boolean).map(esc).join('　');
-        face.innerHTML = `<span class="f-term">${esc(c.term)}</span>${meta ? `<span class="f-meta">${meta}</span>` : ''}`;
-      } else {
-        face.innerHTML = `<span class="f-desc">${esc(c.desc)}</span>`;
-      }
+      const tf = termFirst.checked;
+      const showTermSide = tf ? !answered : answered;
+      $('[data-pos]').textContent = String(pos + 1);
+      side.textContent = answered ? '答え' : '問題';
+      ask.textContent = answered ? '' : tf ? 'この用語の意味は？' : 'この説明にあてはまる用語は？';
+      face.innerHTML = showTermSide ? termHtml(c) : `<span class="f-desc">${esc(c.desc)}</span>`;
+      card.classList.toggle('is-back', answered);
+      card.setAttribute('aria-label', answered ? 'カード（答え）。押すと次へ進みます' : 'カード（問題）。押すと答えが出ます');
+      const last = pos === order.length - 1;
+      mainBtn.textContent = !answered ? '答えを見る' : last ? '最初に戻る' : '次へ';
+      live.textContent = answered ? `答え：${showTermSide ? c.term : c.desc}` : `${pos + 1}枚目。${showTermSide ? c.term : c.desc}`;
     }
-    const go = (d: number) => {
+    function go(d: number) {
       pos = (pos + d + order.length) % order.length;
-      flipped = false;
+      answered = false;
       render();
-    };
-    const flip = () => {
-      flipped = !flipped;
-      render();
-    };
+    }
+    // 1回目は答えを見せる、2回目は次へ
+    function advance() {
+      if (!answered) {
+        answered = true;
+        render();
+      } else go(1);
+    }
 
-    card.addEventListener('click', flip);
-    $('[data-flip]').addEventListener('click', flip);
+    card.addEventListener('click', advance);
+    mainBtn.addEventListener('click', advance);
     $('[data-prev]').addEventListener('click', () => go(-1));
-    $('[data-next]').addEventListener('click', () => go(1));
     shuffle.addEventListener('change', () => {
       order = data.map((_, i) => i);
       if (shuffle.checked)
@@ -140,40 +195,45 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
           [order[i], order[j]] = [order[j], order[i]];
         }
       pos = 0;
-      flipped = false;
+      answered = false;
       render();
     });
-    reverse.addEventListener('change', () => {
-      flipped = false;
+    termFirst.addEventListener('change', () => {
+      answered = false;
       render();
     });
     cardsBox.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
       if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'ArrowRight') go(1);
       else return;
       e.preventDefault();
     });
 
+    // ---- 表示のしかたの切りかえ ----
     root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) =>
       b.addEventListener('click', () => {
-        const cards = b.dataset.view === 'cards';
+        const isCards = b.dataset.view === 'cards';
         root.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        list.hidden = cards;
-        cardsBox.hidden = !cards;
-        if (cards) {
+        list.hidden = isCards;
+        showBox.hidden = isCards;
+        cardsBox.hidden = !isCards;
+        if (isCards) {
+          showNote.hidden = true;
+          answered = false;
           render();
           card.focus();
-        }
+        } else applyMask();
       }),
     );
-    tools.hidden = false;
+    $('[data-tools]').hidden = false;
     render();
   }
 </script>
 
 <style>
-  .tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
-  .tools[hidden], .cards[hidden], .list[hidden] { display: none; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 8px; }
+  .tools[hidden], .cards[hidden], .list[hidden], .show[hidden], .show-note[hidden] { display: none; }
   .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
   .seg-btn {
     min-height: 40px;
@@ -188,11 +248,42 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   }
   .seg-btn + .seg-btn { border-left: 1px solid var(--line-strong); }
   .seg-btn[aria-pressed='true'] { background: var(--ink); color: #fff; }
-  .count { margin: 0; color: var(--muted); font-size: 14px; }
 
-  .group { margin-top: 32px; }
-  .group h2 { font-size: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
-  .terms { margin: 0; }
+  /* 表示する／しないのスイッチ */
+  .show { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
+  .sw input {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--line-strong);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+  .sw input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.15s;
+  }
+  .sw input:checked { background: var(--accent); }
+  .sw input:checked::after { transform: translateX(16px); }
+  .sw input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .show-note { margin: 0 0 4px; text-align: right; font-size: 13px; color: var(--muted); }
+
+  .group h2 { margin-top: 32px; font-size: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
+  .terms { margin: 0; border-top: 1px solid var(--line); }
+  .group h2 + .terms { border-top: 0; }
   .term {
     display: grid;
     grid-template-columns: minmax(10em, 15em) 1fr;
@@ -202,13 +293,36 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
     scroll-margin-top: 16px;
   }
   .term:target { background: var(--accent-tint); box-shadow: -12px 0 0 var(--accent-tint), 12px 0 0 var(--accent-tint); }
-  .term dt { display: flex; flex-direction: column; }
-  .word { font-size: 18px; font-weight: 700; font-feature-settings: 'palt' 1; }
+  .term dt, .term dd { margin: 0; }
+  .word { display: block; font-size: 18px; font-weight: 700; font-feature-settings: 'palt' 1; }
   .meta { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); }
-  .term dd { margin: 0; }
-  .desc { margin: 0; }
+  .desc { display: block; }
   .rel { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
+  .list.hide-rel .rel { display: none; }
 
+  /* 隠した用語・説明 */
+  .cv { position: relative; display: block; }
+  .cv.masked .cv-text { visibility: hidden; }
+  .cv-btn {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--bg-alt);
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cv-btn[hidden] { display: none; }
+  .cv-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+
+  /* 単語カード */
   .cards { max-width: 720px; margin-top: 8px; }
   .card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 16px 0 12px; }
   .pos { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -217,11 +331,14 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   .opts input { width: 18px; height: 18px; accent-color: var(--accent); }
   .card {
     position: relative;
-    display: grid;
-    place-items: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
     width: 100%;
-    min-height: 280px;
-    padding: 48px 40px;
+    min-height: 300px;
+    padding: 52px 40px 44px;
     border: 1px solid var(--line-strong);
     border-radius: 10px;
     background: var(--bg);
@@ -234,17 +351,21 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   .card:hover { border-color: var(--accent); }
   .card.is-back { background: var(--accent-tint); border-color: var(--accent); }
   .side { position: absolute; top: 14px; left: 18px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .card.is-back .side { color: var(--accent); }
+  .ask { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .ask:empty { display: none; }
   .face { display: flex; flex-direction: column; gap: 10px; align-items: center; }
   .card :global(.f-term) { font-size: clamp(26px, 5vw, 36px); font-weight: 700; font-feature-settings: 'palt' 1; line-height: 1.35; }
   .card :global(.f-meta) { font-size: 14px; color: var(--muted); }
   .card :global(.f-desc) { font-size: 18px; line-height: 1.85; text-align: left; max-width: 34em; }
-  .controls { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }
-  .controls .btn { min-width: 6.5em; }
-  .hint { margin: 12px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 10px; margin-top: 16px; }
+  .controls .main { min-height: 52px; font-size: 16px; }
+  .hint { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 
   @media (max-width: 600px) {
     .term { grid-template-columns: 1fr; gap: 4px; }
-    .card { min-height: 240px; padding: 40px 20px; }
+    .show-note { text-align: left; }
+    .card { min-height: 260px; padding: 48px 20px 36px; }
     .card :global(.f-desc) { font-size: 16px; }
   }
 </style>

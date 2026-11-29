@@ -10,7 +10,7 @@ export async function getStaticPaths() {
 }
 
 const no = Number(Astro.params.unit);
-const { units, questionsOf, labById, hasPage } = await getCatalog();
+const { units, questionsOf, labById, termHrefOf, hasPage } = await getCatalog();
 const unit = units.find((u) => u.no === no)!;
 const questions = questionsOf(no);
 ---
@@ -23,7 +23,7 @@ const questions = questionsOf(no);
   <FieldHead mode="quiz" no={no} />
   <div class="wrap section">
     <p class="intro">全{questions.length}問です。1問ずつ答え合わせをすると、解説と関係する用語・教材が出ます。結果はどこにも送られません。</p>
-    <QuizPlayer no={no} questions={questions} labById={labById} hasTerms={hasPage('terms', no)} hasLabs={hasPage('labs', no)} />
+    <QuizPlayer no={no} questions={questions} labById={labById} termHrefOf={termHrefOf} hasTerms={hasPage('terms', no)} hasLabs={hasPage('labs', no)} />
   </div>
 </Base>
 

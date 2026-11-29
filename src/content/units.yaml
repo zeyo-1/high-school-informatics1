@@ -1,7 +1,9 @@
 # 学習指導要領「情報Ⅰ」の内容 (1)〜(4)
 #   name   … 学習指導要領での名前
 #   plain  … はじめて見た人にも伝わる一言
-#   topics … 単元の中の小見出し（この順に並ぶ）。教材の topic はこの中から選ぶ
+#   topics … 分野の中の「細かい分野」（この順に並ぶ）
+#              name … 名前。用語・教材の topic には、この名前をそのまま書く
+#              slug … URL に使う名前（英小文字・数字・ハイフン）。例：network → /terms/4/network/
 
 - id: "1"
   no: 1
@@ -14,21 +16,27 @@
   name: コミュニケーションと情報デザイン
   plain: 情報をデジタルにするしくみと、伝わるデザイン
   topics:
-    - デジタル化のしくみ
+    - name: デジタル化のしくみ
+      slug: digitization
 
 - id: "3"
   no: 3
   name: コンピュータとプログラミング
   plain: コンピュータが計算するしくみと、モデル化・シミュレーション
   topics:
-    - コンピュータが計算するしくみ
-    - モデル化とシミュレーション
+    - name: コンピュータが計算するしくみ
+      slug: computation
+    - name: モデル化とシミュレーション
+      slug: simulation
 
 - id: "4"
   no: 4
   name: 情報通信ネットワークとデータの活用
   plain: インターネットのしくみ、安全な通信、データの保存と活用
   topics:
-    - ネットワークのしくみ
-    - 情報セキュリティ
-    - データベース
+    - name: ネットワークのしくみ
+      slug: network
+    - name: 情報セキュリティ
+      slug: security
+    - name: データベース
+      slug: database

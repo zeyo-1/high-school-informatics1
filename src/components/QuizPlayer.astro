@@ -1,23 +1,24 @@
 ---
 // 分野ごとのクイズ。1問ずつ答えて、すぐに解説を見る
 // （JavaScript が動かないときは、全問と答えを一覧で出す）
-import { labHref, termHref, modeHref, type Question, type Lab } from '../lib/catalog';
+import { labHref, modeHref, type Question, type Lab } from '../lib/catalog';
 
 interface Props {
   no: number;
   questions: Question[];
   labById: (id: string) => Lab | undefined;
+  termHrefOf: (no: number, term: string) => string;
   hasTerms: boolean;
   hasLabs: boolean;
 }
-const { no, questions, labById, hasTerms, hasLabs } = Astro.props;
+const { no, questions, labById, termHrefOf, hasTerms, hasLabs } = Astro.props;
 const KANA = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ'];
 const data = questions.map((q) => ({
   q: q.q,
   choices: q.choices,
   answer: q.choices.indexOf(q.answer),
   explain: q.explain,
-  terms: q.terms.map((t) => ({ term: t, href: termHref(no, t) })),
+  terms: q.terms.map((t) => ({ term: t, href: termHrefOf(no, t) })),
   lab: q.lab ? { title: labById(q.lab)?.title ?? q.lab, href: labHref(q.lab) } : null,
 }));
 ---

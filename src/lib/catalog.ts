@@ -14,8 +14,11 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const href = (path = '') => `${BASE}/${path.replace(/^\//, '')}`;
 export const labHref = (id: string) => href(`labs/${id}/`);
 export const termId = (term: string) => `term-${term}`;
-export const termHref = (unit: number, term: string) =>
-  href(`terms/${unit}/`) + '#' + encodeURIComponent(termId(term));
+/** 用語を学ぶ：細かい分野のページ（例：/terms/4/network/） */
+export const topicHref = (unit: number, slug: string) => href(`terms/${unit}/${slug}/`);
+/** 用語を学ぶ：分野を選ぶページで、その分野を開いた状態 */
+export const termsFieldHref = (unit: number) => href(`terms/#${fieldAnchor(unit)}`);
+export const fieldAnchor = (unit: number) => `field-${unit}`;
 
 /** 3つの学び方 */
 export const MODES = [
@@ -43,7 +46,9 @@ export const MODES = [
 ] as const;
 export type ModeKey = (typeof MODES)[number]['key'];
 export const modeOf = (key: ModeKey) => MODES.find((m) => m.key === key)!;
-export const modeHref = (key: ModeKey, unit?: number) => href(unit ? `${key}/${unit}/` : `${key}/`);
+/** 学び方のページ。分野を指定すると、その分野の学習ページ（用語を学ぶは、その分野を開いた選択ページ） */
+export const modeHref = (key: ModeKey, unit?: number) =>
+  !unit ? href(`${key}/`) : key === 'terms' ? termsFieldHref(unit) : href(`${key}/${unit}/`);
 
 export async function getCatalog() {
   const units = (await getCollection('units')).map((u) => u.data).sort((a, b) => a.no - b.no);
@@ -57,11 +62,16 @@ export async function getCatalog() {
   const problems: string[] = [];
   const labIds = new Set(labs.map((l) => l.id));
   const unitOf = (no: number) => units.find((u) => u.no === no);
+  const topicNames = (no: number) => unitOf(no)?.topics.map((t) => t.name) ?? [];
+  for (const u of units) {
+    const slugs = u.topics.map((t) => t.slug);
+    if (new Set(slugs).size !== slugs.length) problems.push(`units.yaml: 分野 ${u.no} の topics に同じ slug が2つ以上あります`);
+  }
 
   for (const lab of labs) {
     const unit = unitOf(lab.unit);
     if (!unit) problems.push(`labs/${lab.id}.yaml: 分野 ${lab.unit} が units.yaml にありません`);
-    else if (!unit.topics.includes(lab.topic))
+    else if (!topicNames(lab.unit).includes(lab.topic))
       problems.push(`labs/${lab.id}.yaml: topic「${lab.topic}」が units.yaml の分野 ${lab.unit} の topics にありません`);
     if (lab.before && !labIds.has(lab.before))
       problems.push(`labs/${lab.id}.yaml: before に書いた「${lab.before}」という教材がありません`);
@@ -78,7 +88,7 @@ export async function getCatalog() {
     for (const t of f.terms) {
       if (seen.has(t.term)) problems.push(`terms/${f.unit}.yaml: 用語「${t.term}」が2回出てきます`);
       seen.add(t.term);
-      if (unit && !unit.topics.includes(t.topic))
+      if (unit && !topicNames(f.unit).includes(t.topic))
         problems.push(`terms/${f.unit}.yaml:「${t.term}」の topic「${t.topic}」が units.yaml の分野 ${f.unit} の topics にありません`);
       for (const id of t.labs)
         if (!labIds.has(id)) problems.push(`terms/${f.unit}.yaml:「${t.term}」の labs に書いた「${id}」という教材がありません`);
@@ -104,6 +114,15 @@ export async function getCatalog() {
   const termsOf = (no: number) => terms.filter((t) => t.unit === no);
   const questionsOf = (no: number) => quizFiles.find((f) => f.unit === no)?.questions ?? [];
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
+  /** 分野の「細かい分野」と、そこに入る用語 */
+  const topicsOf = (no: number) =>
+    (unitOf(no)?.topics ?? []).map((t) => ({ ...t, terms: termsOf(no).filter((x) => x.topic === t.name) }));
+  /** 用語のページ内の場所へのリンク（例：/terms/4/network/#term-TCP） */
+  const termHrefOf = (no: number, term: string) => {
+    const t = termsOf(no).find((x) => x.term === term);
+    const slug = unitOf(no)?.topics.find((x) => x.name === t?.topic)?.slug;
+    return slug ? topicHref(no, slug) + '#' + encodeURIComponent(termId(term)) : termsFieldHref(no);
+  };
 
   /** 分野ごと・学び方ごとの数（0 なら「準備中」） */
   const countOf = (mode: ModeKey, no: number) =>
@@ -119,6 +138,8 @@ export async function getCatalog() {
     termsOf,
     questionsOf,
     relatedLabsOf,
+    topicsOf,
+    termHrefOf,
     countOf,
     /** その分野・学び方のページがあるか（さわって学ぶは、ほかの分野の関連教材だけでもページを作る） */
     hasPage: (mode: ModeKey, no: number) =>
