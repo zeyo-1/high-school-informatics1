@@ -14,11 +14,6 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 export const href = (path = '') => `${BASE}/${path.replace(/^\//, '')}`;
 export const labHref = (id: string) => href(`labs/${id}/`);
 export const termId = (term: string) => `term-${term}`;
-/** 用語を学ぶ：細かい分野のページ（例：/terms/4/network/） */
-export const topicHref = (unit: number, slug: string) => href(`terms/${unit}/${slug}/`);
-/** 用語を学ぶ：分野を選ぶページで、その分野を開いた状態 */
-export const termsFieldHref = (unit: number) => href(`terms/#${fieldAnchor(unit)}`);
-export const fieldAnchor = (unit: number) => `field-${unit}`;
 
 /** 3つの学び方 */
 export const MODES = [
@@ -26,29 +21,32 @@ export const MODES = [
     key: 'terms',
     mark: '語',
     label: '用語を学ぶ',
-    short: '用語',
+    unit: '語',
     desc: '大事な用語の意味を確かめます。一覧で読むほか、単語カードで覚えられます。',
   },
   {
     key: 'quiz',
     mark: '問',
     label: 'クイズで学ぶ',
-    short: 'クイズ',
+    unit: '問',
     desc: '問題を解いて、理解できたかを確かめます。答えるたびに解説が出ます。',
   },
   {
     key: 'labs',
     mark: '触',
     label: 'さわって学ぶ',
-    short: 'さわって',
+    unit: '本',
     desc: 'しくみを自分の手で動かして確かめます。この教材集の中心です。',
   },
 ] as const;
 export type ModeKey = (typeof MODES)[number]['key'];
 export const modeOf = (key: ModeKey) => MODES.find((m) => m.key === key)!;
-/** 学び方のページ。分野を指定すると、その分野の学習ページ（用語を学ぶは、その分野を開いた選択ページ） */
-export const modeHref = (key: ModeKey, unit?: number) =>
-  !unit ? href(`${key}/`) : key === 'terms' ? termsFieldHref(unit) : href(`${key}/${unit}/`);
+
+export const fieldAnchor = (unit: number) => `field-${unit}`;
+/** 学び方のページ。分野を指定すると、その分野を開いた状態の「分野を選ぶ」ページ */
+export const modeHref = (key: ModeKey, unit?: number) => href(unit ? `${key}/#${fieldAnchor(unit)}` : `${key}/`);
+/** 細かい分野の学習ページ（例：/quiz/4/network/） */
+export const topicHref = (key: ModeKey, unit: number, slug: string) => href(`${key}/${unit}/${slug}/`);
 
 export async function getCatalog() {
   const units = (await getCollection('units')).map((u) => u.data).sort((a, b) => a.no - b.no);
@@ -63,6 +61,8 @@ export async function getCatalog() {
   const labIds = new Set(labs.map((l) => l.id));
   const unitOf = (no: number) => units.find((u) => u.no === no);
   const topicNames = (no: number) => unitOf(no)?.topics.map((t) => t.name) ?? [];
+  const badTopic = (no: number, topic: string) =>
+    `topic「${topic}」が units.yaml の分野 ${no} の topics にありません（${topicNames(no).join('・') || 'まだありません'}）`;
   for (const u of units) {
     const slugs = u.topics.map((t) => t.slug);
     if (new Set(slugs).size !== slugs.length) problems.push(`units.yaml: 分野 ${u.no} の topics に同じ slug が2つ以上あります`);
@@ -71,8 +71,7 @@ export async function getCatalog() {
   for (const lab of labs) {
     const unit = unitOf(lab.unit);
     if (!unit) problems.push(`labs/${lab.id}.yaml: 分野 ${lab.unit} が units.yaml にありません`);
-    else if (!topicNames(lab.unit).includes(lab.topic))
-      problems.push(`labs/${lab.id}.yaml: topic「${lab.topic}」が units.yaml の分野 ${lab.unit} の topics にありません`);
+    else if (!topicNames(lab.unit).includes(lab.topic)) problems.push(`labs/${lab.id}.yaml: ${badTopic(lab.unit, lab.topic)}`);
     if (lab.before && !labIds.has(lab.before))
       problems.push(`labs/${lab.id}.yaml: before に書いた「${lab.before}」という教材がありません`);
     if (!existsSync(join(process.cwd(), 'public', 'labs', lab.id, 'index.html')))
@@ -83,13 +82,11 @@ export async function getCatalog() {
   for (const f of termFiles) {
     if (termFiles.filter((g) => g.unit === f.unit).length > 1)
       problems.push(`terms/: 分野 ${f.unit} の用語のファイルが2つ以上あります（1分野1ファイルにしてください）`);
-    const unit = unitOf(f.unit);
     const seen = new Set<string>();
     for (const t of f.terms) {
       if (seen.has(t.term)) problems.push(`terms/${f.unit}.yaml: 用語「${t.term}」が2回出てきます`);
       seen.add(t.term);
-      if (unit && !topicNames(f.unit).includes(t.topic))
-        problems.push(`terms/${f.unit}.yaml:「${t.term}」の topic「${t.topic}」が units.yaml の分野 ${f.unit} の topics にありません`);
+      if (!topicNames(f.unit).includes(t.topic)) problems.push(`terms/${f.unit}.yaml:「${t.term}」の ${badTopic(f.unit, t.topic)}`);
       for (const id of t.labs)
         if (!labIds.has(id)) problems.push(`terms/${f.unit}.yaml:「${t.term}」の labs に書いた「${id}」という教材がありません`);
       terms.push({ ...t, unit: f.unit });
@@ -100,6 +97,7 @@ export async function getCatalog() {
     if (quizFiles.filter((g) => g.unit === f.unit).length > 1)
       problems.push(`quizzes/: 分野 ${f.unit} のクイズのファイルが2つ以上あります（1分野1ファイルにしてください）`);
     f.questions.forEach((q, i) => {
+      if (!topicNames(f.unit).includes(q.topic)) problems.push(`quizzes/${f.unit}.yaml: ${i + 1}問目の ${badTopic(f.unit, q.topic)}`);
       for (const t of q.terms)
         if (!terms.some((x) => x.unit === f.unit && x.term === t))
           problems.push(`quizzes/${f.unit}.yaml: ${i + 1}問目の terms に書いた「${t}」が terms/${f.unit}.yaml にありません`);
@@ -114,20 +112,35 @@ export async function getCatalog() {
   const termsOf = (no: number) => terms.filter((t) => t.unit === no);
   const questionsOf = (no: number) => quizFiles.find((f) => f.unit === no)?.questions ?? [];
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
-  /** 分野の「細かい分野」と、そこに入る用語 */
+
+  /** 分野の「細かい分野」と、そこに入る用語・クイズ・教材 */
   const topicsOf = (no: number) =>
-    (unitOf(no)?.topics ?? []).map((t) => ({ ...t, terms: termsOf(no).filter((x) => x.topic === t.name) }));
+    (unitOf(no)?.topics ?? []).map((t) => ({
+      ...t,
+      terms: termsOf(no).filter((x) => x.topic === t.name),
+      questions: questionsOf(no).filter((x) => x.topic === t.name),
+      labs: labsOf(no).filter((x) => x.topic === t.name),
+    }));
+  type Topic = ReturnType<typeof topicsOf>[number];
+  const itemsOf = (mode: ModeKey, t: Topic) => (mode === 'terms' ? t.terms : mode === 'quiz' ? t.questions : t.labs);
+  /** 細かい分野の、学び方ごとの数 */
+  const topicCount = (mode: ModeKey, t: Topic) => itemsOf(mode, t).length;
+
   /** 用語のページ内の場所へのリンク（例：/terms/4/network/#term-TCP） */
   const termHrefOf = (no: number, term: string) => {
     const t = termsOf(no).find((x) => x.term === term);
     const slug = unitOf(no)?.topics.find((x) => x.name === t?.topic)?.slug;
-    return slug ? topicHref(no, slug) + '#' + encodeURIComponent(termId(term)) : termsFieldHref(no);
+    return slug ? topicHref('terms', no, slug) + '#' + encodeURIComponent(termId(term)) : modeHref('terms', no);
   };
 
   /** 分野ごと・学び方ごとの数（0 なら「準備中」） */
   const countOf = (mode: ModeKey, no: number) =>
     mode === 'terms' ? termsOf(no).length : mode === 'quiz' ? questionsOf(no).length : labsOf(no).length;
-  const unitLabel = (mode: ModeKey) => (mode === 'terms' ? '語' : mode === 'quiz' ? '問' : '本');
+  const unitLabel = (mode: ModeKey) => modeOf(mode).unit;
+
+  /** 学び方ごとに、中身のある細かい分野を順番に並べたもの（前後のページへのリンクに使う） */
+  const topicSequence = (mode: ModeKey) =>
+    units.flatMap((u) => topicsOf(u.no).filter((t) => topicCount(mode, t) > 0).map((t) => ({ ...t, no: u.no })));
 
   return {
     units,
@@ -139,9 +152,11 @@ export async function getCatalog() {
     questionsOf,
     relatedLabsOf,
     topicsOf,
+    topicCount,
+    topicSequence,
     termHrefOf,
     countOf,
-    /** その分野・学び方のページがあるか（さわって学ぶは、ほかの分野の関連教材だけでもページを作る） */
+    /** その分野を、その学び方で開けるか（さわって学ぶは、ほかの分野の関連教材だけでも開ける） */
     hasPage: (mode: ModeKey, no: number) =>
       countOf(mode, no) > 0 || (mode === 'labs' && relatedLabsOf(no).length > 0),
     countText: (mode: ModeKey, no: number) => {
@@ -149,6 +164,10 @@ export async function getCatalog() {
       if (n > 0) return `${n}${unitLabel(mode)}`;
       if (mode === 'labs' && relatedLabsOf(no).length > 0) return `関連 ${relatedLabsOf(no).length}本`;
       return '準備中';
+    },
+    topicCountText: (mode: ModeKey, t: Topic) => {
+      const n = topicCount(mode, t);
+      return n > 0 ? `${n}${unitLabel(mode)}` : '準備中';
     },
     totalText: (mode: ModeKey) => {
       const n = units.reduce((sum, u) => sum + countOf(mode, u.no), 0);

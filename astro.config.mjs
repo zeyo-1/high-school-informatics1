@@ -18,8 +18,8 @@ export default defineConfig({
   integrations: [
     sitemap({
       customPages: labPages,
-      // /terms/4/ などは、前のURLから移動させるためだけのページなので載せない
-      filter: (page) => !/\/terms\/\d+\/$/.test(page),
+      // /terms/4/ /quiz/4/ /labs/4/ などは、前のURLから移動させるためだけのページなので載せない
+      filter: (page) => !/\/(terms|quiz|labs)\/\d+\/$/.test(page),
     }),
   ],
 });

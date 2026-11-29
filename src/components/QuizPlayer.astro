@@ -1,17 +1,16 @@
 ---
 // 分野ごとのクイズ。1問ずつ答えて、すぐに解説を見る
 // （JavaScript が動かないときは、全問と答えを一覧で出す）
-import { labHref, modeHref, type Question, type Lab } from '../lib/catalog';
+import { labHref, type Question, type Lab } from '../lib/catalog';
 
 interface Props {
   no: number;
   questions: Question[];
   labById: (id: string) => Lab | undefined;
   termHrefOf: (no: number, term: string) => string;
-  hasTerms: boolean;
-  hasLabs: boolean;
+  more: { label: string; href: string }[]; // 解き終わったあとに出すリンク
 }
-const { no, questions, labById, termHrefOf, hasTerms, hasLabs } = Astro.props;
+const { no, questions, labById, termHrefOf, more } = Astro.props;
 const KANA = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ'];
 const data = questions.map((q) => ({
   q: q.q,
@@ -81,10 +80,15 @@ const data = questions.map((q) => ({
       <button type="button" class="btn" data-retry-wrong>まちがえた問題を解き直す</button>
       <button type="button" class="btn sub" data-retry>最初から解く</button>
     </div>
-    <p class="more">
-      {hasTerms && <a href={modeHref('terms', no)}>この分野の用語を見る</a>}
-      {hasLabs && <a href={modeHref('labs', no)}>この分野の「さわって学ぶ」へ</a>}
-    </p>
+    {
+      more.length > 0 && (
+        <p class="more">
+          {more.map((x) => (
+            <a href={x.href}>{x.label}</a>
+          ))}
+        </p>
+      )
+    }
   </div>
 
   <script is:inline type="application/json" data-data set:html={JSON.stringify({ kana: KANA, items: data }).replace(/</g, '\\u003c')} />

@@ -1,8 +1,8 @@
 ---
 // 用語を学ぶ：細かい分野ごとの学習ページ（例：/terms/4/network/）
-import Base from '../../../layouts/Base.astro';
+import TopicLayout from '../../../components/TopicLayout.astro';
 import TermGlossary from '../../../components/TermGlossary.astro';
-import { getCatalog, href, modeHref, modeOf, topicHref, termsFieldHref } from '../../../lib/catalog';
+import { getCatalog } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
   const { units, topicsOf } = await getCatalog();
@@ -15,148 +15,16 @@ export async function getStaticPaths() {
 
 const no = Number(Astro.params.unit);
 const slug = Astro.params.topic;
-const { units, topicsOf, labById, hasPage, countText } = await getCatalog();
+const { units, topicsOf, labById } = await getCatalog();
 const unit = units.find((u) => u.no === no)!;
-const siblings = topicsOf(no);
-const topic = siblings.find((t) => t.slug === slug)!;
-const m = modeOf('terms');
-
-// 次・前の細かい分野（分野をまたいで、用語があるものを順番に）
-const all = units.flatMap((u) => topicsOf(u.no).filter((t) => t.terms.length > 0).map((t) => ({ ...t, no: u.no })));
-const i = all.findIndex((t) => t.no === no && t.slug === slug);
-const prev = all[i - 1];
-const next = all[i + 1];
+const topic = topicsOf(no).find((t) => t.slug === slug)!;
 ---
 
-<Base
-  title={`${topic.name}の用語 (${no}) ${unit.name}`}
+<TopicLayout
+  mode="terms"
+  no={no}
+  slug={slug}
   description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」の用語。${topic.terms.slice(0, 6).map((t) => t.term).join('・')}など${topic.terms.length}語。一覧で読むほか、単語カードで覚えられます。`}
-  current="terms"
 >
-  <header class="page-head">
-    <div class="wrap">
-      <ol class="crumb">
-        <li><a href={href()}>トップ</a></li>
-        <li><a href={modeHref('terms')}>{m.label}</a></li>
-        <li><a href={termsFieldHref(no)}>分野 ({no})</a></li>
-        <li aria-current="page">{topic.name}</li>
-      </ol>
-      <div class="title-row">
-        <span class="mark" aria-hidden="true">{m.mark}</span>
-        <div>
-          <p class="field"><span class="no">({no})</span> {unit.name}</p>
-          <h1 class="page-title">{topic.name}</h1>
-        </div>
-      </div>
-
-      {
-        siblings.length > 1 && (
-          <nav class="sibs" aria-label={`分野 (${no}) の細かい分野`}>
-            {siblings.map((t) =>
-              t.slug === slug ? (
-                <span class="sib on" aria-current="page">
-                  {t.name}
-                  <span class="cnt">{t.terms.length}語</span>
-                </span>
-              ) : t.terms.length > 0 ? (
-                <a class="sib" href={topicHref(no, t.slug)}>
-                  {t.name}
-                  <span class="cnt">{t.terms.length}語</span>
-                </a>
-              ) : (
-                <span class="sib off" aria-disabled="true">
-                  {t.name}
-                  <span class="cnt">準備中</span>
-                </span>
-              ),
-            )}
-          </nav>
-        )
-      }
-    </div>
-  </header>
-
-  <div class="wrap section">
-    <TermGlossary terms={topic.terms} topics={[topic.name]} labById={labById} />
-
-    <nav class="after" aria-label="続けて学ぶ">
-      <div class="pager">
-        {
-          prev ? (
-            <a href={topicHref(prev.no, prev.slug)} rel="prev">
-              <span class="dir">前の細かい分野</span>
-              {prev.name}
-            </a>
-          ) : (
-            <span />
-          )
-        }
-        {
-          next && (
-            <a class="next" href={topicHref(next.no, next.slug)} rel="next">
-              <span class="dir">次の細かい分野</span>
-              {next.name}
-            </a>
-          )
-        }
-      </div>
-      {
-        (hasPage('quiz', no) || hasPage('labs', no)) && (
-          <p class="cross">
-            同じ分野をほかの方法で学ぶ：
-            {hasPage('quiz', no) && <a href={modeHref('quiz', no)}>クイズで学ぶ（{countText('quiz', no)}）</a>}
-            {hasPage('labs', no) && <a href={modeHref('labs', no)}>さわって学ぶ（{countText('labs', no)}）</a>}
-          </p>
-        )
-      }
-    </nav>
-  </div>
-</Base>
-
-<style>
-  .title-row { display: flex; gap: 18px; align-items: flex-start; }
-  .title-row .mark { font-size: 20px; margin-top: 4px; }
-  .field { margin: 0 0 2px; font-size: 14px; font-weight: 700; color: var(--accent); }
-
-  .sibs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
-  .sib {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 10px;
-    padding: 8px 16px;
-    border: 1px solid var(--line-strong);
-    border-radius: 999px;
-    color: var(--ink-2);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  a.sib:hover { border-color: var(--accent); color: var(--accent); }
-  .sib.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-  .sib.on .cnt { color: #c9d1dc; }
-  .sib.off { color: var(--faint); border-style: dashed; }
-  .cnt { font-size: 12px; font-weight: 400; color: var(--muted); }
-
-  .after { margin-top: 56px; }
-  .pager { display: flex; justify-content: space-between; gap: 12px; }
-  .pager a {
-    display: block;
-    max-width: 48%;
-    padding: 12px 18px;
-    border: 1px solid var(--line);
-    border-radius: var(--r);
-    color: var(--ink);
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .pager a:hover { border-color: var(--accent); color: var(--accent); }
-  .pager .next { margin-left: auto; text-align: right; }
-  .dir { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
-  .cross { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 24px 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
-
-  @media (max-width: 600px) {
-    .title-row { gap: 12px; }
-    .title-row .mark { font-size: 16px; }
-    .sib { padding: 7px 12px; gap: 6px; }
-  }
-</style>
+  <TermGlossary terms={topic.terms} topics={[topic.name]} labById={labById} />
+</TopicLayout>

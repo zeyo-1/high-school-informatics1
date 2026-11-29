@@ -1,0 +1,12 @@
+---
+// 以前の /labs/<分野>/ のURL。その分野を開いた「分野を選ぶ」ページへ移動する
+import FieldRedirect from '../../../components/FieldRedirect.astro';
+import { getCatalog } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { units, hasPage } = await getCatalog();
+  return units.filter((u) => hasPage('labs', u.no)).map((u) => ({ params: { unit: String(u.no) } }));
+}
+---
+
+<FieldRedirect mode="labs" no={Number(Astro.params.unit)} />

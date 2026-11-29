@@ -1,7 +1,7 @@
 ---
-// 学び方ごとの「分野を選ぶ」ページ
+// 学び方ごとの「分野を選ぶ」ページ（/terms/ /quiz/ /labs/）
 import Base from '../layouts/Base.astro';
-import FieldPicker from './FieldPicker.astro';
+import FieldAccordion from './FieldAccordion.astro';
 import { href, modeOf, type ModeKey } from '../lib/catalog';
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
 }
 const { mode } = Astro.props;
 const m = modeOf(mode);
+const what = { terms: '主な用語', quiz: '出てくる用語', labs: '教材' }[mode];
+const page = { terms: '用語の学習ページ', quiz: 'クイズ', labs: '教材の一覧' }[mode];
 ---
 
 <Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の4つの分野から選べます。`} current={mode}>
@@ -30,8 +32,8 @@ const m = modeOf(mode);
 
   <section class="wrap section" aria-labelledby="pick">
     <h2 id="pick" class="pick">分野を選ぶ</h2>
-    <p class="pick-note">高校「情報Ⅰ」の学習指導要領の4つの内容です。</p>
-    <FieldPicker mode={mode} />
+    <p class="pick-note">分野を押すと、細かい分野と{what}が出ます。細かい分野を選ぶと、{page}が開きます。</p>
+    <FieldAccordion mode={mode} />
   </section>
 </Base>
 

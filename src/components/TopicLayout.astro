@@ -1,0 +1,175 @@
+---
+// 細かい分野の学習ページの共通の枠（3つの学び方で共通）
+//  - 見出し：パンくず、分野名、細かい分野名
+//  - 同じ細かい分野を、ほかの学び方で学ぶタブ
+//  - 同じ分野の、ほかの細かい分野へのリンク
+//  - ページの下：前後の細かい分野
+import Base from '../layouts/Base.astro';
+import { getCatalog, href, modeHref, modeOf, topicHref, MODES, type ModeKey } from '../lib/catalog';
+
+interface Props {
+  mode: ModeKey;
+  no: number;
+  slug: string;
+  description: string;
+}
+const { mode, no, slug, description } = Astro.props;
+const { units, topicsOf, topicCount, topicCountText, topicSequence } = await getCatalog();
+const unit = units.find((u) => u.no === no)!;
+const siblings = topicsOf(no);
+const topic = siblings.find((t) => t.slug === slug)!;
+const m = modeOf(mode);
+
+const seq = topicSequence(mode);
+const i = seq.findIndex((t) => t.no === no && t.slug === slug);
+const prev = seq[i - 1];
+const next = seq[i + 1];
+const pageTitle = { terms: `${topic.name}の用語`, quiz: `${topic.name}のクイズ`, labs: `${topic.name}の教材` }[mode];
+---
+
+<Base title={`${pageTitle} (${no}) ${unit.name}`} description={description} current={mode}>
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li><a href={modeHref(mode)}>{m.label}</a></li>
+        <li><a href={modeHref(mode, no)}>分野 ({no})</a></li>
+        <li aria-current="page">{topic.name}</li>
+      </ol>
+      <div class="title-row">
+        <span class="mark" aria-hidden="true">{m.mark}</span>
+        <div>
+          <p class="field"><span class="no">({no})</span> {unit.name}</p>
+          <h1 class="page-title">{topic.name}</h1>
+        </div>
+      </div>
+
+      <div class="navs">
+        <nav class="pills" aria-label="この細かい分野の学び方">
+          <span class="pills-h" aria-hidden="true">学び方</span>
+          {
+            MODES.map((x) =>
+              x.key === mode ? (
+                <span class="pill on" aria-current="page">
+                  {x.label}
+                  <span class="cnt">{topicCountText(x.key, topic)}</span>
+                </span>
+              ) : topicCount(x.key, topic) > 0 ? (
+                <a class="pill" href={topicHref(x.key, no, slug)}>
+                  {x.label}
+                  <span class="cnt">{topicCountText(x.key, topic)}</span>
+                </a>
+              ) : (
+                <span class="pill off" aria-disabled="true">
+                  {x.label}
+                  <span class="cnt">準備中</span>
+                </span>
+              ),
+            )
+          }
+        </nav>
+        {
+          siblings.length > 1 && (
+            <nav class="pills" aria-label={`分野 (${no}) の細かい分野`}>
+              <span class="pills-h" aria-hidden="true">細かい分野</span>
+              {siblings.map((t) =>
+                t.slug === slug ? (
+                  <span class="pill on" aria-current="page">
+                    {t.name}
+                  </span>
+                ) : topicCount(mode, t) > 0 ? (
+                  <a class="pill" href={topicHref(mode, no, t.slug)}>
+                    {t.name}
+                  </a>
+                ) : (
+                  <span class="pill off" aria-disabled="true">
+                    {t.name}
+                    <span class="cnt">準備中</span>
+                  </span>
+                ),
+              )}
+            </nav>
+          )
+        }
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap section">
+    <slot />
+
+    <nav class="pager" aria-label="前後の細かい分野">
+      {
+        prev ? (
+          <a href={topicHref(mode, prev.no, prev.slug)} rel="prev">
+            <span class="dir">前の細かい分野</span>
+            {prev.name}
+          </a>
+        ) : (
+          <span />
+        )
+      }
+      {
+        next && (
+          <a class="next" href={topicHref(mode, next.no, next.slug)} rel="next">
+            <span class="dir">次の細かい分野</span>
+            {next.name}
+          </a>
+        )
+      }
+    </nav>
+  </div>
+</Base>
+
+<style>
+  .title-row { display: flex; gap: 18px; align-items: flex-start; }
+  .title-row .mark { font-size: 20px; margin-top: 4px; }
+  .field { margin: 0 0 2px; font-size: 14px; font-weight: 700; color: var(--accent); }
+
+  .navs { display: grid; gap: 10px; margin-top: 24px; }
+  .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pills-h { min-width: 6.5em; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .pill {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 15px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  a.pill:hover { border-color: var(--accent); color: var(--accent); }
+  .pill.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .pill.on .cnt { color: #c9d1dc; }
+  .pill.off { color: var(--faint); border-style: dashed; }
+  .cnt { font-size: 12px; font-weight: 400; color: var(--muted); }
+
+  .pager { display: flex; justify-content: space-between; gap: 12px; margin-top: 56px; }
+  .pager a {
+    display: block;
+    max-width: 48%;
+    padding: 12px 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    color: var(--ink);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .pager a:hover { border-color: var(--accent); color: var(--accent); }
+  .pager .next { margin-left: auto; text-align: right; }
+  .pager a { word-break: auto-phrase; }
+  .dir { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+
+  @media (max-width: 600px) {
+    .title-row { gap: 12px; }
+    .title-row .mark { font-size: 16px; }
+    .pills-h { min-width: 0; width: 100%; }
+    .pill { padding: 6px 12px; gap: 6px; }
+    .pager { flex-direction: column; }
+    .pager a { max-width: none; }
+    .pager > span:empty { display: none; }
+  }
+</style>

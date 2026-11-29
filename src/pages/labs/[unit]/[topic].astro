@@ -1,0 +1,42 @@
+---
+// さわって学ぶ：細かい分野ごとの教材（例：/labs/4/network/）
+import TopicLayout from '../../../components/TopicLayout.astro';
+import LabItem from '../../../components/LabItem.astro';
+import { getCatalog } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { units, topicsOf } = await getCatalog();
+  return units.flatMap((u) =>
+    topicsOf(u.no)
+      .filter((t) => t.labs.length > 0)
+      .map((t) => ({ params: { unit: String(u.no), topic: t.slug } })),
+  );
+}
+
+const no = Number(Astro.params.unit);
+const slug = Astro.params.topic;
+const { units, topicsOf, labsOf, labById } = await getCatalog();
+const unit = units.find((u) => u.no === no)!;
+const topic = topicsOf(no).find((t) => t.slug === slug)!;
+const all = labsOf(no);
+// 番号は、分野全体の中でのおすすめの順番
+const numOf = (id: string) => all.findIndex((l) => l.id === id) + 1;
+const titleOf = (id?: string) => (id ? labById(id)?.title : undefined);
+---
+
+<TopicLayout
+  mode="labs"
+  no={no}
+  slug={slug}
+  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」を、動かして確かめるデジタル教材。${topic.labs.map((l) => l.title).join('・')}`}
+>
+  {all.length > 1 && <p class="intro">番号は、分野 ({no}) の中でのおすすめの順番です。どの教材からでも始められます。</p>}
+  <div class="list">
+    {topic.labs.map((lab) => <LabItem lab={lab} num={all.length > 1 ? numOf(lab.id) : undefined} beforeTitle={titleOf(lab.before)} />)}
+  </div>
+</TopicLayout>
+
+<style>
+  .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
+  .list { border-top: 2px solid var(--ink); }
+</style>

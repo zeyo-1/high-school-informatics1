@@ -1,0 +1,41 @@
+---
+// クイズで学ぶ：細かい分野ごとのクイズ（例：/quiz/4/network/）
+import TopicLayout from '../../../components/TopicLayout.astro';
+import QuizPlayer from '../../../components/QuizPlayer.astro';
+import { getCatalog, topicHref } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { units, topicsOf } = await getCatalog();
+  return units.flatMap((u) =>
+    topicsOf(u.no)
+      .filter((t) => t.questions.length > 0)
+      .map((t) => ({ params: { unit: String(u.no), topic: t.slug } })),
+  );
+}
+
+const no = Number(Astro.params.unit);
+const slug = Astro.params.topic;
+const { units, topicsOf, labById, termHrefOf } = await getCatalog();
+const unit = units.find((u) => u.no === no)!;
+const topic = topicsOf(no).find((t) => t.slug === slug)!;
+const questions = topic.questions;
+// 解き終わったあとに出す「同じ細かい分野の、ほかの学び方」
+const more = [
+  ...(topic.terms.length ? [{ label: `「${topic.name}」の用語を見る`, href: topicHref('terms', no, slug) }] : []),
+  ...(topic.labs.length ? [{ label: `「${topic.name}」をさわって学ぶ`, href: topicHref('labs', no, slug) }] : []),
+];
+---
+
+<TopicLayout
+  mode="quiz"
+  no={no}
+  slug={slug}
+  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」のクイズ（全${questions.length}問）。1問ずつ答えると、すぐに解説が出ます。`}
+>
+  <p class="intro">全{questions.length}問です。1問ずつ答え合わせをすると、解説と関係する用語・教材が出ます。結果はどこにも送られません。</p>
+  <QuizPlayer no={no} questions={questions} labById={labById} termHrefOf={termHrefOf} more={more} />
+</TopicLayout>
+
+<style>
+  .intro { margin: 0 0 28px; color: var(--muted); font-size: 14px; max-width: 46em; }
+</style>

@@ -83,6 +83,7 @@ const quizzes = defineCollection({
         z
           .object({
             q: z.string(),
+            topic: z.string(), // units.yaml の topics の name のどれか（細かい分野）
             choices: z.array(z.string()).min(2).max(6),
             answer: z.string(),
             explain: z.string(),

@@ -1,0 +1,209 @@
+---
+// 「分野を選ぶ」の一覧（3つの学び方で共通）。
+// 分野を押すとその場で開き、細かい分野と、その中身の一部（主な用語・出てくる用語・教材名）が出る。
+// 細かい分野を押すと、その学習ページへ移る。
+import { getCatalog, labHref, topicHref, fieldAnchor, type ModeKey } from '../lib/catalog';
+
+interface Props {
+  mode: ModeKey;
+}
+const { mode } = Astro.props;
+const MAIN = 4; // 細かい分野のカードに出す数
+const { units, topicsOf, topicCount, topicCountText, hasPage, countText, relatedLabsOf } = await getCatalog();
+
+/** 細かい分野のカードに出す見出しと中身 */
+function preview(t: ReturnType<typeof topicsOf>[number]) {
+  if (mode === 'terms') return { head: '主な用語', items: t.terms.map((x) => x.term) };
+  if (mode === 'labs') return { head: '教材', items: t.labs.map((x) => x.title) };
+  const words = [...new Set(t.questions.flatMap((q) => q.terms))];
+  return words.length ? { head: '出てくる用語', items: words } : { head: '問題の例', items: t.questions.slice(0, 1).map((q) => q.q) };
+}
+---
+
+<div class="acc">
+  {
+    units.map((u) => {
+      const open = hasPage(mode, u.no);
+      const head = (
+        <>
+          <span class="num no" aria-hidden="true">({u.no})</span>
+          <span class="body">
+            <span class="name phrase">
+              <span class="sr-only">({u.no}) </span>
+              {u.name}
+            </span>
+            <span class="plain phrase">{u.plain}</span>
+          </span>
+          <span class={open ? 'count' : 'count wait'}>{countText(mode, u.no)}</span>
+        </>
+      );
+      if (!open)
+        return (
+          <div class="fld off" aria-disabled="true">
+            <div class="row">{head}</div>
+          </div>
+        );
+      const topics = topicsOf(u.no);
+      const related = mode === 'labs' ? relatedLabsOf(u.no) : [];
+      return (
+        <details class="fld" id={fieldAnchor(u.no)} name="fields">
+          <summary class="row">
+            {head}
+            <span class="chev" aria-hidden="true" />
+          </summary>
+          <div class="panel">
+            {topics.length > 0 && (
+              <>
+                <p class="panel-h">細かい分野を選ぶ</p>
+                <ul class="topics">
+                  {topics.map((t) => {
+                    const n = topicCount(mode, t);
+                    const p = preview(t);
+                    const shown = p.items.slice(0, MAIN);
+                    const rest = p.items.length - shown.length;
+                    return (
+                      <li>
+                        {n > 0 ? (
+                          <a class="topic" href={topicHref(mode, u.no, t.slug)}>
+                            <span class="t-top">
+                              <span class="t-name phrase">{t.name}</span>
+                              <span class="t-count">{topicCountText(mode, t)}</span>
+                            </span>
+                            <span class="t-main-h">{p.head}</span>
+                            <span class="t-main">
+                              {shown.map((x, i) => (
+                                <>
+                                  <span class={p.head === '問題の例' ? 't-q' : 'tm'}>{x}</span>
+                                  {i < shown.length - 1 && '、'}
+                                </>
+                              ))}
+                              {rest > 0 && <span class="t-rest">ほか{rest}{p.head === '教材' ? '本' : '語'}</span>}
+                            </span>
+                          </a>
+                        ) : (
+                          <div class="topic off" aria-disabled="true">
+                            <span class="t-top">
+                              <span class="t-name phrase">{t.name}</span>
+                              <span class="t-count">準備中</span>
+                            </span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {related.length > 0 && (
+              <>
+                <p class="panel-h">この分野にも関係する教材（ほかの分野の教材）</p>
+                <ul class="topics">
+                  {related.map((lab) => (
+                    <li>
+                      <a class="topic" href={labHref(lab.id)}>
+                        <span class="t-top">
+                          <span class="t-name phrase">{lab.title}</span>
+                          <span class="t-count">分野 ({lab.unit})</span>
+                        </span>
+                        <span class="t-main">{lab.catch}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        </details>
+      );
+    })
+  }
+</div>
+
+<script>
+  // URL の #field-4 のように分野が指定されていたら、その分野を開いて見せる
+  function openFromHash() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!/^field-\d$/.test(id)) return;
+    const el = document.getElementById(id);
+    if (el instanceof HTMLDetailsElement) {
+      el.open = true;
+      el.scrollIntoView({ block: 'start' });
+    }
+  }
+  openFromHash();
+  window.addEventListener('hashchange', openFromHash);
+</script>
+
+<style>
+  .acc { border-top: 1px solid var(--line); }
+  .fld { border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
+  .row {
+    display: grid;
+    grid-template-columns: 3.2em 1fr auto auto;
+    align-items: center;
+    gap: 4px 20px;
+    padding: 22px 8px 22px 4px;
+    list-style: none;
+    cursor: pointer;
+  }
+  .row::-webkit-details-marker { display: none; }
+  summary.row:hover { background: var(--accent-tint); }
+  summary.row:hover .name { color: var(--accent); }
+  .fld[open] > summary.row { background: var(--accent-tint); }
+  .off .row { cursor: default; grid-template-columns: 3.2em 1fr auto; }
+
+  .num { font-size: 22px; font-weight: 700; color: var(--accent); text-align: center; }
+  .body { display: flex; flex-direction: column; }
+  .name { font-size: 19px; font-weight: 700; font-feature-settings: 'palt' 1; letter-spacing: 0.02em; }
+  .plain { font-size: 14px; color: var(--muted); }
+  .count { font-size: 14px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+  .wait { color: var(--faint); font-weight: 400; }
+  .off .num, .off .name { color: var(--faint); }
+  .chev {
+    width: 10px;
+    height: 10px;
+    margin: 0 6px 4px;
+    border-right: 2px solid var(--ink-2);
+    border-bottom: 2px solid var(--ink-2);
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .fld[open] .chev { transform: rotate(-135deg); margin-bottom: -4px; }
+
+  .panel { padding: 4px 8px 26px calc(3.2em + 24px); background: var(--accent-tint); }
+  .panel-h { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .topics + .panel-h { margin-top: 22px; }
+  .topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+  .topic {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 16px 18px 18px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: inherit;
+    text-decoration: none;
+  }
+  a.topic:hover { border-color: var(--accent); }
+  a.topic:hover .t-name { color: var(--accent); text-decoration: underline; text-underline-offset: 0.22em; }
+  .t-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .t-name { font-size: 17px; font-weight: 700; font-feature-settings: 'palt' 1; }
+  .t-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .t-main-h { margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .t-main { font-size: 15px; color: var(--ink-2); }
+  .t-top + .t-main { margin-top: 6px; font-size: 14px; }
+  .tm, .t-rest { white-space: nowrap; }
+  .t-rest { margin-left: 0.6em; font-size: 13px; color: var(--muted); }
+  .topic.off, .topic.off .t-name { color: var(--faint); }
+
+  @media (max-width: 600px) {
+    .row { grid-template-columns: 2.4em 1fr auto; padding: 18px 4px; }
+    .row .count { grid-column: 2; grid-row: 2; }
+    .chev { grid-column: 3; grid-row: 1 / span 2; }
+    .off .row { grid-template-columns: 2.4em 1fr; }
+    .num { font-size: 18px; }
+    .name { font-size: 17px; }
+    .panel { padding: 4px 12px 20px; }
+  }
+</style>
