@@ -2,7 +2,8 @@
 // 「分野を選ぶ」の一覧（3つの学び方で共通）。
 // 分野を押すとその場で開き、細かい分野と、その中身の一部（主な用語・出てくる用語・教材名）が出る。
 // 細かい分野を押すと、その学習ページへ移る。
-import { getCatalog, labHref, topicHref, fieldAnchor, type ModeKey } from '../lib/catalog';
+import { getCatalog, labHref, topicHref, fieldAnchor, QUEST_TYPES, type ModeKey } from '../lib/catalog';
+import { questThumb } from '../lib/thumb';
 
 interface Props {
   mode: ModeKey;
@@ -62,6 +63,37 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
                     const p = preview(t);
                     const shown = p.items.slice(0, MAIN);
                     const rest = p.items.length - shown.length;
+                    // 謎解きは、サムネイルとゲームの名前を出す
+                    if (mode === 'nazo')
+                      return (
+                        <li>
+                          {n > 0 ? (
+                            <a class="topic game" href={topicHref(mode, u.no, t.slug)}>
+                              <span class="g-thumb" set:html={questThumb(t.quests[0])} />
+                              <span class="t-top">
+                                <span class="t-name phrase">{t.name}</span>
+                                <span class="t-count">{topicCountText(mode, t)}</span>
+                              </span>
+                              <span class="g-list">
+                                {t.quests.map((q) => (
+                                  <span class="g-title">
+                                    <span class="g-type">{QUEST_TYPES[q.type]}</span>
+                                    <span class="phrase">{q.title}</span>
+                                  </span>
+                                ))}
+                              </span>
+                            </a>
+                          ) : (
+                            <div class="topic game off" aria-disabled="true">
+                              <span class="g-thumb none" aria-hidden="true" />
+                              <span class="t-top">
+                                <span class="t-name phrase">{t.name}</span>
+                                <span class="t-count">準備中</span>
+                              </span>
+                            </div>
+                          )}
+                        </li>
+                      );
                     return (
                       <li>
                         {n > 0 ? (
@@ -188,7 +220,7 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
   }
   a.topic:hover { border-color: var(--accent); }
   a.topic:hover .t-name { color: var(--accent); text-decoration: underline; text-underline-offset: 0.22em; }
-  .t-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .t-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
   .t-name { font-size: 17px; font-weight: 700; font-feature-settings: 'palt' 1; }
   .t-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .t-main-h { margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -197,6 +229,18 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
   .tm, .t-rest { white-space: nowrap; }
   .t-rest { margin-left: 0.6em; font-size: 13px; color: var(--muted); }
   .topic.off, .topic.off .t-name { color: var(--faint); }
+
+  /* 謎解き：サムネイルつきのカード */
+  .game { padding-top: 0; overflow: hidden; }
+  .g-thumb { display: block; margin: 0 -18px 14px; aspect-ratio: 16 / 9; background: var(--bg-alt); border-bottom: 1px solid var(--line); }
+  .g-thumb :global(svg) { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .g-thumb :global(img) { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .g-thumb.none { background: repeating-linear-gradient(135deg, var(--bg-alt) 0 10px, #eef1f4 10px 20px); }
+  .game.off .g-thumb { opacity: 0.7; }
+  a.game:hover .g-thumb :global(svg), a.game:hover .g-thumb :global(img) { filter: brightness(1.06); }
+  .g-list { display: grid; gap: 4px; margin-top: 8px; }
+  .g-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 15px; font-weight: 700; color: var(--ink); }
+  .g-type { padding: 0 6px; border: 1px solid var(--accent); border-radius: 4px; font-size: 12px; font-weight: 700; color: var(--accent); white-space: nowrap; }
 
   @media (max-width: 600px) {
     .row { grid-template-columns: 2.4em 1fr auto; padding: 18px 4px; }

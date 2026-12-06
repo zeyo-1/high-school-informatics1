@@ -1,0 +1,5 @@
+node_modules
+out/
+# VRoid のモデルは作者本人だけが使えるもの（再配布禁止）。リポジトリに入れない
+models/*.vrm
+__pycache__/

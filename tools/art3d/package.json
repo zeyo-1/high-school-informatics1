@@ -1,0 +1,9 @@
+{
+  "name": "sawatte-art3d",
+  "private": true,
+  "description": "謎解き（作戦士と影の王）の3Dの絵を作る道具。サイトのビルドとは別。使い方は README.md",
+  "dependencies": {
+    "@pixiv/three-vrm": "3.6.1",
+    "three": "0.170.0"
+  }
+}

@@ -1,7 +1,7 @@
 ---
 // 謎解きで学ぶ：クエストを遊ぶページ（例：/nazo/play/recipe-and-three-keys/）
 import Base from '../../../layouts/Base.astro';
-import NovelPlayer from '../../../components/NovelPlayer.astro';
+import QuestPlayer from '../../../components/QuestPlayer.astro';
 import { getCatalog, topicHref, labHref } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
@@ -14,7 +14,9 @@ const quest = quests.find((q) => q.id === Astro.params.id)!;
 const topic = topicsOf(quest.unit).find((t) => t.name === quest.topic)!;
 
 // クエストに出てくる用語の説明とリンク
-const used = new Set(quest.chapters.flatMap((c) => c.steps.flatMap((s) => ('term' in s ? [s.term] : []))));
+const used = new Set(
+  quest.chapters.flatMap((c) => c.steps.flatMap((s) => ('term' in s ? [s.term] : 'learn' in s && s.learn ? [s.learn] : []))),
+);
 const terms = Object.fromEntries(
   termsOf(quest.unit)
     .filter((t) => used.has(t.term))
@@ -28,7 +30,7 @@ const next = [
 
 <Base title={`${quest.title}（謎解き）`} description={`謎解きで学ぶ：${quest.summary}`} current="nazo">
   <div class="play">
-    <NovelPlayer quest={quest} terms={terms} backHref={topicHref('nazo', quest.unit, topic.slug)} next={next} />
+    <QuestPlayer quest={quest} terms={terms} backHref={topicHref('nazo', quest.unit, topic.slug)} next={next} />
   </div>
 </Base>
 

@@ -1,0 +1,2134 @@
+---
+// 謎解きを遊ぶ部品。クエストのデータ（章とステップ）を1つずつ進める。
+//  - ノベル型：セリフ・選択問題・暗号・相談タイムなど
+//  - 脱出ゲーム型：上に加えて、部屋を見回す・部品を拾う・鍵を開ける・組み立てる（src/scripts/escape.ts）
+//  - 2人で1台：最初にニックネームを入れる。章が変わるときはアイキャッチ（小休憩）の画面
+//  - 相談タイムはタイマーつき（時間の前でも先に進める）。会話ログはいつでも見られる
+//  - クリア画面で、出てきた用語をすべて復習できる
+//  - ヒントとまちがいの数、かかった時間を数え、最後に「クリアの合言葉」を出す
+//  - 進み具合はこの端末の中だけに保存（どこにも送らない）
+import { spriteSvg, sceneSvg, SCENES, SPRITES, type SpriteName } from '../lib/pixel';
+import { ARTS, WALLS, BOARDS } from '../lib/art';
+import { art3dSrc, heroPoses, lookOf, sizeOf } from '../lib/art3d';
+import type { Quest } from '../lib/catalog';
+
+interface Props {
+  quest: Quest;
+  terms: Record<string, { desc: string; href: string }>;
+  backHref: string; // 終わるときに戻るページ
+  next: { label: string; href: string }[]; // クリア後に出すリンク
+}
+const { quest, terms, backHref, next } = Astro.props;
+// 脱出ゲーム型：このクエストで使う絵と、部屋・部品・組み立て台
+const usedArts = new Set<string>();
+for (const room of Object.values(quest.rooms)) for (const w of room.walls) for (const t of w.things) usedArts.add(t.art);
+for (const it of Object.values(quest.items)) usedArts.add(it.art);
+for (const sl of quest.board?.slots ?? []) for (const a of [sl.art, sl.done]) if (a) usedArts.add(a);
+const X = {
+  arts: Object.fromEntries([...usedArts].map((k) => [k, ARTS[k]])),
+  walls: Object.fromEntries(Object.values(quest.rooms).flatMap((r) => r.walls.map((w) => [w.bg, WALLS[w.bg]]))),
+  boards: quest.board ? { [quest.board.bg]: BOARDS[quest.board.bg] } : {},
+  items: quest.items,
+  rooms: quest.rooms,
+  board: quest.board,
+};
+// 絵：art: 3d のクエストは、ドット絵のかわりに 3D の絵（public/art3d/）を使う。h は舞台の高さに対する大きさ（%）
+const A3 = quest.art === '3d';
+const img3 = (name: string) => `<img class="a3" src="${art3dSrc(name)}" alt="" decoding="async">`;
+const castLook = (id: string) => lookOf(quest.cast[id].sprite, quest.cast[id].look);
+const castArt = (id: string, dark = false) => (A3 ? img3(castLook(id) + (dark ? '-dark' : '')) : spriteSvg(quest.cast[id].sprite as SpriteName, dark));
+const castSize = (id: string) => (A3 ? sizeOf(castLook(id)) : {});
+// 状態表示の顔（3D の絵は、tools/art3d で切りぬいた face-<名前>.webp）
+const faceArt = (look: string) => `<img src="${art3dSrc(`face-${look}`)}" alt="" decoding="async">`;
+const castFace = (id: string, dark = false) => (A3 ? faceArt(castLook(id) + (dark ? '-dark' : '')) : undefined);
+// 戦いの勇者の絵：かまえ・攻撃・受けたの3枚（3D の絵があるとき）
+const heroFight = (look: string) => {
+  const p = heroPoses(look);
+  return { svg: img3(p.svg), attack: 'attack' in p ? img3(p.attack) : undefined, hit: 'hit' in p ? img3(p.hit) : undefined, h: p.h };
+};
+const usedScenes = [...new Set(quest.chapters.flatMap((c) => c.steps.flatMap((st) => ('scene' in st ? [st.scene] : []))))];
+// RPG型：勇者（全身の絵があれば、それを使う）と、戦う動物（あやつられた色と、正気に戻った色）
+const heroCast = quest.hero ? quest.cast[quest.hero] : undefined;
+const heroSprite = heroCast ? ((`${heroCast.sprite}-battle` in SPRITES ? `${heroCast.sprite}-battle` : heroCast.sprite) as SpriteName) : undefined;
+const enemyIds = new Set<string>();
+const peopleIds = new Set<string>();
+for (const ch of quest.chapters)
+  for (const st of ch.steps)
+    if ('battle' in st) {
+      if (st.battle.enemy) enemyIds.add(st.battle.enemy);
+      for (const id of st.battle.share?.to ?? []) peopleIds.add(id);
+    }
+const battle = {
+  art: quest.art,
+  hero: heroCast && heroSprite ? { name: heroCast.name, ...(A3 ? heroFight(castLook(quest.hero!)) : { svg: spriteSvg(heroSprite) }), face: castFace(quest.hero!) } : null,
+  enemies: Object.fromEntries(
+    [...enemyIds].map((id) => [id, { name: quest.cast[id].name, normal: castArt(id), dark: castArt(id, true), face: castFace(id), faceDark: castFace(id, true), ...castSize(id) }]),
+  ),
+  people: Object.fromEntries([...peopleIds].map((id) => [id, { name: quest.cast[id].name, svg: castArt(id), ...castSize(id) }])),
+  acorn: A3 ? img3('acorn') : spriteSvg('acorn'),
+};
+const data = {
+  id: quest.id,
+  battle,
+  type: quest.type,
+  X,
+  title: quest.title,
+  subtitle: quest.subtitle ?? '',
+  minutes: quest.minutes,
+  password: quest.password,
+  art: quest.art,
+  cast: Object.fromEntries(Object.entries(quest.cast).map(([k, v]) => [k, { name: v.name, svg: castArt(k), ...castSize(k) }])),
+  scenes: A3
+    ? Object.fromEntries(usedScenes.map((k) => [k, `<img class="view-bg" src="${art3dSrc(`bg-${k}`)}" alt="" decoding="async">`]))
+    : Object.fromEntries(Object.keys(SCENES).map((k) => [k, sceneSvg(k as keyof typeof SCENES)])),
+  // 主人公を選べるとき：選んだ人の名前と絵（最初の人の名前が、お話の文に書いてある名前）
+  heroId: quest.hero ?? '',
+  heroes: (quest.heroes ?? []).map((h) => ({ name: h.name, note: h.note ?? '', svg: A3 ? img3(h.look) : quest.hero ? castArt(quest.hero) : '', face: A3 ? faceArt(h.look) : undefined, fight: A3 ? heroFight(h.look) : undefined, ...(A3 ? sizeOf(h.look) : {}) })),
+  chapters: quest.chapters,
+  terms,
+  backHref,
+  next,
+};
+---
+
+<div class:list={["game", { a3d: A3 }]} data-game>
+  <header class="bar">
+    <a class="bar-back" href={backHref}>終わる</a>
+    <p class="bar-title">{quest.title}</p>
+    <p class="bar-ch" data-ch-label></p>
+    <button type="button" class="bar-log bar-dbg" data-dbg-restart hidden>章を選ぶ</button>
+    <button type="button" class="bar-log" data-terms-open aria-haspopup="dialog" hidden>用語<span class="bar-new" data-terms-new hidden>NEW</span></button>
+    <button type="button" class="bar-log" data-log-open aria-haspopup="dialog" hidden>会話ログ</button>
+    <p class="bar-time" aria-label="かかった時間"><span data-time>0:00</span></p>
+  </header>
+
+  <div class="stage" data-stage>
+    <div class="bg" data-bg></div>
+    <div class="chars" data-chars></div>
+    <div class="hud-layer" data-hud></div>
+    <div class="timer" data-timer hidden aria-hidden="true">
+      <p class="timer-h" data-timer-h>相談タイム</p>
+      <div class="timer-c">
+        <svg viewBox="0 0 40 40"><circle class="t-bg" cx="20" cy="20" r="16"></circle><circle class="t-fg" data-timer-ring cx="20" cy="20" r="16"></circle></svg>
+        <span data-timer-n>45</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="box" data-box tabindex="0" aria-label="セリフ。押すと次へ進みます">
+    <p class="name" data-name hidden></p>
+    <p class="text" data-text aria-live="polite"></p>
+    <span class="more" data-more aria-hidden="true">▼</span>
+  </div>
+
+  <div class="side" data-side>
+    <div class="side-idle" data-side-idle>
+      <p class="si-ch" data-si-ch></p>
+      <div class="si-tw">
+        <p class="si-h">出てきた用語</p>
+        <ul class="si-terms" data-si-terms></ul>
+      </div>
+    </div>
+    <div class="panel" data-panel hidden></div>
+  </div>
+
+  <div class="screen" data-screen></div>
+
+  <!-- 章の終わりの「用語の復習」：ゲーム画面の手前に重ねる。どこを押しても次へ -->
+  <div class="term-ov" data-term-ov hidden></div>
+
+  <div class="log" data-log hidden role="dialog" aria-modal="true" aria-labelledby="log-h">
+    <div class="log-head">
+      <h2 id="log-h">会話ログ</h2>
+      <button type="button" class="g-btn sub" data-log-close>閉じる</button>
+    </div>
+    <ol class="log-list" data-log-list></ol>
+  </div>
+
+  <div class="log" data-terms hidden role="dialog" aria-modal="true" aria-labelledby="terms-h">
+    <div class="log-head">
+      <h2 id="terms-h">出てきた用語</h2>
+      <button type="button" class="g-btn sub" data-terms-close>閉じる</button>
+    </div>
+    <p class="tl-lead">用語を押すと、意味が出ます。</p>
+    <ul class="term-list" data-term-list></ul>
+  </div>
+
+  <noscript><p class="nojs">この謎解きを遊ぶには、JavaScript を有効にしてください。</p></noscript>
+  <script is:inline type="application/json" data-data set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />
+</div>
+
+<script>
+  import { createEscape, type EscapeData } from '../scripts/escape';
+  import { createBattle, type BattleData } from '../scripts/battle';
+  type Opt = { text: string; ok: boolean; reply: string };
+  type Step =
+    | { who?: string; text: string }
+    | { scene: string }
+    | { show: string[] }
+    | { choice: { q: string; hint?: string; options: Opt[] } }
+    | { caesar: { q: string; cipher: string; shift: number; plain: string; hint?: string; ok: string } }
+    | { check: { q: string; button: string; items: { label: string; body: string; result: string; ok: boolean }[] } }
+    | { talk: string; seconds?: number }
+    | { term: string };
+  type Data = {
+    id: string;
+    type: 'novel' | 'escape' | 'rpg';
+    X: EscapeData;
+    battle: BattleData;
+    title: string;
+    subtitle: string;
+    minutes: number;
+    password: string;
+    art: 'pixel' | '3d';
+    cast: Record<string, { name: string; svg: string; h?: number; lift?: number }>;
+    scenes: Record<string, string>;
+    heroId: string;
+    heroes: { name: string; note: string; svg: string; face?: string; fight?: { svg: string; attack?: string; hit?: string; h: number }; h?: number }[];
+    chapters: { title: string; steps: Step[] }[];
+    terms: Record<string, { desc: string; href: string }>;
+    backHref: string;
+    next: { label: string; href: string }[];
+  };
+
+  const KANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+  const decode = (s: string, n: number) =>
+    [...s].map((c) => (KANA.includes(c) ? KANA[(KANA.indexOf(c) - n + KANA.length * 10) % KANA.length] : c)).join('');
+
+  const root = document.querySelector<HTMLElement>('[data-game]');
+  if (root) {
+    const D: Data = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}');
+    const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const KEY = `sawatte.nazo.${D.id}`;
+    const store = {
+      get(): any {
+        try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; }
+      },
+      set(v: unknown) {
+        try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* 保存できなくても遊べる */ }
+      },
+      clear() {
+        try { localStorage.removeItem(KEY); } catch { /* なにもしない */ }
+      },
+    };
+
+    // ---- 状態 ----
+    const S = {
+      names: { A: 'Aさん', B: 'Bさん' } as { A: string; B: string },
+      ch: 0,
+      i: 0,
+      hints: 0,
+      mistakes: 0,
+      elapsed: 0, // 秒
+      shown: [] as string[],
+      flags: new Set<string>(), // 脱出ゲーム型のしるし（拾った部品・開けた鍵など）
+      scene: '', // いまの背景
+      room: '', // いまいる部屋と、向いている壁
+      wall: 0,
+      log: [] as { who?: string; text: string; kind: string }[], // 会話ログ
+      hero: 0, // 選んだ主人公（heroes の何番目か）
+    };
+    // 主人公を選ぶ：絵と名前をかえ、お話の文に書いてある最初の人の名前も、選んだ人の名前にする
+    const chaptersJson = JSON.stringify(D.chapters);
+    // 3D の絵は、はじめるときにまとめて読みこんでおく（戦いの途中で絵がおくれて出ないように）
+    const loaded: HTMLImageElement[] = [];
+    function preload() {
+      if (D.art !== '3d' || loaded.length) return;
+      for (const m of new Set(JSON.stringify(D).match(/[^"\\]+?\.webp/g) ?? [])) {
+        const im = new Image();
+        im.decoding = 'async';
+        im.src = m;
+        loaded.push(im);
+      }
+    }
+    function applyHero(i: number) {
+      const h = D.heroes[i] ?? D.heroes[0];
+      if (!h || !D.heroId) return;
+      S.hero = D.heroes.indexOf(h);
+      const from = D.heroes[0].name;
+      D.chapters = JSON.parse(h.name === from ? chaptersJson : chaptersJson.split(from).join(h.name));
+      D.cast[D.heroId] = { ...D.cast[D.heroId], name: h.name, svg: h.svg, h: h.h };
+      D.battle.hero = { ...(D.battle.hero ?? {}), name: h.name, svg: h.svg, h: h.h, ...(h.fight ?? {}), face: h.face };
+    }
+    const nameOf = (k: 'A' | 'B') => S.names[k];
+    // 名前は「〇〇さん」で書いてあるので、入力に「さん」がついていたら重ねない
+    const bare = (n: string) => n.replace(/さん$/, '');
+    const fill = (t: string) => t.replace(/\{A\}/g, bare(nameOf('A'))).replace(/\{B\}/g, bare(nameOf('B')));
+    // 文の中の ==プログラミングで大事な語句や文== は文字の色で強調、`作戦書の書き方` は等幅の文字で出す
+    // ==…== の中に `…` を書いてもよい（強調された作戦書の書き方）
+    function parts(src: string) {
+      const out: { t: string; em: boolean; ic: boolean }[] = [];
+      src.split(/(==.+?==)/g).forEach((seg) => {
+        if (!seg) return;
+        const em = seg.length > 4 && seg.startsWith('==') && seg.endsWith('==');
+        (em ? seg.slice(2, -2) : seg).split(/(`[^`]+`)/g).forEach((p) => {
+          if (!p) return;
+          const ic = p.length > 2 && p.startsWith('`') && p.endsWith('`');
+          out.push({ t: ic ? p.slice(1, -1) : p, em, ic });
+        });
+      });
+      return out;
+    }
+    /** 先頭から n 文字分（印は数えない）を HTML にする。n を書かないと全部 */
+    function richPart(src: string, n = Infinity) {
+      let out = '';
+      let left = n;
+      for (const p of parts(src)) {
+        if (left <= 0) break;
+        let h = esc(p.t.slice(0, left));
+        left -= p.t.length;
+        if (p.ic) h = `<code class="ic">${h}</code>`;
+        out += p.em ? `<mark class="em">${h}</mark>` : h;
+      }
+      return out;
+    }
+    const plainLen = (src: string) => parts(src).reduce((a, p) => a + p.t.length, 0);
+    const rich = (t: string) => richPart(fill(t));
+
+    // ---- タイマー ----
+    let timer: number | undefined;
+    const showTime = () => {
+      const m = Math.floor(S.elapsed / 60);
+      $('[data-time]').textContent = `${m}:${String(S.elapsed % 60).padStart(2, '0')}`;
+    };
+    const runTimer = (on: boolean) => {
+      clearInterval(timer);
+      if (on) timer = window.setInterval(() => { S.elapsed++; showTime(); }, 1000);
+    };
+
+    // ---- 画面の部品 ----
+    const screen = $('[data-screen]');
+    const panel = $('[data-panel]');
+    const box = $('[data-box]');
+    const nameEl = $('[data-name]');
+    const textEl = $('[data-text]');
+    const more = $('[data-more]');
+    // 脱出ゲーム型のしくみ（部屋・組み立て・仕分け）
+    const E = createEscape({
+      root,
+      bg: $('[data-bg]'),
+      panel,
+      S,
+      X: D.X,
+      esc,
+      fill,
+      reduce,
+      say: (who, text, kind = '') => say(who, text, kind),
+      openPanel: (html, scroll) => openPanel(html, scroll),
+      tapToGo: () => tapToGo(),
+    });
+    // RPG型のしくみ（作戦書どおりに戦う）
+    const BT = createBattle({
+      root,
+      bg: $('[data-bg]'),
+      hud: $('[data-hud]'),
+      panel,
+      S,
+      B: D.battle,
+      sceneSvg: () => D.scenes[S.scene] ?? '',
+      esc,
+      rich,
+      reduce,
+      say: (who, text, kind = '') => say(who, text, kind),
+      openPanel: (html, scroll) => openPanel(html, scroll),
+      tapToGo: () => tapToGo(),
+      next: () => {
+        if (typingNow()) finishTyping();
+        if (waiting === 'tap') done();
+      },
+    });
+    // 戦いを終えたら、背景をもとの絵にもどす
+    function leaveBattle() {
+      if (!BT.active()) return;
+      BT.leave();
+      setScene(S.scene);
+    }
+
+    function setScene(name: string, wall?: number) {
+      S.scene = name;
+      if (E.show(name, wall)) return; // 部屋や組み立て台
+      $('[data-bg]').innerHTML = D.scenes[name] ?? '';
+    }
+    function setChars(list: string[], speaker?: string) {
+      S.shown = list;
+      // 3D の絵：人数に合わせて横にならべ、大きさは絵ごとの h（舞台の高さに対する%）
+      const at = [[50], [32, 68], [22, 50, 78], [16, 39, 61, 84]][Math.min(list.length, 4) - 1] ?? [];
+      $('[data-chars]').innerHTML = list
+        .map((id, k) => {
+          const c = D.cast[id];
+          const dim = speaker && speaker !== id ? ' dim' : '';
+          const pos = D.art === '3d' ? ` style="left:${at[k] ?? 50}%;--h:${c.h ?? 30};--lift:${c.lift ?? 0}"` : '';
+          return `<figure class="ch${dim}" data-id="${id}"${pos}>${c.svg}<figcaption>${esc(c.name)}</figcaption></figure>`;
+        })
+        .join('');
+    }
+    function highlight(speaker?: string) {
+      root!.querySelectorAll<HTMLElement>('.ch').forEach((el) => el.classList.toggle('dim', !!speaker && el.dataset.id !== speaker));
+    }
+
+    // PC の右の列：問題などが出ていないときは、章の名前と、これまでに出てきた用語を出す
+    const wide = () => matchMedia('(min-width: 1000px)').matches;
+
+    // セリフを1文字ずつ出す（押すとすぐ全部出る）
+    let typing: number | undefined;
+    let full = '';
+    let typed = true; // 全部出しきったか
+    function say(who: string | undefined, text: string, kind: '' | 'ok' | 'ng' | 'q' = '') {
+      full = fill(text);
+      S.log.push({ who, text: full, kind });
+      box.className = `box ${kind}`;
+      if (who) {
+        nameEl.hidden = false;
+        nameEl.textContent = who;
+      } else nameEl.hidden = true;
+      clearInterval(typing);
+      if (reduce) {
+        textEl.innerHTML = richPart(full);
+        typed = true;
+        return;
+      }
+      let n = 0;
+      const len = plainLen(full);
+      typed = false;
+      textEl.innerHTML = '';
+      typing = window.setInterval(() => {
+        n += 2;
+        textEl.innerHTML = richPart(full, n);
+        if (n >= len) {
+          clearInterval(typing);
+          typed = true;
+        }
+      }, 28);
+    }
+    const typingNow = () => !typed;
+    const finishTyping = () => {
+      clearInterval(typing);
+      textEl.innerHTML = richPart(full);
+      typed = true;
+    };
+
+    // ---- 進め方 ----
+    // line：セリフ表示中　panel：問題に答えている途中　tap：正解したあと（画面を押すと次へ）
+    let waiting: 'line' | 'panel' | 'tap' | 'none' = 'none';
+    const setWait = (w: typeof waiting) => {
+      waiting = w;
+      root!.dataset.wait = w;
+    };
+    function advanceLine() {
+      if (waiting !== 'line' && waiting !== 'tap') return;
+      if (typingNow()) return finishTyping();
+      if (waiting === 'tap' || !termOv.hidden) return done();
+      S.i++;
+      run();
+    }
+    // ゲーム画面（舞台・セリフ枠・問題の欄）のどこを押しても次へ。ボタンやリンクは除く
+    root.addEventListener('click', (e) => {
+      if (waiting !== 'line' && waiting !== 'tap') return;
+      const t = e.target as HTMLElement;
+      if (!t.closest('[data-stage], [data-box], [data-panel], [data-term-ov]')) return;
+      if (t.closest('a, input, textarea, select, button:not(:disabled)')) return;
+      advanceLine();
+    });
+    box.addEventListener('keydown', (e) => {
+      if (e.target !== box) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceLine();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if ((waiting !== 'line' && waiting !== 'tap') || !logBox.hidden || !termsBox.hidden) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, button, a, [data-box]')) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        advanceLine();
+      }
+    });
+
+    // ---- 会話ログ ----
+    const logBox = $('[data-log]');
+    const logOpen = $<HTMLButtonElement>('[data-log-open]');
+    const logList = $('[data-log-list]');
+    function openLog() {
+      logList.innerHTML = S.log.length
+        ? S.log
+            .map((e) =>
+              e.kind === 'ch'
+                ? `<li class="lg-ch">${esc(e.text)}</li>`
+                : `<li class="lg ${e.kind}">${e.who ? `<span class="lg-who">${esc(e.who)}</span>` : ''}<span class="lg-text">${richPart(e.text)}</span></li>`,
+            )
+            .join('')
+        : '<li class="lg-empty">まだ会話はありません。</li>';
+      logBox.hidden = false;
+      logList.scrollTop = logList.scrollHeight;
+      $<HTMLButtonElement>('[data-log-close]').focus();
+    }
+    function closeLog() {
+      logBox.hidden = true;
+      logOpen.focus();
+    }
+    logOpen.addEventListener('click', openLog);
+    $('[data-log-close]').addEventListener('click', closeLog);
+    logBox.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLog();
+    });
+
+    // ---- 出てきた用語 ----
+    // セリフで新しい用語が出てきたら、PC は右の列、スマホはゲーム画面の下に、意味を見るボタンを並べる。
+    // 上のバーの「用語」は、まず一覧だけを出し、押した用語の意味を見せる
+    const termsBox = $('[data-terms]');
+    const termOv = $('[data-term-ov]');
+    const termsOpen = $<HTMLButtonElement>('[data-terms-open]');
+    const termList = $('[data-term-list]');
+    const siTerms = $('[data-si-terms]');
+    const learned: string[] = [];
+    const unseen = new Set<string>(); // まだ意味を見ていない用語
+    const siOpen = new Set<string>(); // 右の列（スマホは下）で開いている用語
+    const tlOpen = new Set<string>(); // 「用語」の画面で開いている用語
+    const termLink = (t: string) =>
+      D.terms[t] ? `<a class="tl-a" href="${D.terms[t].href}" target="_blank" rel="noopener">用語集で見る（新しいタブ）</a>` : '';
+    const newMark = (t: string) => (unseen.has(t) ? '<span class="t-new">NEW</span>' : '');
+    function learn(t: string, seen = false) {
+      if (!learned.includes(t)) {
+        learned.push(t);
+        if (!seen) unseen.add(t);
+      }
+      if (seen) unseen.delete(t);
+      drawTerms();
+    }
+    // 用語のボタンの一覧（押すと、その下に意味が開く）
+    const termItems = (open: Set<string>) =>
+      learned
+        .map((t, k) => {
+          const o = open.has(t);
+          return `<li class="si-term">
+            <button type="button" class="si-t" data-t="${k}" aria-expanded="${o}"><span>${esc(t)}</span>${newMark(t)}<span class="si-t-m" aria-hidden="true">${o ? '閉じる' : '意味を見る'}</span></button>
+            <div class="si-td"${o ? '' : ' hidden'}><p>${esc(D.terms[t]?.desc ?? '')}</p>${termLink(t)}</div>
+          </li>`;
+        })
+        .join('');
+    function drawTerms() {
+      termsOpen.hidden = !learned.length;
+      $('[data-terms-new]').hidden = !unseen.size;
+      root!.classList.toggle('has-terms', learned.length > 0);
+      siTerms.innerHTML = termItems(siOpen);
+      if (!termsBox.hidden) termList.innerHTML = termItems(tlOpen);
+    }
+    function wireTermList(list: HTMLElement, open: Set<string>) {
+      list.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('[data-t]');
+        if (!b) return;
+        const t = learned[Number(b.dataset.t)];
+        if (open.has(t)) open.delete(t);
+        else open.add(t);
+        unseen.delete(t);
+        drawTerms();
+        list.querySelector<HTMLElement>(`[data-t="${b.dataset.t}"]`)?.focus();
+      });
+    }
+    wireTermList(siTerms, siOpen);
+    wireTermList(termList, tlOpen);
+    let termsFrom: HTMLElement | null = null;
+    function openTerms() {
+      termsFrom = document.activeElement as HTMLElement | null;
+      tlOpen.clear();
+      termsBox.hidden = false;
+      drawTerms();
+      termList.scrollTop = 0;
+      $<HTMLButtonElement>('[data-terms-close]').focus();
+    }
+    function closeTerms() {
+      termsBox.hidden = true;
+      (termsFrom && document.contains(termsFrom) ? termsFrom : termsOpen).focus({ preventScroll: true });
+    }
+    termsOpen.addEventListener('click', () => openTerms());
+    $('[data-terms-close]').addEventListener('click', closeTerms);
+    termsBox.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeTerms();
+    });
+    drawTerms();
+
+    // ---- 相談タイムのタイマー ----
+    const timerEl = $('[data-timer]');
+    let talkTick: number | undefined;
+    let talkLeft = 0;
+    let talkPaused = false;
+    function stopTalkTimer() {
+      clearInterval(talkTick);
+      timerEl.hidden = true;
+      timerEl.classList.remove('over', 'paused');
+      talkPaused = false;
+    }
+    // 一時停止（もう一度押すと再開）
+    function setTalkPaused(p: boolean) {
+      if (timerEl.hidden || timerEl.classList.contains('over')) return;
+      talkPaused = p;
+      timerEl.classList.toggle('paused', p);
+      $('[data-timer-h]').textContent = p ? '一時停止中' : '相談タイム';
+      panel.querySelector('.talk')?.classList.toggle('paused', p);
+      const t = panel.querySelector('[data-talk-t]');
+      if (t) t.textContent = p ? '一時停止中' : `のこり ${talkLeft}秒`;
+      const b = panel.querySelector<HTMLButtonElement>('[data-pause]');
+      if (b) {
+        b.textContent = p ? '再開する' : '一時停止';
+        b.setAttribute('aria-pressed', String(p));
+      }
+    }
+    timerEl.addEventListener('click', () => setTalkPaused(!talkPaused));
+    function startTalkTimer(total: number) {
+      let left = total;
+      talkLeft = total;
+      talkPaused = false;
+      timerEl.classList.remove('paused');
+      $('[data-timer-h]').textContent = '相談タイム';
+      const ring = root!.querySelector<SVGCircleElement>('[data-timer-ring]')!;
+      const C = 2 * Math.PI * 16;
+      ring.style.strokeDasharray = String(C);
+      const draw = () => {
+        $('[data-timer-n]').textContent = String(left);
+        ring.style.strokeDashoffset = String(C * (1 - left / total));
+        const t = panel.querySelector('[data-talk-t]');
+        if (t) t.textContent = `のこり ${left}秒`;
+        const n = panel.querySelector('[data-talk-n]');
+        if (n) n.textContent = String(left);
+        const r = panel.querySelector<SVGCircleElement>('[data-talk-ring]');
+        if (r) {
+          r.style.strokeDasharray = String(C);
+          r.style.strokeDashoffset = String(C * (1 - left / total));
+        }
+      };
+      timerEl.hidden = false;
+      timerEl.classList.remove('over');
+      draw();
+      clearInterval(talkTick);
+      talkTick = window.setInterval(() => {
+        if (talkPaused) return;
+        left = Math.max(0, left - 1);
+        talkLeft = left;
+        draw();
+        if (left === 0) {
+          clearInterval(talkTick);
+          panel.querySelector('[data-pause]')?.remove();
+          timerEl.classList.add('over');
+          panel.querySelector('.talk')?.classList.add('over');
+          const t = panel.querySelector('[data-talk-t]');
+          if (t) t.textContent = '時間です';
+          const note = panel.querySelector('[data-talk-note]');
+          if (note) note.textContent = '時間になりました。話し合ったことを確かめてから、先へ進もう。';
+          panel.querySelector('.p-actions .primary')?.classList.add('pulse');
+        }
+      }, 1000);
+    }
+
+    function openPanel(html: string, scroll = true) {
+      panel.innerHTML = html;
+      panel.hidden = false;
+      panel.scrollTop = 0;
+      root!.classList.add('has-panel');
+      setWait('panel');
+      more.hidden = true;
+      // PC では右の列に出るので、ページは動かさない
+      if (scroll && !wide()) requestAnimationFrame(() => panel.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }));
+    }
+    function closePanel() {
+      termOv.hidden = true;
+      termOv.innerHTML = '';
+      panel.hidden = true;
+      panel.innerHTML = '';
+      root!.classList.remove('has-panel');
+    }
+    // タイトル・章・クリアの画面を出す／しまう
+    function showScreen(html: string) {
+      screen.innerHTML = html;
+      screen.hidden = false;
+      root!.classList.add('on-screen');
+      root!.scrollIntoView({ block: 'start' });
+    }
+    function hideScreen() {
+      screen.hidden = true;
+      root!.classList.remove('on-screen');
+    }
+    // タイトル画面では、戦う動物や分ける相手は出さない（出てくるまでのお楽しみ）
+    const sideIds = new Set([...Object.keys(D.battle.enemies), ...Object.keys(D.battle.people)]);
+    const castRow = (mainOnly = false) =>
+      `<div class="cast" aria-hidden="true">${Object.entries(D.cast)
+        .filter(([id]) => !mainOnly || !sideIds.has(id))
+        .map(([, c]) => `<figure>${c.svg}<figcaption>${esc(c.name)}</figcaption></figure>`)
+        .join('')}</div>`;
+    function done() {
+      stopTalkTimer();
+      E.leave();
+      leaveBattle();
+      closePanel();
+      S.i++;
+      run();
+    }
+    // 「次へ」ボタンを出して、押したら次のステップへ
+    function nextButton(label = '次へ') {
+      const wrap = document.createElement('div');
+      wrap.className = 'p-actions';
+      wrap.innerHTML = `<button type="button" class="g-btn primary">${label}</button>`;
+      panel.appendChild(wrap);
+      const b = wrap.querySelector('button')!;
+      b.addEventListener('click', done);
+      b.focus();
+    }
+    // 正解したあと：ボタンは出さず、画面を押すと次へ進む
+    function tapToGo() {
+      const p = document.createElement('p');
+      p.className = 'p-tap';
+      p.innerHTML = '<span class="p-tap-m" aria-hidden="true">▼</span>画面を押すと、次へ進みます';
+      panel.appendChild(p);
+      if (wide()) requestAnimationFrame(() => p.scrollIntoView({ block: 'nearest' }));
+      more.hidden = false;
+      box.focus({ preventScroll: true });
+      // 答えを選んだときのクリックで、そのまま進んでしまわないように少し待つ
+      setTimeout(() => setWait('tap'), 0);
+    }
+    function hintButton(hint?: string) {
+      if (!hint) return '';
+      return `<div class="p-hint"><button type="button" class="g-btn sub" data-hint>ヒントを見る</button><p class="hint-text" data-hint-text hidden>${rich(hint)}</p></div>`;
+    }
+    function wireHint() {
+      const b = panel.querySelector<HTMLButtonElement>('[data-hint]');
+      if (!b) return;
+      b.addEventListener('click', () => {
+        panel.querySelector<HTMLElement>('[data-hint-text]')!.hidden = false;
+        b.disabled = true;
+        S.hints++;
+      });
+    }
+
+    function run() {
+      const chapter = D.chapters[S.ch];
+      if (!chapter) return finish();
+      if (S.i >= chapter.steps.length) {
+        S.ch++;
+        S.i = 0;
+        return S.ch < D.chapters.length ? chapterScreen() : finish();
+      }
+      const st = chapter.steps[S.i] as any;
+
+      if ('scene' in st) {
+        setScene(st.scene, st.wall);
+        S.i++;
+        return run();
+      }
+      if ('set' in st) {
+        S.flags.add(st.set);
+        E.draw();
+        S.i++;
+        return run();
+      }
+      if ('show' in st) {
+        setChars(st.show);
+        S.i++;
+        return run();
+      }
+      if ('text' in st) {
+        const who = st.who ? D.cast[st.who]?.name : undefined;
+        highlight(st.who);
+        say(who, st.text);
+        if (st.learn) learn(st.learn);
+        setWait('line');
+        more.hidden = false;
+        box.focus({ preventScroll: true });
+        return;
+      }
+
+      highlight(undefined);
+      if ('battle' in st) return BT.start(st.battle);
+      if ('room' in st) return E.room(st);
+      if ('build' in st) return E.build(st);
+      if ('sort' in st) return E.sort(st);
+      if ('choice' in st) {
+        const c = st.choice;
+        say('問題', c.q, 'q');
+        openPanel(
+          `<div class="opts">${c.options
+            .map((o: Opt, k: number) => `<button type="button" class="opt" data-k="${k}"><span class="opt-k">${'ABCDEF'[k]}</span><span>${rich(o.text)}</span></button>`)
+            .join('')}</div>${hintButton(c.hint)}`,
+        );
+        wireHint();
+        panel.querySelectorAll<HTMLButtonElement>('.opt').forEach((b) =>
+          b.addEventListener('click', () => {
+            const o: Opt = c.options[Number(b.dataset.k)];
+            if (o.ok) {
+              b.classList.add('ok');
+              panel.querySelectorAll<HTMLButtonElement>('.opt').forEach((x) => (x.disabled = true));
+              say('正解！', o.reply, 'ok');
+              panel.querySelector('.p-hint')?.remove();
+              tapToGo();
+            } else {
+              b.classList.add('ng');
+              b.disabled = true;
+              S.mistakes++;
+              say('ざんねん', o.reply, 'ng');
+            }
+          }),
+        );
+        return;
+      }
+
+      if ('caesar' in st) {
+        const c = st.caesar;
+        let n = 0;
+        say('問題', c.q, 'q');
+        openPanel(`
+          <div class="cz">
+            <p class="cz-h">暗号文</p>
+            <p class="tiles">${[...c.cipher].map((x: string) => `<span>${esc(x)}</span>`).join('')}</p>
+            <div class="cz-ctl">
+              <button type="button" class="g-btn sub sq" data-minus aria-label="1つ減らす">−</button>
+              <p class="cz-n"><span>前に</span><strong data-n>0</strong><span>文字もどす</span></p>
+              <button type="button" class="g-btn sub sq" data-plus aria-label="1つ増やす">＋</button>
+            </div>
+            <p class="cz-h">読んだ文</p>
+            <p class="tiles out" data-out aria-live="polite"></p>
+            <p class="cz-strip-h" aria-hidden="true">五十音の順（ア→ン、ンの次はアにもどる）</p>
+            <p class="cz-strip" aria-hidden="true">${KANA}</p>
+          </div>
+          <div class="p-actions"><button type="button" class="g-btn primary" data-decide>この数で決定</button></div>
+          ${hintButton(c.hint)}`);
+        wireHint();
+        const out = panel.querySelector<HTMLElement>('[data-out]')!;
+        const draw = () => {
+          panel.querySelector('[data-n]')!.textContent = String(n);
+          out.innerHTML = [...decode(c.cipher, n)].map((x) => `<span>${esc(x)}</span>`).join('');
+        };
+        draw();
+        panel.querySelector('[data-minus]')!.addEventListener('click', () => { n = Math.max(0, n - 1); draw(); });
+        panel.querySelector('[data-plus]')!.addEventListener('click', () => { n = Math.min(10, n + 1); draw(); });
+        panel.querySelector('[data-decide]')!.addEventListener('click', () => {
+          if (n === c.shift) {
+            out.classList.add('ok');
+            panel.querySelectorAll<HTMLButtonElement>('button').forEach((x) => (x.disabled = true));
+            panel.querySelector('.p-actions')?.remove();
+            panel.querySelector('.p-hint')?.remove();
+            say('正解！', c.ok, 'ok');
+            tapToGo();
+          } else {
+            S.mistakes++;
+            say('ざんねん', `「${decode(c.cipher, n)}」……まだしっくりこないね。ほかの数も試してみよう。`, 'ng');
+          }
+        });
+        return;
+      }
+
+      if ('check' in st) {
+        const c = st.check;
+        say('問題', c.q, 'q');
+        openPanel(
+          `<div class="letters">${c.items
+            .map(
+              (it: any, k: number) => `
+            <div class="letter">
+              <p class="l-label">${esc(it.label)}</p>
+              <p class="l-body">${rich(it.body)}</p>
+              <button type="button" class="g-btn sub" data-k="${k}">${esc(c.button)}</button>
+              <p class="l-result ${it.ok ? 'ok' : 'ng'}" data-r="${k}" hidden><span class="l-mark">${it.ok ? '◯' : '×'}</span>${esc(it.result)}</p>
+            </div>`,
+            )
+            .join('')}</div>`,
+        );
+        const seen = new Set<number>();
+        panel.querySelectorAll<HTMLButtonElement>('.letter button').forEach((b) =>
+          b.addEventListener('click', () => {
+            const k = Number(b.dataset.k);
+            panel.querySelector<HTMLElement>(`[data-r="${k}"]`)!.hidden = false;
+            b.remove();
+            seen.add(k);
+            if (seen.size === c.items.length) tapToGo();
+          }),
+        );
+        return;
+      }
+
+      if ('talk' in st) {
+        say('相談タイム', st.talk, 'q');
+        openPanel(`
+          <div class="talk">
+            <div class="talk-ring" aria-hidden="true">
+              <svg viewBox="0 0 40 40"><circle class="t-bg" cx="20" cy="20" r="16"></circle><circle class="t-fg" data-talk-ring cx="20" cy="20" r="16"></circle></svg>
+              <span data-talk-n></span>
+            </div>
+            <div class="talk-body">
+              <p class="talk-h"><span>相談タイム</span><span class="talk-t" data-talk-t aria-live="off"></span></p>
+              <p class="talk-q">${rich(st.talk)}</p>
+              <p class="talk-note" data-talk-note>2人で話し合おう。話し合えたら、時間になる前でも先に進めます。</p>
+            </div>
+          </div>`);
+        startTalkTimer(st.seconds ?? 45);
+        nextButton('話し合えた（先へ進む）');
+        const pause = document.createElement('button');
+        pause.type = 'button';
+        pause.className = 'g-btn sub';
+        pause.dataset.pause = '';
+        pause.setAttribute('aria-pressed', 'false');
+        pause.textContent = '一時停止';
+        pause.addEventListener('click', () => setTalkPaused(!talkPaused));
+        panel.querySelector('.p-actions')!.prepend(pause);
+        return;
+      }
+
+      if ('term' in st) {
+        const t = D.terms[st.term];
+        // 続けて出す用語の、何枚目か
+        const steps = D.chapters[S.ch].steps as any[];
+        let a = S.i;
+        while (a > 0 && 'term' in steps[a - 1]) a--;
+        let z = S.i;
+        while (z + 1 < steps.length && 'term' in steps[z + 1]) z++;
+        say('用語の復習', `「${st.term}」を覚えよう。`, 'q');
+        finishTyping();
+        learn(st.term, true);
+        termOv.innerHTML = `
+          <div class="tov-card term" role="group" aria-labelledby="tov-w">
+            <p class="tov-h"><span>用語の復習</span><span>${S.i - a + 1} / ${z - a + 1}</span></p>
+            <p class="tov-w" id="tov-w">${esc(st.term)}</p>
+            <p class="tov-d">${esc(t?.desc ?? '')}</p>
+            ${t ? `<a class="tov-a" href="${t.href}" target="_blank" rel="noopener">用語集で見る（新しいタブ）</a>` : ''}
+            <div class="p-actions"><button type="button" class="g-btn primary" data-tov-next>${S.i < z ? '次の用語へ' : '次へ'}</button></div>
+            <p class="tov-tap"><span aria-hidden="true">▼ </span>画面のどこを押しても、次へ進みます</p>
+          </div>`;
+        termOv.style.top = `${$('.bar').offsetHeight}px`;
+        termOv.hidden = false;
+        more.hidden = true;
+        termOv.querySelector<HTMLElement>('[data-tov-next]')!.addEventListener('click', done);
+        termOv.querySelector<HTMLElement>('[data-tov-next]')!.focus({ preventScroll: true });
+        // この画面を出したクリックは、もう根元まで届いているので、すぐ「押すと次へ」にしてよい
+        setWait('tap');
+        return;
+      }
+    }
+
+    // ---- 章のはじめ：アイキャッチ（小休憩の画面） ----
+    function sceneFor(ch: number): { scene: string; wall?: number } {
+      // この章の最初の背景。なければ、それまでの章の最後の背景
+      const own = (D.chapters[ch].steps as any[]).find((x) => 'scene' in x);
+      if (own) return own;
+      let last = { scene: '' } as { scene: string; wall?: number };
+      for (let c = 0; c < ch; c++) for (const x of D.chapters[c].steps as any[]) if ('scene' in x) last = x;
+      return last;
+    }
+    const sceneArtOf = (x: { scene: string; wall?: number }) => E.sceneArt(x.scene, x.wall) ?? D.scenes[x.scene] ?? '';
+    function chapterScreen() {
+      runTimer(false);
+      setWait('none');
+      E.leave();
+      leaveBattle();
+      closePanel();
+      store.set({ ch: S.ch, names: S.names, hints: S.hints, mistakes: S.mistakes, elapsed: S.elapsed, flags: [...S.flags], hero: S.hero });
+      const chap = D.chapters[S.ch];
+      const total = D.chapters.length;
+      $('[data-ch-label]').textContent = `第${S.ch + 1}章／全${total}章`;
+      S.log.push({ text: `第${S.ch + 1}章　${chap.title}`, kind: 'ch' });
+      $('[data-si-ch]').textContent = `第${S.ch + 1}章　${chap.title}`;
+      const ids = [...new Set((chap.steps as any[]).flatMap((x) => ('show' in x ? x.show : [])))] as string[];
+      const first = S.ch === 0;
+      showScreen(`
+        <div class="eye">
+          <div class="eye-art" aria-hidden="true">${sceneArtOf(sceneFor(S.ch))}</div>
+          <div class="eye-card">
+            ${first ? '' : `<p class="eye-done">第${S.ch}章 クリア！</p>`}
+            <p class="eye-no">第${S.ch + 1}章</p>
+            <h2 class="eye-title">${esc(chap.title)}</h2>
+            <p class="eye-dots" role="img" aria-label="全${total}章のうち、${S.ch + 1}章め">${D.chapters
+              .map((_, k) => `<span class="${k < S.ch ? 'done' : k === S.ch ? 'now' : ''}"></span>`)
+              .join('')}</p>
+            ${ids.length ? `<div class="eye-cast" aria-hidden="true">${ids.map((id) => `<figure>${D.cast[id].svg}<figcaption>${esc(D.cast[id].name)}</figcaption></figure>`).join('')}</div>` : ''}
+            ${first ? '' : '<p class="eye-rest">ひと息ついたら、つづけよう。</p>'}
+            <button type="button" class="g-btn primary big" data-go>${first ? 'はじめる' : 'つづける'}</button>
+          </div>
+        </div>`);
+      const go = screen.querySelector<HTMLButtonElement>('[data-go]')!;
+      go.focus();
+      go.addEventListener('click', () => {
+        hideScreen();
+        logOpen.hidden = false;
+        runTimer(true);
+        S.i = 0;
+        run();
+      });
+    }
+
+    // ---- クリア ----
+    function finish() {
+      runTimer(false);
+      setWait('none');
+      E.leave();
+      leaveBattle();
+      closePanel();
+      store.clear();
+      const m = Math.floor(S.elapsed / 60);
+      const sec = S.elapsed % 60;
+      // クエストに出てくる用語をすべて（途中の章から始めても全部）
+      const all = [...new Set(D.chapters.flatMap((c) => (c.steps as any[]).flatMap((x) => ('term' in x ? [x.term] : []))))] as string[];
+      const review = all
+        .map(
+          (t, k) => `
+          <li class="rv">
+            <p class="rv-w">${esc(t)}</p>
+            <p class="rv-d" data-rv="${k}" hidden>${esc(D.terms[t]?.desc ?? '')}</p>
+            <p class="rv-act">
+              <button type="button" class="g-btn sub sm" data-rv-btn="${k}" aria-expanded="false">意味を見る</button>
+              ${D.terms[t] ? `<a href="${D.terms[t].href}">用語集で見る</a>` : ''}
+            </p>
+          </li>`,
+        )
+        .join('');
+      showScreen(`
+        <div class="sc clear">
+          ${castRow()}
+          <p class="sc-kicker">クエストクリア</p>
+          <h2 class="sc-title">${esc(D.title)}</h2>
+          <div class="pw"><p class="pw-h">クリアの合言葉</p><p class="pw-w">${esc(D.password)}</p><p class="pw-n">先生に、この画面を見せよう。</p></div>
+          <dl class="stats">
+            <div><dt>かかった時間</dt><dd>${m}分${String(sec).padStart(2, '0')}秒</dd></div>
+            <div><dt>ヒント</dt><dd>${S.hints}回</dd></div>
+            <div><dt>まちがい</dt><dd>${S.mistakes}回</dd></div>
+          </dl>
+          <p class="sc-sub">${esc(bare(nameOf('A')))}さん・${esc(bare(nameOf('B')))}さん</p>
+          ${
+            all.length
+              ? `<section class="review" aria-labelledby="rv-h">
+                  <div class="rv-head"><h3 id="rv-h">用語の復習（${all.length}語）</h3><button type="button" class="g-btn sub sm" data-rv-all aria-pressed="false">すべての意味を見る</button></div>
+                  <p class="rv-note">用語を見て意味を思い出してから、「意味を見る」で確かめよう。</p>
+                  <ol class="rv-list">${review}</ol>
+                </section>`
+              : ''
+          }
+          ${D.next.length ? `<p class="sc-h">続けて学ぶ</p><p class="next-links">${D.next.map((x) => `<a href="${x.href}">${esc(x.label)}</a>`).join('')}</p>` : ''}
+          <div class="sc-actions"><button type="button" class="g-btn sub" data-again>もう一度遊ぶ</button><a class="g-btn sub" href="${D.backHref}">一覧に戻る</a></div>
+        </div>`);
+      screen.querySelector<HTMLButtonElement>('[data-again]')!.addEventListener('click', () => location.reload());
+      const setRv = (k: string, open: boolean) => {
+        screen.querySelector<HTMLElement>(`[data-rv="${k}"]`)!.hidden = !open;
+        const b = screen.querySelector<HTMLButtonElement>(`[data-rv-btn="${k}"]`)!;
+        b.textContent = open ? '意味を隠す' : '意味を見る';
+        b.setAttribute('aria-expanded', String(open));
+      };
+      screen.querySelectorAll<HTMLButtonElement>('[data-rv-btn]').forEach((b) =>
+        b.addEventListener('click', () => setRv(b.dataset.rvBtn!, b.getAttribute('aria-expanded') !== 'true')),
+      );
+      screen.querySelector<HTMLButtonElement>('[data-rv-all]')?.addEventListener('click', (e) => {
+        const b = e.currentTarget as HTMLButtonElement;
+        const open = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', String(open));
+        b.textContent = open ? 'すべての意味を隠す' : 'すべての意味を見る';
+        screen.querySelectorAll<HTMLButtonElement>('[data-rv-btn]').forEach((x) => setRv(x.dataset.rvBtn!, open));
+      });
+    }
+
+    // ---- デバッグ用：?debug（または #debug）をつけると、タイトル画面で章を選んで始められる ----
+    // 試作ページでは <html data-debug="1"> にして、いつも使えるようにしている
+    const debug =
+      document.documentElement.dataset.debug === '1' || new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
+    if (debug) {
+      const b = $<HTMLButtonElement>('[data-dbg-restart]');
+      b.hidden = false;
+      // タイトル画面に戻る（読みこみ直して、はじめの状態にもどす）
+      b.addEventListener('click', () => location.reload());
+    }
+
+    // ---- タイトル画面 ----
+    function titleScreen() {
+      const saved = store.get();
+      const param = Number(new URLSearchParams(location.search).get('chapter'));
+      const startCh = Number.isInteger(param) && param >= 1 && param <= D.chapters.length ? param - 1 : 0;
+      const dbgList = debug
+        ? `<div class="dbg">
+            <p class="dbg-h">デバッグ用：章を選んではじめる</p>
+            <div class="dbg-list">${D.chapters
+              .map((c: any, i: number) => `<button type="button" class="g-btn sub" data-start-ch="${i}">第${i + 1}章　${esc(c.title)}</button>`)
+              .join('')}</div>
+          </div>`
+        : '';
+      $('[data-ch-label]').textContent = '';
+      const first = D.chapters[0].steps.find((s: any) => 'scene' in s) as any;
+      setScene(first?.scene ?? '', first?.wall);
+      const heroPick = D.heroes.length
+        ? `<fieldset class="heroes">
+            <legend>主人公をえらぼう</legend>
+            <p class="heroes-note">どちらを選んでも、お話と問題は同じです。</p>
+            <div class="heroes-list">${D.heroes
+              .map(
+                (h, i) => `<label class="hero-pick"><input type="radio" name="hero" value="${i}"${i === (saved?.hero ?? 0) ? ' checked' : ''}>
+                  <span class="hp-card"><span class="hp-img">${h.svg}</span><span class="hp-name">${esc(h.name)}</span>${h.note ? `<span class="hp-note">${esc(h.note)}</span>` : ''}</span></label>`,
+              )
+              .join('')}</div>
+          </fieldset>`
+        : '';
+      showScreen(`
+        <div class="sc">
+          ${D.heroes.length ? '' : castRow(true)}
+          <p class="sc-kicker">謎解きで学ぶ</p>
+          <h2 class="sc-title">${esc(D.title)}</h2>
+          ${D.subtitle ? `<p class="sc-sub">${esc(D.subtitle)}</p>` : ''}
+          <p class="sc-p">2人で1台の画面を見ながら、相談して謎を解いていきます。目安は約${D.minutes}分です。</p>
+          <form class="names" data-names>
+            ${heroPick}
+            <label><span>1人目のニックネーム</span><input name="A" maxlength="10" placeholder="Aさん" autocomplete="off"></label>
+            <label><span>2人目のニックネーム</span><input name="B" maxlength="10" placeholder="Bさん" autocomplete="off"></label>
+            <p class="names-note">名前やニックネームは、この画面の中だけで使います。どこにも送りません。1人で遊ぶときは空欄のままで大丈夫です。</p>
+            <div class="sc-actions">
+              <button type="submit" class="g-btn primary big">${startCh ? `第${startCh + 1}章からはじめる` : 'はじめる'}</button>
+              ${saved && !startCh ? `<button type="button" class="g-btn sub big" data-resume>続きから（第${saved.ch + 1}章）</button>` : ''}
+            </div>
+            ${dbgList}
+          </form>
+        </div>`);
+      const form = screen.querySelector<HTMLFormElement>('[data-names]')!;
+      // ch 章目（0から）から始める
+      const begin = (ch: number) => {
+        const fd = new FormData(form);
+        const a = String(fd.get('A') || '').trim();
+        const b = String(fd.get('B') || '').trim();
+        S.names = { A: a ? (a.endsWith('さん') ? a : `${a}さん`) : 'Aさん', B: b ? (b.endsWith('さん') ? b : `${b}さん`) : 'Bさん' };
+        applyHero(Number(fd.get('hero') ?? 0));
+        preload();
+        S.ch = ch;
+        if (ch) {
+          // 途中の章から始めるときは、それまでの背景とキャラ、拾った部品などをそろえる
+          for (let c = 0; c < ch; c++)
+            for (const s of D.chapters[c].steps as any[]) {
+              E.forward(s);
+              if (s.learn) learn(s.learn, true);
+              if ('term' in s) learn(s.term, true);
+              if ('scene' in s) setScene(s.scene, s.wall);
+              if ('show' in s) setChars(s.show);
+            }
+          E.draw();
+        }
+        chapterScreen();
+      };
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        begin(startCh);
+      });
+      screen.querySelectorAll<HTMLElement>('[data-start-ch]').forEach((b) => b.addEventListener('click', () => begin(Number(b.dataset.startCh))));
+      screen.querySelector('[data-resume]')?.addEventListener('click', () => {
+        applyHero(saved.hero ?? 0);
+        preload();
+        S.names = saved.names;
+        S.ch = saved.ch;
+        S.hints = saved.hints;
+        S.mistakes = saved.mistakes;
+        S.elapsed = saved.elapsed;
+        S.flags = new Set(saved.flags ?? []);
+        showTime();
+        for (let c = 0; c < S.ch; c++)
+          for (const s of D.chapters[c].steps as any[]) {
+            if ('scene' in s) setScene(s.scene, s.wall);
+            if ('show' in s) setChars(s.show);
+            if (s.learn) learn(s.learn, true);
+            if ('term' in s) learn(s.term, true);
+          }
+        E.draw();
+        chapterScreen();
+      });
+    }
+
+    titleScreen();
+  }
+</script>
+
+<style>
+  .game {
+    --g-ink: #0f1a2a;
+    --g-box: #101b2e;
+    --g-line: #2c3b57;
+    --g-gold: #ffc94d;
+    position: relative;
+    max-width: 960px;
+    margin: 0 auto;
+    color: var(--g-ink);
+  }
+  .game [hidden] { display: none !important; }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 10px 14px;
+    background: var(--g-box);
+    color: #dfe6f0;
+    font-size: 13px;
+  }
+  .bar p { margin: 0; }
+  .bar-back { color: #dfe6f0; font-weight: 700; text-decoration: none; padding: 4px 10px; border: 1px solid #4a5a78; border-radius: 4px; }
+  .bar-back:hover { background: #22314d; color: #fff; }
+  .bar-title { flex: 1 1 0; min-width: 0; font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-new { margin-left: 6px; padding: 0 4px; border-radius: 3px; background: #ffc94d; color: #2c2410; font-size: 10px; font-weight: 800; vertical-align: 1px; }
+  .bar-log { padding: 4px 12px; border: 1px solid #4a5a78; border-radius: 4px; background: transparent; color: #dfe6f0; font: inherit; font-weight: 700; cursor: pointer; }
+  .bar-log:hover { background: #22314d; color: #fff; }
+  .bar-dbg { border-color: #e9a23b; color: #ffd166; }
+  /* デバッグ用の章の一覧 */
+  .screen :global(.dbg) { margin-top: 20px; padding: 12px 14px; border: 2px dashed #e9a23b; border-radius: 6px; background: rgba(233, 162, 59, 0.08); text-align: left; }
+  .screen :global(.dbg-h) { margin: 0 0 8px; color: #ffd166; font-size: 13px; font-weight: 700; }
+  .screen :global(.dbg-list) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bar-time { font-variant-numeric: tabular-nums; }
+
+  .stage { position: relative; aspect-ratio: 16 / 9; max-height: 52vh; width: 100%; overflow: hidden; background: #1b2340; transition: max-height 0.25s; }
+  .game.has-panel .stage { max-height: 30vh; }
+  .game.on-screen > .stage, .game.on-screen > .box, .game.on-screen > .side { display: none; }
+  .bg { position: absolute; inset: 0; }
+  .bg > :global(svg) { display: block; width: 100%; height: 100%; }
+  .chars { position: absolute; inset: auto 0 6% 0; display: flex; justify-content: center; gap: 12%; pointer-events: none; }
+  .chars :global(.ch) {
+    margin: 0;
+    width: 22%;
+    padding: 4% 4% 2%;
+    background: #1b2740;
+    border: 3px solid #fff;
+    border-radius: 6px;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  .chars :global(.ch svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .chars :global(.ch figcaption) { margin-top: 4px; text-align: center; color: #fff; font-size: clamp(10px, 1.6vw, 14px); font-weight: 700; }
+  .chars :global(.ch.dim) { opacity: 0.45; transform: scale(0.94); }
+
+  /* 相談タイムのタイマー（舞台の右上） */
+  .timer {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    padding: 8px 10px 10px;
+    background: var(--g-box);
+    border: 3px solid #fff;
+    border-radius: 8px;
+    color: #fff;
+    text-align: center;
+  }
+  .timer-h { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--g-gold); }
+  .timer-c { position: relative; width: 64px; height: 64px; margin: 0 auto; }
+  .timer-c svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .timer-c .t-bg { fill: none; stroke: #2c3b57; stroke-width: 5; }
+  .timer-c .t-fg { fill: none; stroke: var(--g-gold); stroke-width: 5; stroke-linecap: butt; transition: stroke-dashoffset 1s linear; }
+  .timer-c span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .timer.over { border-color: #ff8a7a; }
+  .timer.over .timer-h { color: #ff8a7a; }
+  .timer.over span { color: #ff8a7a; animation: blink 1s steps(2) infinite; }
+  .timer { cursor: pointer; }
+  .timer.paused { border-color: #9aa6b4; }
+  .timer.paused .timer-h { color: #c9d1dc; }
+  .timer.paused .t-fg { stroke: #9aa6b4; }
+  .timer.paused span { color: #c9d1dc; }
+
+  .box {
+    position: relative;
+    min-height: 118px;
+    padding: 16px 22px 20px;
+    background: var(--g-box);
+    color: #fff;
+    border-top: 3px solid #fff;
+    cursor: pointer;
+    outline: none;
+  }
+  .box:focus-visible { box-shadow: inset 0 0 0 2px var(--g-gold); }
+  .name {
+    display: inline-block;
+    margin: 0 0 6px;
+    padding: 2px 12px;
+    border: 2px solid #fff;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .box.q .name { background: #fff; color: var(--g-box); }
+  .box.ok .name { background: #1d7a4e; border-color: #1d7a4e; }
+  .box.ng .name { background: #b42318; border-color: #b42318; }
+  .text { margin: 0; font-size: 18px; line-height: 1.8; font-weight: 700; letter-spacing: 0.02em; min-height: 3.6em; }
+  .more { position: absolute; right: 18px; bottom: 10px; color: var(--g-gold); font-size: 14px; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .panel { padding: 18px 16px 22px; background: #f1f4f8; border-bottom: 1px solid var(--line); }
+  /* 押すと次へ進めるときは、画面全体を押せる見た目に */
+  .game[data-wait='line'] .stage, .game[data-wait='tap'] .stage, .game[data-wait='tap'] .panel { cursor: pointer; }
+  /* 使い終わったボタンの上を押しても、次へ進めるように */
+  .game[data-wait='tap'] .panel :global(button:disabled) { pointer-events: none; }
+  .panel :global(.p-tap) { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 0 0; font-size: 14px; font-weight: 700; color: var(--g-box); }
+  .panel :global(.p-tap-m) { color: #b8860b; animation: blink 1s steps(2) infinite; }
+  .panel :global(.p-actions) { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+  .panel :global(.p-hint) { margin-top: 12px; }
+  .panel :global(.hint-text) { margin: 8px 0 0; padding: 10px 14px; background: #fff7df; border: 1px solid #f0d48a; border-radius: 6px; font-size: 15px; }
+
+  .game :global(.g-btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 8px 20px;
+    border: 2px solid var(--g-box);
+    border-bottom-width: 4px;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--g-box);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .game :global(.g-btn.primary) { background: var(--g-box); color: #fff; }
+  .game :global(.g-btn.primary:hover:not(:disabled)) { background: #22314d; }
+  .game :global(.g-btn.sub:hover:not(:disabled)) { background: #e8eef6; }
+  .game :global(.g-btn:active:not(:disabled)) { transform: translateY(2px); border-bottom-width: 2px; }
+  /* 押せないボタンは、色に関係なく灰色 */
+  .game :global(.g-btn:disabled) { background: #e3e7ec; border-color: #c3cad4; color: #8a94a3; cursor: default; }
+  .game :global(.g-btn.big) { min-height: 52px; padding: 10px 28px; font-size: 16px; }
+  .game :global(.g-btn.sq) { width: 48px; padding: 0; font-size: 22px; }
+
+  /* 選択問題 */
+  .panel :global(.opts) { display: grid; gap: 10px; }
+  .panel :global(.opt) {
+    display: grid;
+    grid-template-columns: 2em 1fr;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 10px 14px;
+    border: 2px solid var(--g-box);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--g-ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .panel :global(.opt:hover:not(:disabled)) { background: #e8eef6; }
+  .panel :global(.opt-k) { display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 4px; background: var(--g-box); color: #fff; font-size: 14px; }
+  .panel :global(.opt.ok) { border-color: #1d7a4e; background: #e7f3ec; }
+  .panel :global(.opt.ok .opt-k) { background: #1d7a4e; }
+  .panel :global(.opt.ng) { border-color: #b42318; background: #fbeae8; opacity: 0.75; }
+  .panel :global(.opt.ng .opt-k) { background: #b42318; }
+  .panel :global(.opt:disabled) { cursor: default; }
+
+  /* 暗号の道具 */
+  .panel :global(.cz) { text-align: center; }
+  .panel :global(.cz-h) { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .panel :global(.tiles) { display: flex; justify-content: center; gap: 8px; margin: 0 0 14px; }
+  .panel :global(.tiles span) {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 56px;
+    border: 2px solid var(--g-box);
+    border-radius: 6px;
+    background: #fff;
+    font-size: 28px;
+    font-weight: 700;
+  }
+  .panel :global(.tiles.out span) { background: #fff7df; }
+  .panel :global(.tiles.out.ok span) { background: #e7f3ec; border-color: #1d7a4e; }
+  .panel :global(.cz-ctl) { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 0 0 14px; }
+  .panel :global(.cz-n) { display: flex; align-items: baseline; gap: 6px; margin: 0; font-weight: 700; }
+  .panel :global(.cz-n strong) { font-size: 34px; min-width: 1.4em; font-variant-numeric: tabular-nums; }
+  .panel :global(.cz-strip-h) { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+  .panel :global(.cz-strip) { margin: 2px 0 0; font-size: 13px; letter-spacing: 0.15em; color: var(--ink-2); overflow-wrap: anywhere; }
+
+  /* 手紙の確認 */
+  .panel :global(.letters) { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .panel :global(.letter) { padding: 14px 16px; background: #fffdf6; border: 2px solid #d8c9a6; border-radius: 6px; }
+  .panel :global(.l-label) { margin: 0; font-weight: 700; }
+  .panel :global(.l-body) { margin: 6px 0 12px; font-size: 16px; }
+  .panel :global(.l-result) { margin: 0; padding: 8px 10px; border-radius: 4px; font-size: 14px; font-weight: 700; }
+  .panel :global(.l-result.ok) { background: #e7f3ec; color: #1d7a4e; }
+  .panel :global(.l-result.ng) { background: #fbeae8; color: #b42318; }
+  .panel :global(.l-mark) { margin-right: 6px; }
+
+  /* 相談タイム・用語カード */
+  .panel :global(.talk), .panel :global(.term) { padding: 16px 18px; background: #fff; border: 2px solid var(--g-box); border-radius: 6px; }
+  .panel :global(.talk-h), .panel :global(.term-h) { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .panel :global(.talk) { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; }
+  .panel :global(.talk-ring) { position: relative; width: 96px; height: 96px; }
+  .panel :global(.talk-ring svg) { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .panel :global(.talk-ring .t-bg) { fill: none; stroke: #dfe5ee; stroke-width: 5; }
+  .panel :global(.talk-ring .t-fg) { fill: none; stroke: var(--g-box); stroke-width: 5; transition: stroke-dashoffset 1s linear; }
+  .panel :global(.talk-ring span) { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .panel :global(.talk.over) { border-color: #b42318; }
+  .panel :global(.talk.over .t-fg) { stroke: #b42318; }
+  .panel :global(.talk.paused .t-fg) { stroke: #9aa6b4; }
+  .panel :global(.talk.paused .talk-ring span) { color: #6b778a; }
+  .panel :global(.talk.paused .talk-t) { color: #6b778a; }
+  .panel :global(.talk.over .talk-ring span) { color: #b42318; }
+  .panel :global(.talk-h) { display: flex; justify-content: space-between; gap: 12px; }
+  .panel :global(.talk-t) { color: var(--g-box); font-variant-numeric: tabular-nums; }
+  .panel :global(.talk.over .talk-t) { color: #b42318; }
+  .game :global(.g-btn.pulse) { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 201, 77, 0.55); } }
+  .panel :global(.talk-q) { margin: 6px 0 0; font-size: 18px; font-weight: 700; line-height: 1.7; }
+  .panel :global(.talk-note) { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  .panel :global(.term-w) { margin: 4px 0 0; font-size: 24px; font-weight: 700; }
+  .panel :global(.term-d) { margin: 6px 0 0; font-size: 16px; }
+  .panel :global(.term-a) { display: inline-block; margin-top: 8px; font-size: 14px; }
+
+  /* タイトル・章・クリアの画面 */
+  .screen { background: var(--g-box); color: #fff; }
+  .screen :global(.cast) { display: flex; justify-content: center; gap: 14px; margin-bottom: 18px; }
+  .screen :global(.cast figure) { margin: 0; width: 64px; }
+  .screen :global(.cast svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .screen :global(.cast figcaption) { margin-top: 4px; font-size: 11px; color: #a9b6c8; text-align: center; white-space: nowrap; }
+  .screen :global(.sc) { max-width: 640px; margin: 0 auto; padding: 44px 24px 40px; text-align: center; }
+  .screen :global(.sc-kicker) { margin: 0; color: var(--g-gold); font-weight: 700; letter-spacing: 0.1em; }
+  .screen :global(.sc-title) { margin: 8px 0 0; font-size: clamp(26px, 5vw, 38px); color: #fff; }
+  .screen :global(.sc-sub) { margin: 6px 0 0; color: #c9d4e3; font-weight: 700; }
+  .screen :global(.sc-p) { margin: 18px 0 0; color: #dfe6f0; text-align: left; }
+  .screen :global(.names) { margin-top: 20px; display: grid; gap: 12px; text-align: left; }
+  .screen :global(.names label) { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 700; color: #c9d4e3; }
+  .screen :global(.names input) { width: 100%; min-width: 0; min-height: 46px; padding: 8px 12px; border: 2px solid #fff; border-radius: 6px; font: inherit; font-size: 17px; color: var(--g-ink); }
+  .screen :global(.names-note) { margin: 0; font-size: 13px; color: #a9b6c8; }
+  .screen :global(.sc-actions) { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+  /* 章のアイキャッチ */
+  .screen :global(.eye) { position: relative; display: grid; place-items: center; min-height: 480px; padding: 32px 18px; overflow: hidden; }
+  .screen :global(.eye-art) { position: absolute; inset: 0; opacity: 0.35; }
+  .screen :global(.eye-art svg) { width: 100%; height: 100%; display: block; }
+  .screen :global(.eye-card) {
+    position: relative;
+    width: min(100%, 520px);
+    padding: 28px 24px 26px;
+    background: var(--g-box);
+    border: 4px solid #fff;
+    border-radius: 10px;
+    box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.35);
+    text-align: center;
+    animation: eye-in 0.45s ease-out both;
+  }
+  @keyframes eye-in { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .screen :global(.eye-done) { display: inline-block; margin: 0 0 12px; padding: 2px 12px; border-radius: 999px; background: #1d7a4e; color: #fff; font-size: 13px; font-weight: 700; }
+  .screen :global(.eye-no) { margin: 0; color: var(--g-gold); font-size: 18px; font-weight: 700; letter-spacing: 0.2em; }
+  .screen :global(.eye-title) { margin: 6px 0 0; font-size: clamp(26px, 5vw, 36px); color: #fff; }
+  .screen :global(.eye-dots) { display: flex; justify-content: center; gap: 8px; margin: 16px 0 0; }
+  .screen :global(.eye-dots span) { width: 28px; height: 8px; border-radius: 4px; background: #2c3b57; }
+  .screen :global(.eye-dots .done) { background: #8fb3d9; }
+  .screen :global(.eye-dots .now) { background: var(--g-gold); }
+  .screen :global(.eye-cast) { display: flex; justify-content: center; gap: 16px; margin-top: 18px; }
+  .screen :global(.eye-cast figure) { margin: 0; width: 60px; }
+  .screen :global(.eye-cast svg) { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+  .screen :global(.eye-cast figcaption) { margin-top: 4px; font-size: 11px; color: #a9b6c8; white-space: nowrap; }
+  .screen :global(.eye-rest) { margin: 16px 0 0; color: #c9d4e3; font-size: 14px; }
+  .screen :global(.eye [data-go]) { margin-top: 20px; }
+
+  /* クリア画面：用語の復習 */
+  .screen :global(.review) { margin: 28px auto 0; max-width: 560px; text-align: left; }
+  .screen :global(.rv-head) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+  .screen :global(.rv-head h3) { margin: 0; font-size: 17px; color: #fff; }
+  .screen :global(.rv-note) { margin: 6px 0 0; font-size: 13px; color: #a9b6c8; }
+  .screen :global(.rv-list) { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  .screen :global(.rv) { padding: 12px 14px; border: 2px solid #4a5a78; border-radius: 6px; }
+  .screen :global(.rv-w) { margin: 0; font-size: 18px; font-weight: 700; color: #fff; }
+  .screen :global(.rv-d) { margin: 6px 0 0; color: #dfe6f0; font-size: 15px; }
+  .screen :global(.rv-act) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 0; font-size: 14px; }
+  .game :global(.g-btn.sm) { min-height: 36px; padding: 4px 14px; font-size: 13px; border-bottom-width: 3px; }
+
+  /* 会話ログ */
+  .log { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--g-box); color: #fff; }
+  .log-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 2px solid #2c3b57; }
+  .log-head h2 { margin: 0; font-size: 17px; color: #fff; }
+  .log .g-btn.sub, .log :global(.g-btn.sub) { background: transparent; color: #fff; border-color: #fff; }
+  .log :global(.g-btn.sub:hover:not(:disabled)) { background: #2c3b57; }
+  .log-list { flex: 1; margin: 0; padding: 12px 18px 24px; list-style: none; overflow: auto; }
+  .log-list :global(li) { padding: 8px 0; border-bottom: 1px solid #22314d; line-height: 1.7; }
+  .log-list :global(.lg) { display: grid; grid-template-columns: 7em 1fr; gap: 12px; }
+  .log-list :global(.lg-text:only-child) { grid-column: 2; }
+  /* 名前は青みのある灰色（金色は、大事な語句の強調にだけ使う） */
+  .log-list :global(.lg-who) { color: #b9c6d8; font-weight: 700; }
+  .log-list :global(.lg.ok .lg-who) { color: #7fd1a5; }
+  .log-list :global(.lg.ng .lg-who) { color: #ff8a7a; }
+  .log-list :global(.lg-ch) { margin-top: 10px; padding: 6px 10px; border: 0; border-radius: 4px; background: #22314d; font-weight: 700; }
+  .log-list :global(.lg-empty) { color: #a9b6c8; }
+  .screen :global(.g-btn.sub) { background: transparent; color: #fff; border-color: #fff; }
+  .screen :global(.g-btn.sub:hover) { background: #22314d; }
+  .screen :global(.g-btn.primary) { background: var(--g-gold); color: var(--g-box); border-color: #fff; }
+  .screen :global(.pw) { margin: 24px auto 0; padding: 18px; border: 3px solid var(--g-gold); border-radius: 8px; max-width: 360px; }
+  .screen :global(.pw-h) { margin: 0; font-size: 13px; font-weight: 700; color: #c9d4e3; }
+  .screen :global(.pw-w) { margin: 4px 0 0; font-size: 44px; font-weight: 700; letter-spacing: 0.12em; color: var(--g-gold); }
+  .screen :global(.pw-n) { margin: 4px 0 0; font-size: 13px; color: #c9d4e3; }
+  .screen :global(.stats) { display: flex; justify-content: center; gap: 24px; margin: 18px 0 0; }
+  .screen :global(.stats dt) { font-size: 12px; color: #a9b6c8; }
+  .screen :global(.stats dd) { margin: 0; font-size: 18px; font-weight: 700; }
+  .screen :global(.sc-h) { margin: 22px 0 6px; font-size: 13px; font-weight: 700; color: #a9b6c8; }
+  .screen :global(.next-links) { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; margin: 0; }
+  .screen :global(a:not(.g-btn)) { color: #9cc8f0; font-weight: 700; }
+
+  .nojs { padding: 20px; background: #fff; }
+
+  /* ---- 脱出ゲーム型：部屋と組み立て台 ---- */
+  .game.fp .chars { display: none; }
+  /* 部屋・組み立てのときは、下の欄まで1画面に入るように舞台の高さを決める */
+  .game.big.has-panel .stage { max-height: max(220px, min(52vh, calc(100vh - 390px))); }
+  .bg :global(.view) { position: absolute; top: 0; left: 50%; height: 100%; aspect-ratio: 16 / 9; transform: translateX(-50%); }
+  .bg :global(.view-bg) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .bg :global(.thing), .bg :global(.part), .bg :global(.slot) { position: absolute; display: block; margin: 0; padding: 0; border: 0; background: none; font: inherit; }
+  .bg :global(.thing svg), .bg :global(.part svg), .bg :global(.slot svg) { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .bg :global(button.thing) { cursor: pointer; }
+  .bg :global(button.thing::before) { content: ''; position: absolute; inset: -5px; }
+  .bg :global(button.thing:hover svg) { filter: drop-shadow(0 0 1px #ffc94d) drop-shadow(0 0 2px #ffc94d); }
+  .bg :global(button.thing:focus-visible) { outline: 3px solid #ffc94d; outline-offset: 2px; }
+  .bg :global(.view.glow button.thing) { animation: glow 0.6s ease-in-out 3; }
+  @keyframes glow { 50% { outline: 3px solid #ffc94d; outline-offset: 2px; } }
+  .bg :global(.view.from-r) { animation: from-r 0.28s ease-out; }
+  .bg :global(.view.from-l) { animation: from-l 0.28s ease-out; }
+  @keyframes from-r { from { opacity: 0.2; transform: translateX(-46%); } to { opacity: 1; transform: translateX(-50%); } }
+  @keyframes from-l { from { opacity: 0.2; transform: translateX(-54%); } to { opacity: 1; transform: translateX(-50%); } }
+  .bg :global(.turn) {
+    position: absolute;
+    top: 50%;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: rgba(16, 27, 46, 0.78);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .bg :global(.turn:hover) { background: #22314d; }
+  .bg :global(.turn:focus-visible) { outline: 3px solid #ffc94d; outline-offset: 2px; }
+  .bg :global(.turn.l) { left: 8px; }
+  .bg :global(.turn.r) { right: 8px; }
+  .bg :global(.wall-name) {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: rgba(16, 27, 46, 0.78);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+  }
+  .bg :global(.wall-dots) { display: flex; gap: 4px; }
+  .bg :global(.wall-dots i) { width: 6px; height: 6px; border-radius: 50%; background: #4a5a78; }
+  .bg :global(.wall-dots i.on) { background: var(--g-gold); }
+  /* 取り付け口 */
+  .bg :global(.slot) { outline: 2px dashed rgba(255, 201, 77, 0.85); outline-offset: 0; }
+  .bg :global(button.slot) { cursor: pointer; }
+  .bg :global(button.slot:hover), .bg :global(button.slot:focus-visible) { outline: 3px solid #ffc94d; background: rgba(255, 201, 77, 0.18); }
+  .bg :global(.view.picking button.slot) { animation: pick 1s ease-in-out infinite; }
+  @keyframes pick { 50% { background: rgba(255, 201, 77, 0.3); } }
+  .bg :global(.slot-l) {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    margin-top: 2px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(16, 27, 46, 0.88);
+    color: #fff;
+    font-size: clamp(9px, 1.2vw, 12px);
+    font-weight: 700;
+    line-height: 1.5;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .bg :global(.slot.big .slot-l) { top: 4px; left: 4px; margin: 0; }
+
+  /* 部屋・組み立ての下の欄 */
+  .panel :global(.hud) { display: grid; gap: 10px; }
+  .panel :global(.hud-goal) { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 16px; font-weight: 700; }
+  /* 目標の下のヒント（押すと開く） */
+  .panel :global(.bt-tip) { display: grid; justify-items: start; gap: 8px; margin-top: -4px; }
+  .panel :global(.bt-tip-b) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 12px 3px 4px; border: 1px solid #b9c8dc; border-radius: 999px; background: #fff; color: #2e5f9e; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .panel :global(.bt-tip-b:hover) { border-color: #2e5f9e; }
+  .panel :global(.bt-tip-b:focus-visible) { outline: 3px solid var(--g-gold); outline-offset: 2px; }
+  .panel :global(.bt-tip-b[aria-expanded='true']) { border-color: #2e5f9e; background: #2e5f9e; color: #fff; }
+  .panel :global(.bt-tip-i) { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #ffc94d; color: #3a2a00; font-size: 14px; font-weight: 800; }
+  .panel :global(.bt-tip-t) { justify-self: stretch; margin: 0; font-size: 14px; line-height: 1.75; }
+  .panel :global(.hud-h) { flex: none; padding: 1px 8px; border-radius: 4px; background: var(--g-box); color: #fff; font-size: 12px; font-weight: 700; }
+  .panel :global(.hud-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .panel :global(.inv) { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .panel :global(.inv-none) { margin: 0; color: var(--muted); font-size: 14px; }
+  .panel :global(.inv-i) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 4px 12px 4px 6px;
+    border: 2px solid var(--g-box);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--g-ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .panel :global(.inv-i:hover) { background: #e8eef6; }
+  .panel :global(.inv-i.on) { border-color: #b8860b; background: #fff3cf; box-shadow: 0 0 0 2px #ffc94d; }
+  .panel :global(.inv-a) { display: grid; place-items: center; width: 44px; height: 32px; padding: 2px; border-radius: 4px; background: var(--g-box); }
+  .panel :global(.inv-a svg) { width: 100%; height: 100%; image-rendering: pixelated; }
+  .panel :global(.hud-tools) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+  .panel :global(.hud-tip) { margin: 0; font-size: 13px; color: var(--muted); }
+  /* 向き合わせ */
+  .panel :global(.hud-build) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+  .panel :global(.turnbox) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; background: #fff; border: 2px solid var(--g-box); border-radius: 6px; }
+  .panel :global(.turnbox figure) { margin: 0; text-align: center; }
+  .panel :global(.tb-a) { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 6px; background: var(--g-box); }
+  .panel :global(.tb-a svg) { display: block; image-rendering: pixelated; }
+  .panel :global(.tb-rot) { display: grid; place-items: center; transition: transform 0.25s; }
+  .panel :global(.turnbox figcaption) { margin-top: 4px; font-size: 13px; font-weight: 700; }
+  /* 鍵（数字・仕分け）と書いてあるもの */
+  .panel :global(.lockp), .panel :global(.cardp) { padding: 16px 18px; background: #fff; border: 2px solid var(--g-box); border-radius: 6px; }
+  .panel :global(.lock-h), .panel :global(.cardp-t) { margin: 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .panel :global(.cardp-t) { font-size: 17px; color: var(--g-ink); }
+  .panel :global(.lock-q) { margin: 4px 0 0; font-size: 17px; font-weight: 700; line-height: 1.7; }
+  .panel :global(.cardp ul) { margin: 10px 0 0; padding-left: 1.2em; }
+  .panel :global(.cardp li) { font-size: 16px; line-height: 1.8; }
+  .panel :global(.pin) { display: flex; justify-content: center; gap: 8px; margin: 14px 0 0; }
+  .panel :global(.pin span) { display: grid; place-items: center; width: 46px; height: 54px; border: 2px solid var(--g-box); border-radius: 6px; background: #f1f4f8; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .panel :global(.pin span.f) { background: #fff7df; }
+  .panel :global(.pin.shake) { animation: shake 0.35s; }
+  @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+  .panel :global(.keys) { display: grid; grid-template-columns: repeat(3, 64px); justify-content: center; gap: 8px; margin: 14px 0 0; }
+  .panel :global(.key) { min-height: 48px; border: 2px solid var(--g-box); border-bottom-width: 4px; border-radius: 6px; background: #fff; color: var(--g-ink); font: inherit; font-size: 20px; font-weight: 700; cursor: pointer; }
+  .panel :global(.key:hover) { background: #e8eef6; }
+  .panel :global(.key:active) { transform: translateY(2px); border-bottom-width: 2px; }
+  .panel :global(.key.sub) { font-size: 14px; }
+  .panel :global(.key.go) { background: var(--g-box); color: #fff; font-size: 15px; }
+  /* 仕分け */
+  .panel :global(.sort) { margin-top: 12px; }
+  .panel :global(.sort-cards) { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .panel :global(.sort-c) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; padding: 8px 12px; border: 2px solid #d5dde8; border-radius: 6px; background: #fff; }
+  .panel :global(.sort-c.ng) { border-color: #b42318; background: #fbeae8; }
+  .panel :global(.sort-c.ok) { border-color: #1d7a4e; background: #e7f3ec; }
+  .panel :global(.sort-t) { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 15px; font-weight: 700; }
+  .panel :global(.sort-mark) { flex: none; width: 1em; color: #b42318; }
+  .panel :global(.sort-c.ng .sort-mark::before) { content: '×'; }
+  .panel :global(.sort-c.ok .sort-mark::before) { content: '◯'; color: #1d7a4e; }
+  .panel :global(.sort-g) { display: flex; flex-wrap: wrap; gap: 6px; }
+  .panel :global(.sort-b) { min-height: 40px; padding: 4px 12px; border: 2px solid var(--g-box); border-radius: 6px; background: #fff; color: var(--g-ink); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .panel :global(.sort-b:hover:not(:disabled)) { background: #e8eef6; }
+  .panel :global(.sort-b[aria-pressed='true']) { background: var(--g-box); color: #fff; }
+  .panel :global(.sort-b:disabled) { cursor: default; }
+  .panel :global(.sort-msg) { min-height: 1.5em; margin: 8px 0 0; font-size: 14px; font-weight: 700; color: #b42318; }
+  .panel :global(.sort .p-actions) { margin-top: 4px; }
+
+  @media (max-width: 640px) {
+    .bar { font-size: 12px; padding: 8px 10px; gap: 6px 8px; }
+    .bar-title { display: none; }
+    .bar-ch { margin-right: auto; }
+    .bar-log { padding: 4px 9px; }
+    .timer { top: 6px; right: 6px; padding: 4px 6px 6px; border-width: 2px; }
+    .timer-h { font-size: 10px; margin-bottom: 2px; }
+    .timer-c { width: 46px; height: 46px; }
+    .timer-c span { font-size: 18px; }
+    .log-list :global(.lg) { grid-template-columns: 1fr; gap: 0; }
+    .log-list :global(.lg-text:only-child) { grid-column: 1; }
+    .panel :global(.talk) { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    .panel :global(.talk-h) { justify-content: center; }
+    .panel :global(.talk-ring) { width: 84px; height: 84px; }
+    .stage { max-height: none; }
+    .chars { gap: 6%; }
+    .chars :global(.ch) { width: 30%; border-width: 2px; }
+    .box { padding: 12px 16px 18px; min-height: 110px; }
+    .text { font-size: 16px; }
+    .panel :global(.tiles span) { width: 44px; height: 48px; font-size: 24px; }
+    .screen :global(.eye) { min-height: 420px; }
+    .screen :global(.sc) { padding: 28px 18px 32px; }
+    .screen :global(.cast figure) { width: 52px; }
+    .game.has-panel .stage { max-height: 34vh; }
+    .game.big.has-panel .stage { max-height: none; }
+    .bg :global(.turn) { width: 38px; height: 38px; margin-top: -19px; font-size: 13px; }
+    .bg :global(.turn.l) { left: 4px; }
+    .bg :global(.turn.r) { right: 4px; }
+    .bg :global(.wall-name) { bottom: 4px; font-size: 11px; padding: 2px 10px; }
+    .panel :global(.sort-c) { grid-template-columns: 1fr; }
+    .panel :global(.tb-a) { width: 84px; height: 84px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .more, .timer.over span, .game :global(.g-btn.pulse), .screen :global(.eye-card), .panel :global(.p-tap-m),
+    .bg :global(.view.glow button.thing), .bg :global(.view.picking button.slot), .panel :global(.pin.shake) { animation: none; }
+    .bg :global(.view.glow button.thing) { outline: 3px solid #ffc94d; outline-offset: 2px; }
+    .panel :global(.tb-rot) { transition: none; }
+  }
+
+  /* ---- RPG型：戦う画面 ---- */
+  /* 会話の場面と同じく、背景は画面いっぱいに（戦いに入っても絵がずれないように） */
+  .bg :global(.view.battle) { left: 0; width: 100%; aspect-ratio: auto; transform: none; }
+  .bg :global(.battle > svg:first-child) { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+  .bg :global(.b-hero), .bg :global(.b-enemy) { position: absolute; bottom: 8%; }
+  .bg :global(.b-hero) { left: 13%; width: 17%; aspect-ratio: 1; }
+  .bg :global(.b-enemy) { left: 61%; width: 21%; display: flex; flex-direction: column; }
+  .bg :global(.b-hero > svg), .bg :global(.b-sprite svg) { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .bg :global(.b-body) { position: relative; aspect-ratio: 1; }
+  .bg :global(.b-sprite) { width: 100%; height: 100%; }
+  .bg :global(.b-enemy:not(.freed) .b-sprite) { filter: drop-shadow(0 0 3px #8a4fe0) drop-shadow(0 0 9px #3b1f5c); animation: aura 1.8s ease-in-out infinite; }
+  @keyframes aura { 50% { filter: drop-shadow(0 0 5px #b07cff) drop-shadow(0 0 16px #5a3486); } }
+  .bg :global(.b-enemy.freed .b-sprite) { animation: hop 0.5s ease-out 3; }
+  @keyframes hop { 50% { transform: translateY(-10%); } }
+  .bg :global(.b-hero.charged > svg) { filter: drop-shadow(0 0 3px #ffc94d) drop-shadow(0 0 10px #ffb02e); }
+  .bg :global(.b-badge) { position: absolute; bottom: 100%; left: 50%; display: none; margin-bottom: 4px; padding: 1px 8px; border-radius: 999px; background: #ffc94d; color: #3a2a00; font-size: clamp(10px, 1.2vw, 13px); font-weight: 700; white-space: nowrap; transform: translateX(-50%); }
+  .bg :global(.b-hero.charged .b-badge) { display: block; }
+  .bg :global(.b-bubble) { position: absolute; bottom: 100%; left: 55%; margin-bottom: 26px; padding: 2px 10px; border: 2px solid var(--g-box); border-radius: 8px; background: #fff; color: var(--g-ink); font-size: clamp(11px, 1.4vw, 15px); font-weight: 700; white-space: nowrap; }
+  .bg :global(.b-hero.lunge) { animation: lunge 0.45s ease-out; }
+  @keyframes lunge { 40% { transform: translateX(150%); } }
+  .bg :global(.b-hero.pulse) { animation: hpulse 0.6s; }
+  @keyframes hpulse { 50% { transform: scale(1.1); } }
+  .bg :global(.b-sprite.hit) { animation: hit 0.4s; }
+  /* 作戦が失敗したときの、敵の反撃 */
+  .bg :global(.b-sprite.strike) { animation: strike 0.5s ease-out; }
+  @keyframes strike { 35% { transform: translateX(-30%); } }
+  .bg :global(.b-hero.hurt) { animation: hurt 0.5s; }
+  @keyframes hurt { 20% { transform: translateX(-7%); } 50% { transform: translateX(4%); } 80% { transform: translateX(-2%); } }
+  @keyframes hit { 20% { transform: translateX(7%); } 45% { transform: translateX(-6%); } 70% { transform: translateX(3%); } }
+  .bg :global(.b-bar) { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 3px 8px; border-radius: 6px; background: rgba(16, 27, 46, 0.85); color: #fff; font-size: clamp(10px, 1.15vw, 13px); font-weight: 700; white-space: nowrap; }
+  .bg :global(.b-bar-t) { flex: 1; min-width: 30px; height: 8px; overflow: hidden; border-radius: 4px; background: #3a2a52; }
+  .bg :global(.b-bar-t i) { display: block; height: 100%; background: linear-gradient(90deg, #8a4fe0, #c9a0ff); transition: width 0.4s; }
+  .bg :global(.b-enemy.freed .b-bar) { visibility: hidden; }
+  .bg :global(.b-shield) { position: absolute; top: 8%; left: -20%; display: none; width: 34%; height: 84%; border: 3px solid #c9a0ff; border-radius: 45% 45% 50% 50%; background: rgba(138, 79, 224, 0.32); box-shadow: 0 0 12px #8a4fe0; }
+  .bg :global(.b-enemy.shielded .b-shield) { display: block; }
+  /* 影の霧：名前を呼ぶ言葉が表示されると晴れる */
+  .bg :global(.b-mist) { position: absolute; inset: -14% -18%; display: none; pointer-events: none; border-radius: 50%; background: radial-gradient(closest-side, rgba(90, 52, 134, 0.62), rgba(90, 52, 134, 0.42) 62%, rgba(90, 52, 134, 0)); }
+  .bg :global(.b-enemy.misted .b-mist) { display: block; animation: drift 3s ease-in-out infinite; }
+  @keyframes drift { 50% { opacity: 0.8; transform: scale(1.05); } }
+  /* ボスは大きく（ドット絵は 24×24 なので、1マスの大きさはほかの動物と同じ） */
+  .bg :global(.b-enemy.boss) { left: 55%; width: 31.5%; }
+  .bg :global(.b-fx) { position: absolute; inset: 0; pointer-events: none; }
+  .bg :global(.b-pop) { position: absolute; bottom: 36%; display: flex; gap: 6px; }
+  .bg :global(.b-pop.at-enemy) { left: 66%; }
+  .bg :global(.b-pop.at-hero) { left: 18%; }
+  .bg :global(.b-num), .bg :global(.b-word), .bg :global(.b-heart) { display: block; font-weight: 800; animation: rise 0.9s ease-out forwards; }
+  .bg :global(.b-num) { color: #fff; font-size: clamp(18px, 3vw, 32px); text-shadow: 0 2px 0 #3b1f5c, 2px 0 0 #3b1f5c, -2px 0 0 #3b1f5c, 0 -2px 0 #3b1f5c; }
+  .bg :global(.b-num.big) { color: #ffc94d; font-size: clamp(22px, 4vw, 42px); }
+  .bg :global(.b-word) { color: #fff; font-size: clamp(14px, 2vw, 22px); text-shadow: 0 2px 0 #1b2433, 2px 0 0 #1b2433, -2px 0 0 #1b2433, 0 -2px 0 #1b2433; }
+  .bg :global(.b-heart) { color: #ff6b8a; font-size: clamp(16px, 2.6vw, 28px); animation-duration: 1.6s; }
+  .bg :global(.b-heart.h2) { animation-delay: 0.2s; }
+  .bg :global(.b-heart.h3) { animation-delay: 0.4s; }
+  @keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-70%); } }
+
+  /* RPG型：ものを分ける作戦 */
+  .stage :global(.s-pile) { position: absolute; top: 8%; left: 50%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; max-width: 46%; padding: 6px 14px; border: 2px solid #fff; border-radius: 8px; background: rgba(16, 27, 46, 0.88); color: #fff; font-size: clamp(11px, 1.4vw, 15px); font-weight: 700; transform: translateX(-50%); }
+  .stage :global(.s-pile b) { color: #ffd166; font-size: 1.25em; font-variant-numeric: tabular-nums; }
+  .stage :global(.s-icon svg) { display: block; width: clamp(16px, 2.4vw, 26px); height: auto; image-rendering: pixelated; }
+  .stage :global(.s-rest) { padding-left: 8px; border-left: 1px solid #4a5a78; }
+  .bg :global(.s-who) { position: absolute; bottom: 6%; display: flex; flex-direction: column; align-items: center; width: 16%; }
+  .bg :global(.s-sprite) { width: 100%; aspect-ratio: 1; }
+  .bg :global(.s-sprite svg) { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .bg :global(.s-name) { margin-top: 2px; padding: 0 8px; border-radius: 999px; background: rgba(16, 27, 46, 0.8); color: #fff; font-size: clamp(10px, 1.1vw, 12px); font-weight: 700; }
+  .bg :global(.s-got) { margin-bottom: 4px; padding: 2px 10px; border: 2px solid var(--g-box); border-radius: 8px; background: #fff; color: var(--g-ink); font-size: clamp(11px, 1.4vw, 16px); font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bg :global(.s-got.ok) { border-color: #1d7a4e; color: #1d7a4e; }
+  .bg :global(.s-got.bad) { border-color: #b42318; color: #b42318; }
+  .bg :global(.s-who.confused .s-sprite) { animation: hit 0.6s ease-in-out infinite; }
+  .bg :global(.s-who.happy .s-sprite) { animation: hop 0.5s ease-out 3; }
+
+  /* ---- 3D の絵（art: 3d）----
+     背景もキャラも、16:9 の箱の中に置く（背景は戦闘画面と同じカメラで描いてあるので、立つ位置と大きさがそろう）。
+     舞台が 16:9 より横長のときは、箱を舞台の幅いっぱいにして、はみ出す分は上（空）を多めに切る */
+  .game.a3d .stage { container-type: size; background: radial-gradient(ellipse at 50% 60%, #2a3558, #121a30 75%); }
+  .game.a3d .bg, .game.a3d .chars { inset: auto auto 0 0; width: min(100cqw, 237cqh); height: auto; aspect-ratio: 16 / 9; }
+  .game.a3d .bg, .game.a3d .chars { left: calc((100cqw - min(100cqw, 237cqh)) * 0.5); bottom: calc((100cqh - min(56.25cqw, 133.3cqh)) * 0.5); }
+  .game.a3d .bg > :global(img) { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .bg :global(img.view-bg) { object-fit: cover; }
+  /* 会話の場面：キャラは道の上に立つ。h は箱の高さに対する % */
+  .game.a3d:not(.fp) .chars { display: block; }
+  .game.a3d .chars :global(.ch) { position: absolute; bottom: calc(19% + var(--lift, 0) * 1%); height: calc(var(--h) * 1%); width: auto; margin: 0; padding: 0; background: none; border: 0; border-radius: 0; translate: -50% 0; transform-origin: 50% 100%; }
+  .game.a3d .chars :global(.ch img) { display: block; height: 100%; width: auto; }
+  .game.a3d .chars :global(.ch)::before { content: ''; position: absolute; z-index: -1; left: 50%; bottom: calc(var(--lift, 0) / var(--h) * -100%); width: 64%; height: 9%; translate: -50% 45%; border-radius: 50%; background: radial-gradient(closest-side, rgba(30, 16, 40, 0.38), rgba(30, 16, 40, 0)); }
+  .game.a3d .chars :global(.ch figcaption) { position: absolute; top: 100%; left: 50%; margin-top: 3px; padding: 0 8px; border-radius: 999px; background: rgba(16, 27, 46, 0.72); white-space: nowrap; translate: -50% 0; font-size: clamp(10px, 1.3vw, 13px); }
+  .game.a3d .chars :global(.ch) { transition: filter 0.2s, transform 0.2s; }
+  .game.a3d .chars :global(.ch.dim) { opacity: 1; filter: brightness(0.72) saturate(0.85); transform: scale(0.97); }
+  /* 戦う画面 */
+  .game.a3d .bg :global(.b-hero) { left: 23%; bottom: 19.5%; width: auto; height: calc(var(--h) * 1%); aspect-ratio: auto; translate: -50% 0; }
+  .game.a3d .bg :global(.b-hero > img) { display: block; height: 100%; width: auto; }
+  /* 勇者のポーズ：かまえ（idle）・攻撃（attack）・受けた（hit）の絵を重ねておき、1枚だけ見せる */
+  .game.a3d .bg :global(.b-hero > img[data-p]) { display: none; }
+  .game.a3d .bg :global(.b-hero[data-pose='idle'] > img[data-p='idle']),
+  .game.a3d .bg :global(.b-hero[data-pose='attack'] > img[data-p='attack']),
+  .game.a3d .bg :global(.b-hero[data-pose='hit'] > img[data-p='hit']) { display: block; }
+  .game.a3d .bg :global(.b-hero.poses)::after { width: 34%; }
+  .game.a3d .bg :global(.b-hero.poses.lunge) { animation: lunge-p 0.5s ease-out; }
+  @keyframes lunge-p { 45% { transform: translateX(85%); } }
+  .game.a3d .bg :global(.b-hero.charged > img) { filter: drop-shadow(0 0 4px #ffc94d) drop-shadow(0 0 14px #ffb02e); }
+  .game.a3d .bg :global(.b-enemy), .game.a3d .bg :global(.b-enemy.boss) { left: 71%; bottom: 21%; width: auto; height: calc(var(--h) * 1%); translate: -50% 0; display: block; }
+  .game.a3d .bg :global(.b-body) { position: relative; height: 100%; }
+  .game.a3d .bg :global(.b-sprite) { height: 100%; width: auto; }
+  .game.a3d .bg :global(.b-sprite img) { display: block; height: 100%; width: auto; }
+  .game.a3d .bg :global(.b-bar) { position: absolute; bottom: 100%; left: 50%; min-width: 150px; translate: -50% 0; }
+  .game.a3d .bg :global(.b-shield) { top: 6%; left: -28%; width: auto; height: 88%; aspect-ratio: 0.42; }
+  .game.a3d .bg :global(.b-hero)::after, .game.a3d .bg :global(.b-body)::after { content: ''; position: absolute; z-index: -1; left: 50%; bottom: 0; width: 64%; height: 9%; translate: -50% 45%; border-radius: 50%; background: radial-gradient(closest-side, rgba(30, 16, 40, 0.4), rgba(30, 16, 40, 0)); }
+  .game.a3d .bg :global(.b-pop.at-enemy) { left: 66%; bottom: 42%; }
+  .game.a3d .bg :global(.b-pop.at-hero) { left: 31%; bottom: 50%; }
+  /* ものを分ける作戦 */
+  .game.a3d .stage :global(.s-icon img) { display: block; height: clamp(20px, 2.8vw, 30px); width: auto; }
+  .game.a3d .bg :global(.s-who) { bottom: 20%; display: block; width: auto; height: calc(var(--h) * 1%); translate: -50% 0; }
+  .game.a3d .bg :global(.s-sprite) { height: 100%; width: auto; aspect-ratio: auto; }
+  .game.a3d .bg :global(.s-sprite img) { display: block; height: 100%; width: auto; }
+  .game.a3d .bg :global(.s-got) { position: absolute; bottom: 100%; left: 50%; translate: -50% 0; }
+  .game.a3d .bg :global(.s-name) { position: absolute; top: 100%; left: 50%; translate: -50% 0; white-space: nowrap; }
+  /* タイトル・章の画面のキャラの列 */
+  .game.a3d .screen :global(.cast), .game.a3d .screen :global(.eye-cast) { flex-wrap: wrap; gap: 6px 10px; }
+  .game.a3d .screen :global(.cast figure), .game.a3d .screen :global(.eye-cast figure) { width: 62px; }
+  .game.a3d .screen :global(.cast img), .game.a3d .screen :global(.eye-cast img) { display: block; width: 62px; height: 66px; margin: 0 auto 2px; object-fit: contain; object-position: 50% 100%; }
+  /* 主人公を選ぶ */
+  .screen :global(.heroes) { min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+  .screen :global(.heroes legend) { padding: 0; margin: 0 auto 2px; color: #fff; font-size: 18px; font-weight: 800; }
+  .screen :global(.heroes-note) { margin: 0 0 10px; color: #b9c6d8; font-size: 13px; }
+  .screen :global(.heroes-list) { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .screen :global(.hero-pick) { position: relative; display: block; cursor: pointer; }
+  .screen :global(.hero-pick input) { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .screen :global(.hp-card) { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 190px; padding: 10px 10px 12px; border: 2px solid #4a5a78; border-radius: 12px; background: rgba(255, 255, 255, 0.05); transition: border-color 0.15s, background 0.15s; }
+  .screen :global(.hp-img img), .screen :global(.hp-img svg) { display: block; height: 150px; width: auto; }
+  .screen :global(.hp-name) { margin-top: 4px; color: #fff; font-size: 19px; font-weight: 800; }
+  .screen :global(.hp-note) { color: #b9c6d8; font-size: 12px; line-height: 1.5; text-align: center; text-wrap: balance; }
+  .screen :global(.hero-pick:hover .hp-card) { border-color: #9cc8f0; }
+  .screen :global(.hero-pick input:checked + .hp-card) { border-color: #ffd166; background: rgba(255, 209, 102, 0.12); box-shadow: 0 0 0 3px rgba(255, 209, 102, 0.3); }
+  .screen :global(.hero-pick input:checked + .hp-card .hp-name)::after { content: '　✓'; color: #ffd166; }
+  .screen :global(.hero-pick input:focus-visible + .hp-card) { outline: 3px solid #fff; outline-offset: 3px; }
+  @media (max-width: 520px) {
+    .screen :global(.hp-card) { width: 140px; }
+    .screen :global(.hp-img img) { height: 120px; }
+  }
+
+  /* RPG型：作戦書の欄 */
+  .panel :global(.bt) { display: grid; gap: 12px; }
+  .panel :global(.bt-head) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .panel :global(.bt-title) { margin: 0; font-size: 15px; font-weight: 700; }
+  .panel :global(.nt) { display: inline-flex; overflow: hidden; border: 2px solid var(--g-box); border-radius: 6px; }
+  .panel :global(.nt-b) { min-height: 34px; padding: 3px 12px; border: 0; background: #fff; color: var(--g-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .panel :global(.nt-b:hover:not([aria-pressed='true'])) { background: #e8eef6; }
+  .panel :global(.nt-b[aria-pressed='true']) { background: var(--g-box); color: #fff; }
+  .panel :global(.code) {
+    margin: 0;
+    padding: 8px 0;
+    list-style: none;
+    border-radius: 6px;
+    background: #0f1a2a;
+    color: #e8eef6;
+    font-family: 'BIZ UDGothic', 'BIZ UDゴシック', ui-monospace, 'Noto Sans Mono CJK JP', 'MS Gothic', monospace;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .panel :global(.ln) { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 8px 2px 0; border-left: 4px solid transparent; }
+  /* 行番号は折り返さない。( ) の中の数字は中央に */
+  .panel :global(.ln-no) { flex: none; width: 3.6em; color: #7d8ca3; font-size: 13px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .panel :global(.ln-d) { display: inline-block; min-width: 1ch; text-align: center; }
+  .panel :global(.ln-d.w2) { min-width: 2ch; }
+  /* 長い行は折り返す（右の欄が横にはみ出さないように） */
+  .panel :global(.ln-c) { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .panel :global(.bt), .panel :global(.bt > *) { min-width: 0; }
+  .panel :global(.ln.done) { color: #9fb0c8; }
+  .panel :global(.ln.now) { border-left-color: #ffc94d; background: rgba(255, 201, 77, 0.2); color: #fff; }
+  .panel :global(.ln.next) { border-left-color: #7fd1a5; }
+  /* 次に実行する行の印（行番号とは別に、左はしに置く） */
+  .panel :global(.ln.next::before) { content: '▶'; position: absolute; left: 6px; top: 50%; transform: translateY(-50%); color: #7fd1a5; font-size: 11px; line-height: 1; }
+  .panel :global(.c-fn) { color: #9cc8f0; }
+  .panel :global(.c-str) { color: #ffc994; }
+  .panel :global(.ln-mv) { display: flex; align-items: center; gap: 4px; }
+  /* ドラッグで並べかえ */
+  .panel :global(.ln-grip) { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 34px; color: #7d8ca3; cursor: grab; touch-action: none; }
+  .panel :global(.ln-grip svg) { width: 10px; height: 16px; fill: currentColor; }
+  .panel :global(.bt-note .ln-grip) { width: auto; height: auto; margin: 0 2px; vertical-align: -2px; color: var(--muted); }
+  .panel :global(.ln.mv) { cursor: grab; }
+  .panel :global(.ln.mv:hover .ln-grip) { color: #dfe6f0; }
+  .panel :global(.code.sorting) { user-select: none; -webkit-user-select: none; }
+  .panel :global(.ln.dragging) { z-index: 2; border-left-color: #9cc8f0; background: #22314d; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); cursor: grabbing; }
+  .panel :global(.ln-b) { width: 34px; height: 34px; border: 1px solid #4a5a78; border-radius: 4px; background: #1b2740; color: #fff; font-size: 12px; cursor: pointer; }
+  .panel :global(.ln-b:hover:not(:disabled)) { background: #2c3b57; }
+  .panel :global(.ln-b:focus-visible) { outline: 3px solid #ffc94d; outline-offset: 1px; }
+  .panel :global(.ln-b:disabled) { opacity: 0.25; cursor: default; }
+  .panel :global(.bt-note) { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
+  .panel :global(.bt-run) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .panel :global(.bt-pre) { padding: 12px 14px; border: 2px dashed var(--g-box); border-radius: 6px; background: #fff; }
+  .panel :global(.bt-h) { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .panel :global(.bt-q) { margin: 4px 0 10px; font-size: 15px; font-weight: 700; line-height: 1.6; }
+  .panel :global(.bt-opts) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .panel :global(.bt-opt.on:disabled) { border-color: var(--g-box); background: var(--g-box); color: #fff; }
+  .panel :global(.bt-mine) { margin: 10px 0 0; font-size: 14px; }
+  .panel :global(.bt-ref) { font-size: 14px; }
+  .panel :global(.bt-ref summary) { font-weight: 700; cursor: pointer; }
+  .panel :global(.bt-ref dl) { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 8px 0 0; }
+  .panel :global(.bt-ref dt code) { padding: 0; background: none; color: var(--g-ink); font-family: 'BIZ UDGothic', 'BIZ UDゴシック', ui-monospace, monospace; font-weight: 700; }
+  .panel :global(.bt-ref dd) { margin: 0; color: var(--muted); }
+  .panel :global(.bt-ops dt code) { display: inline-block; min-width: 1.6em; border: 0; font-size: 17px; text-align: center; }
+  /* 動きを減らす設定（Windows の「アニメーション効果」オフなど）のとき：
+     キャラは動かさず、光り方と文字のフェードで、攻撃や回復が起きたことを伝える
+     （サイト全体ではアニメーションを止めているので、ここだけ !important で上書きする） */
+  @media (prefers-reduced-motion: reduce) {
+    .bg :global(.b-enemy:not(.freed) .b-sprite), .bg :global(.s-who.confused .s-sprite) { animation: none; }
+    .bg :global(.b-hero.lunge), .bg :global(.b-hero.pulse), .bg :global(.b-sprite.hit), .bg :global(.b-sprite.strike), .bg :global(.b-hero.hurt) { animation: still-flash 0.45s !important; }
+    .bg :global(.b-enemy.freed .b-sprite), .bg :global(.s-who.happy .s-sprite) { animation: still-flash 0.9s !important; }
+    .bg :global(.b-num), .bg :global(.b-word), .bg :global(.b-heart) { animation: still-fade 0.9s ease-in forwards !important; }
+    .bg :global(.b-bar-t i) { transition: none; }
+  }
+  @keyframes still-flash { 40% { filter: brightness(1.9); } }
+  @keyframes still-fade { 60% { opacity: 1; } to { opacity: 0; } }
+
+  /* ---- プログラミングで大事な語句や文（文字の色だけで強調）と、作戦書の書き方 ---- */
+  .game :global(mark.em) { padding: 0; background: none; color: #b4530a; font-weight: inherit; }
+  .box :global(mark.em), .log :global(mark.em) { color: #ffd166; }
+  .game :global(code.ic) { padding: 0 4px; border-radius: 3px; background: rgba(15, 26, 42, 0.08); color: inherit; font-family: 'BIZ UDGothic', 'BIZ UDゴシック', ui-monospace, monospace; font-size: 0.95em; }
+  .box :global(code.ic) { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .game :global(mark.em code.ic) { color: inherit; }
+
+  /* RPG型：変数・コメント・行を直す */
+  .panel :global(.c-var) { color: #ffe08a; }
+  .panel :global(.c-note) { color: #7fbf8f; }
+  .panel :global(code.c-note-k) { padding: 0 4px; border: 0; border-radius: 3px; background: #0f1a2a; color: #7fbf8f; }
+  .panel :global(.ln.err) { border-left-color: #ff6b5a; background: rgba(255, 107, 90, 0.18); }
+  .panel :global(.ln-fix) { flex: none; min-height: 34px; padding: 2px 12px; border: 2px solid #ffc94d; border-radius: 4px; background: #2c2410; color: #ffe08a; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; animation: fixme 1.4s ease-in-out infinite; }
+  .panel :global(.ln-fix[aria-expanded='true']) { background: #ffc94d; color: #2c2410; animation: none; }
+  @keyframes fixme { 50% { box-shadow: 0 0 0 4px rgba(255, 201, 77, 0.35); } }
+  .panel :global(.bt-fix) { display: grid; gap: 8px; padding: 12px 14px; border: 2px solid #ffc94d; border-radius: 6px; background: #fff; }
+  .panel :global(.bt-cand) { padding: 10px 14px; border: 2px solid var(--g-box); border-radius: 6px; background: #0f1a2a; color: #e8eef6; text-align: left; cursor: pointer; }
+  .panel :global(.bt-cand code) { padding: 0; border: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; color: inherit; font-family: 'BIZ UDGothic', 'BIZ UDゴシック', ui-monospace, monospace; font-size: 16px; }
+  .panel :global(.bt-cand:hover), .panel :global(.bt-cand:focus-visible) { outline: 3px solid #ffc94d; outline-offset: 1px; }
+  .panel :global(.bt-fix .g-btn) { justify-self: start; }
+  .panel :global(.bt-vars) { display: grid; gap: 6px; }
+  .panel :global(.vars) { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
+  .panel :global(.var) { display: grid; min-width: 96px; overflow: hidden; border: 2px solid var(--g-box); border-radius: 6px; background: #fff; text-align: center; }
+  .panel :global(.var-n) { padding: 2px 10px; background: var(--g-box); color: #ffe08a; font-family: 'BIZ UDGothic', 'BIZ UDゴシック', ui-monospace, monospace; font-size: 14px; font-weight: 700; }
+  .panel :global(.var-v) { padding: 4px 10px; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  /* 文字列は " " つきで、色を変える */
+  .panel :global(.var-v.str) { color: #b4530a; font-size: 20px; }
+  .panel :global(.var.flash) { animation: varflash 0.9s ease-out; }
+  @keyframes varflash { 0% { box-shadow: 0 0 0 0 rgba(255, 201, 77, 0.9); background: #fff3c4; } 100% { box-shadow: 0 0 0 10px rgba(255, 201, 77, 0); background: #fff; } }
+  .panel :global(.var-none) { color: var(--muted); font-size: 14px; }
+  @media (prefers-reduced-motion: reduce) {
+    .panel :global(.ln-fix), .panel :global(.var.flash) { animation: none; }
+    .panel :global(.var.flash) { background: #fff3c4; }
+  }
+
+  /* ---- ホバーで出る説明（脱出ゲーム型） ---- */
+  .game :global(.tip) {
+    position: absolute;
+    z-index: 20;
+    width: max-content;
+    max-width: 280px;
+    padding: 8px 12px 10px;
+    border: 2px solid #fff;
+    border-radius: 6px;
+    background: rgba(16, 27, 46, 0.96);
+    color: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+  }
+  .game :global(.tip p) { margin: 0; }
+  .game :global(.tip-t) { color: var(--g-gold); font-size: 14px; font-weight: 700; }
+  .game :global(.tip-b) { margin-top: 2px !important; font-size: 14px; line-height: 1.6; }
+  .game :global(.tip-a) { margin-top: 4px !important; font-size: 12px; font-weight: 700; color: #9cc8f0; }
+
+  /* ---- 右の列（PC のときだけ見える） ---- */
+  .side-idle { display: none; }
+  /* スマホ・タブレット：出てきた用語は、ゲーム画面の下に小さなボタンで並べる（押した用語の意味が開く） */
+  @media (max-width: 999px) {
+    .game.has-terms:not(.has-panel):not(.on-screen) > .side > .side-idle { display: block; padding: 12px 12px 16px; border-top: 3px solid #fff; background: #f1f4f8; }
+    .side-idle .si-ch { display: none; }
+    .side-idle .si-h { margin: 0 0 8px; padding: 0; border: 0; }
+    .side-idle .si-h::after { content: '（押すと意味が出ます）'; font-weight: 400; }
+    .side-idle .si-terms { display: flex; flex-wrap: wrap; gap: 6px; }
+    .side-idle .si-terms :global(.si-term) { flex: none; max-width: 100%; }
+    .side-idle .si-terms :global(.si-term:has(.si-t[aria-expanded='true'])) { flex-basis: 100%; }
+    .side-idle .si-terms :global(.si-t) { min-height: 38px; padding: 4px 12px; font-size: 14px; }
+    .side-idle .si-terms :global(.si-t[aria-expanded='false'] .si-t-m) { display: none; }
+  }
+  .si-ch { margin: 0; font-size: 15px; font-weight: 700; color: var(--g-ink); }
+  .game:not(.has-terms) .si-tw { display: none; }
+  .si-h { margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid #d5dde8; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .si-terms { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .si-terms :global(.si-t) { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 6px 12px; border: 1px solid #c9d4e3; border-radius: 4px; background: #fff; color: var(--g-ink); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; }
+  .si-terms :global(.si-t:hover) { border-color: var(--g-box); }
+  .si-terms :global(.si-t[aria-expanded='true']) { border-color: var(--g-box); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .si-terms :global(.si-t-m) { margin-left: auto; font-size: 12px; color: #2e5f9e; }
+  .si-terms :global(.si-td) { padding: 10px 12px 12px; border: 1px solid var(--g-box); border-top: 0; border-radius: 0 0 4px 4px; background: #fff; font-size: 14px; line-height: 1.75; color: var(--g-ink); }
+  .si-terms :global(.si-td p) { margin: 0 0 6px; }
+  .si-terms :global(.tl-a) { font-size: 13px; }
+  .game :global(.t-new) { padding: 0 5px; border-radius: 3px; background: #ffc94d; color: #2c2410; font-size: 10px; font-weight: 800; line-height: 1.6; }
+  /* セリフの下に出る、用語の意味を見るボタン */
+  /* 出てきた用語の一覧（上のバーの「用語」から開く） */
+  .term-list { display: grid; flex: 1; align-content: start; gap: 8px; margin: 0; padding: 4px 18px 24px; list-style: none; overflow: auto; }
+  /* 章の終わりの「用語の復習」（ゲーム画面の手前に重ねる） */
+  .term-ov { position: absolute; inset: 0; z-index: 9; display: grid; align-content: start; justify-items: center; padding: 28px 16px; overflow-y: auto; background: rgba(10, 16, 30, 0.66); cursor: pointer; }
+  .term-ov :global(.tov-card) { width: min(540px, 100%); padding: 20px 22px 14px; border: 3px solid #fff; border-radius: 14px; background: #fffdf6; color: var(--g-ink); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4); animation: tov-in 0.28s ease-out; }
+  @keyframes tov-in { from { opacity: 0; transform: translateY(12px) scale(0.98); } }
+  .term-ov :global(.tov-h) { display: flex; justify-content: space-between; margin: 0; color: #8a6500; font-size: 13px; font-weight: 800; }
+  .term-ov :global(.tov-w) { margin: 8px 0 0; font-size: 28px; font-weight: 800; line-height: 1.3; }
+  .term-ov :global(.tov-d) { margin: 8px 0 0; font-size: 16px; line-height: 1.85; }
+  .term-ov :global(.tov-a) { display: inline-block; margin-top: 8px; font-size: 14px; }
+  .term-ov :global(.p-actions) { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .term-ov :global(.tov-tap) { margin: 8px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
+  @media (prefers-reduced-motion: reduce) {
+    .term-ov :global(.tov-card) { animation: none; }
+  }
+  @media (max-width: 640px) {
+    .term-ov { padding: 16px 10px; }
+    .term-ov :global(.tov-w) { font-size: 24px; }
+    .term-ov :global(.tov-d) { font-size: 15px; }
+  }
+  .tl-lead { margin: 0; padding: 10px 18px 6px; color: #b9c6d8; font-size: 13px; }
+  .term-list :global(.si-t) { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid #34466a; border-radius: 6px; background: #1a2740; color: #ffd166; font: inherit; font-size: 16px; font-weight: 800; text-align: left; cursor: pointer; }
+  .term-list :global(.si-t:hover) { border-color: #9cc8f0; }
+  .term-list :global(.si-t:focus-visible) { outline: 3px solid var(--g-gold); outline-offset: 2px; }
+  .term-list :global(.si-t[aria-expanded='true']) { border-color: #9cc8f0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .term-list :global(.si-t-m) { margin-left: auto; color: #9cc8f0; font-size: 12px; font-weight: 700; }
+  .term-list :global(.si-td) { padding: 10px 14px 12px; border: 1px solid #9cc8f0; border-top: 0; border-radius: 0 0 6px 6px; background: #142035; color: #e8eef6; line-height: 1.8; }
+  .term-list :global(.si-td p) { margin: 0 0 6px; }
+  .term-list :global(.tl) { padding: 12px 14px; border-bottom: 1px solid #22314d; border-left: 4px solid transparent; }
+  .term-list :global(.tl.hl) { border-left-color: #ffd166; background: rgba(255, 209, 102, 0.08); }
+  .term-list :global(.tl-w) { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 17px; font-weight: 800; color: #ffd166; }
+  .term-list :global(.tl-d) { margin: 4px 0 6px; line-height: 1.8; color: #e8eef6; }
+  .term-list :global(.tl-a) { color: #9cc8f0; font-size: 13px; }
+
+  /* ---- PC：左の 2/3 にゲーム画面、右の 1/3 に問題・持ち物など（スクロールしなくても全部見える） ---- */
+
+  /* ---- 戦う画面：状態表示（舞台の左上に勇者、右上に敵） ---- */
+  .hud-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .hud-layer:empty { display: none; }
+  .hud-layer :global(.hud) { position: absolute; top: 8px; display: flex; align-items: center; gap: 8px; width: min(46%, 300px); padding: 6px 10px 6px 6px; border-radius: 14px; background: rgba(255, 255, 255, 0.93); color: var(--g-ink); box-shadow: 0 4px 14px rgba(20, 10, 40, 0.28); transition: box-shadow 0.2s; }
+  .hud-layer :global(.hud-hero) { left: 8px; }
+  .hud-layer :global(.hud-enemy) { right: 8px; }
+  .hud-layer :global(.hud-av) { flex: none; display: block; width: 46px; height: 46px; overflow: hidden; border: 3px solid #4a8ae8; border-radius: 50%; background: #e6ecf5; }
+  .hud-layer :global(.hud-enemy .hud-av) { border-color: #8a63d2; background: #2a1d46; }
+  .hud-layer :global(.hud-av img), .hud-layer :global(.hud-av svg) { display: block; width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
+  .hud-layer :global(.hud-av svg) { image-rendering: pixelated; }
+  .hud-layer :global(.hud-b) { flex: 1; min-width: 0; }
+  .hud-layer :global(.hud-nm) { margin: 0; overflow: hidden; font-size: 14px; font-weight: 800; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+  .hud-layer :global(.hud-row) { display: flex; align-items: center; gap: 6px; margin: 3px -4px 0; padding: 0 4px; border-radius: 6px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  .hud-layer :global(.hud-k) { flex: none; color: #5a6680; font-size: 11px; }
+  .hud-layer :global(.hud-row b) { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .hud-layer :global(.hud-x small) { font-size: 11px; }
+  .hud-layer :global(.hud-by) { margin-left: 2px; color: #8a6d00; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
+  .hud-layer :global(.hud-x) { padding: 0 7px; border-radius: 999px; background: #e3e7ef; color: #4d5a7a; }
+  .hud-layer :global(.hud-hero.charged) { box-shadow: 0 0 0 3px #ffc94d, 0 4px 18px rgba(255, 176, 46, 0.55); }
+  .hud-layer :global(.hud-hero.charged .hud-x) { background: #ffc94d; color: #3a2a00; }
+  .hud-layer :global(.hud-bar) { flex: 1; min-width: 30px; height: 9px; overflow: hidden; border-radius: 5px; background: #e9e3f6; }
+  .hud-layer :global(.hud-bar i) { display: block; height: 100%; background: linear-gradient(90deg, #8a63d2, #b48cff); transition: width 0.4s; }
+  .hud-layer :global(.hud-chips) { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; }
+  .hud-layer :global(.hud-chip) { padding: 0 8px; border-radius: 999px; background: #8a63d2; color: #fff; font-size: 11px; font-weight: 800; line-height: 1.7; }
+  .hud-layer :global(.hud-chip.off) { background: #e3e7ef; color: #98a1b5; text-decoration: line-through; }
+  .hud-layer :global(.hud-free) { display: none; margin: 3px 0 0; color: #1d7a4e; font-size: 12px; font-weight: 800; }
+  .hud-layer :global(.hud-enemy.freed .hud-sh), .hud-layer :global(.hud-enemy.freed .hud-chips) { display: none; }
+  .hud-layer :global(.hud-enemy.freed .hud-free) { display: block; }
+  .hud-layer :global(.hud-enemy.freed .hud-av) { border-color: #1d7a4e; background: #e6f5ee; }
+  /* 値が変わったところを光らせる（動かさないので、動きを減らす設定でも出す） */
+  .hud-layer :global(.flash) { animation: hudflash 1s ease-out !important; }
+  @keyframes hudflash { 0%, 35% { background: #ffe38a; } 100% { background: transparent; } }
+  .hud-layer :global(.hud-chip.flash) { animation: chipflash 1s ease-out !important; }
+  @keyframes chipflash { 0%, 35% { box-shadow: 0 0 0 3px #ffe38a; } 100% { box-shadow: none; } }
+  .stage :global(.s-pile) { top: 8px; z-index: 3; }
+
+  /* ---- 戦う画面：作戦書の欄。上の作戦書だけがスクロールし、下の帯（変数と実行ボタン）はいつも同じ場所 ---- */
+  .game.in-battle .panel:not([hidden]) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+  .panel :global(.bt) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .panel :global(.bt-main) { display: grid; flex: 1; align-content: start; gap: 12px; min-height: 0; padding: 14px 16px 16px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+  .panel :global(.bt-bar) { display: grid; flex: none; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid #d5ddeb; background: #fff; box-shadow: 0 -4px 12px rgba(15, 26, 42, 0.08); }
+  .panel :global(.bt-vrow) { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .panel :global(.bt-vl) { flex: none; margin: 0; color: var(--muted); font-size: 12px; font-weight: 800; }
+  .panel :global(.bt-bar .vars) { flex: 1; flex-wrap: nowrap; gap: 6px; min-width: 0; overflow-x: auto; padding: 2px 0; }
+  .panel :global(.bt-bar .var) { display: flex; flex: none; min-width: 0; border-width: 2px; }
+  .panel :global(.bt-bar .var-n) { display: flex; align-items: center; padding: 1px 8px; font-size: 13px; }
+  .panel :global(.bt-bar .var-v) { padding: 1px 10px; font-size: 18px; line-height: 1.5; }
+  .panel :global(.bt-bar .var-v.str) { font-size: 16px; }
+  .panel :global(.bt-bar .var-none) { font-size: 13px; white-space: nowrap; }
+  .panel :global(.bt-srow) { display: flex; align-items: center; gap: 10px; min-height: 26px; }
+  .panel :global(.bt-srow:empty) { display: none; }
+  .panel :global(.bt-status) { margin: 0; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1.5; }
+  .panel :global(.bt-status.warn) { color: #9a5b00; }
+  .panel :global(.bt-status.ok) { color: #1d7a4e; }
+  .panel :global(.bt-hint) { margin-left: auto; padding: 4px 2px; border: 0; background: none; color: #2e5f9e; font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .panel :global(.bt-hint:focus-visible) { outline: 3px solid var(--g-gold); outline-offset: 2px; }
+  .panel :global(.bt-bar .bt-run) { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 8px; }
+  .panel :global(.bt-bar .bt-run.one) { grid-template-columns: 1fr; }
+  .panel :global(.bt-bar .bt-run .g-btn) { min-height: 48px; padding: 6px 8px; font-size: 15px; white-space: nowrap; }
+  .panel :global(.bt-next) { font-size: 17px !important; }
+  .panel :global(.p-hint) { margin: 0; }
+
+  /* ---- スマホ・タブレット：戦いのあいだは、ゲームを画面いっぱいにする ----
+     上：舞台（状態表示つき）とセリフ　まん中：作戦書（スクロール）　下：変数と実行ボタン */
+  @media (max-width: 999px) {
+    :global(html:has(.game.in-battle)) { overflow: hidden; }
+    /* 状態表示は、舞台の下の帯に出す（大きな敵の顔や、勇者にかぶらないように） */
+    .game.in-battle { --hud-h: 50px; }
+    .game.in-battle > .stage { height: calc(min(56.25vw, 34vh) + var(--hud-h)) !important; height: calc(min(56.25vw, 34dvh) + var(--hud-h)) !important; }
+    .game.in-battle:not(.a3d) .bg { bottom: var(--hud-h); }
+    .game.a3d.in-battle .bg { width: min(100cqw, (100cqh - var(--hud-h)) * 2.37); left: calc((100cqw - min(100cqw, (100cqh - var(--hud-h)) * 2.37)) * 0.5); bottom: calc(var(--hud-h) + (100cqh - var(--hud-h) - min(56.25cqw, (100cqh - var(--hud-h)) * 1.333)) * 0.5); }
+    .game.in-battle .hud-layer { top: auto; height: var(--hud-h); display: flex; gap: 6px; padding: 5px 6px; background: var(--g-box); border-top: 2px solid #fff; }
+    .game.in-battle .hud-layer :global(.hud) { position: static; flex: 1; width: auto; min-width: 0; gap: 6px; padding: 3px 8px 3px 3px; border-radius: 10px; box-shadow: none; }
+    .game.in-battle .hud-layer :global(.hud-av) { width: 34px; height: 34px; border-width: 2px; }
+    .game.in-battle .hud-layer :global(.hud-b) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; }
+    .game.in-battle .hud-layer :global(.hud-nm) { grid-column: 1; grid-row: 1; font-size: 13px; }
+    .game.in-battle .hud-layer :global(.hud-row) { margin: 0; font-size: 11px; line-height: 1.45; }
+    .game.in-battle .hud-layer :global(.hud-k) { font-size: 10px; }
+    .game.in-battle .hud-layer :global(.hud-row b) { font-size: 12px; }
+    /* 勇者：1行目に名前、2行目に「攻撃力」と「倍率」を横に並べる */
+    .game.in-battle .hud-layer :global([data-hud-power]) { grid-column: 2; grid-row: 2; margin: 0; }
+    .game.in-battle .hud-layer :global(.hud-hero .hud-nm) { grid-column: 1 / -1; }
+    .game.in-battle .hud-layer :global(.hud-hero [data-hud-atk]) { grid-column: 1; }
+    .game.in-battle .hud-layer :global(.hud-x small), .game.in-battle .hud-layer :global(.hud-by) { display: none; }
+    .game.in-battle .hud-layer :global(.hud-x) { padding: 0 5px; }
+    .game.in-battle .hud-layer :global([data-hud-atk]), .game.in-battle .hud-layer :global(.hud-sh), .game.in-battle .hud-layer :global(.hud-free) { grid-column: 1 / -1; grid-row: 2; }
+    .game.in-battle .hud-layer :global(.hud-chips) { grid-column: 2; grid-row: 1; flex-wrap: nowrap; margin: 0; }
+    .game.in-battle .hud-layer :global(.hud-chip) { padding: 0 6px; font-size: 10px; }
+    .game.in-battle .hud-layer :global(.hud-bar) { height: 7px; }
+    .game.in-battle .hud-layer :global(.hud-free) { margin: 0; }
+    .game.in-battle .hud-layer :global(.s-pile) { position: static; max-width: none; margin: auto; padding: 2px 12px; transform: none; font-size: 14px; }
+    .game.in-battle { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; width: auto; max-width: none; height: 100vh; height: 100dvh; margin: 0; background: #f1f4f8; }
+    .game.in-battle > .bar { flex: none; }
+    .game.in-battle > .stage { flex: none; width: 100%; height: min(56.25vw, 34vh); height: min(56.25vw, 34dvh); max-height: none; aspect-ratio: auto; }
+    .game.in-battle > .box { flex: none; min-height: 0; max-height: 22dvh; overflow-y: auto; padding: 10px 14px 12px; }
+    .game.in-battle > .box .text { min-height: 0; font-size: 15px; line-height: 1.65; }
+    .game.in-battle > .box .name { margin-bottom: 4px; }
+    .game.in-battle > .side { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+    .game.in-battle .panel:not([hidden]) { flex: 1; min-height: 0; border-bottom: 0; }
+    .panel :global(.bt-main) { padding: 12px 12px 14px; }
+    .panel :global(.bt-bar .bt-run .g-btn) { min-height: 46px; font-size: 14px; }
+    .panel :global(.bt-bar) { gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+    /* セリフの名札は、文の頭に並べて高さを節約する */
+    .game.in-battle > .box .name { float: left; margin: 2px 8px 0 0; padding: 0 8px; font-size: 12px; line-height: 1.6; }
+  }
+  /* 背の低いスマホ（iPhone SE など）：作戦書の欄を広くとる */
+  @media (max-width: 999px) and (max-height: 720px) and (orientation: portrait) {
+    .game.in-battle > .stage { height: calc(min(56.25vw, 30vh) + var(--hud-h)) !important; height: calc(min(56.25vw, 30dvh) + var(--hud-h)) !important; }
+    .game.in-battle > .box { max-height: 18dvh; padding: 8px 12px 10px; }
+    .panel :global(.bt-vrow:has(.var-none)) { display: none; }
+    .game.in-battle .panel :global(.ln) { min-height: 36px; }
+    .panel :global(.bt-bar .bt-run .g-btn) { min-height: 44px; }
+  }
+  @media (max-width: 999px) and (orientation: landscape) and (max-height: 600px) {
+    .game.in-battle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 0.85fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+    .game.in-battle > .bar { grid-column: 1 / -1; }
+    .game.in-battle > .stage { grid-column: 1; grid-row: 2; height: 100% !important; }
+    .game.in-battle > .box { grid-column: 1; grid-row: 3; max-height: 32dvh; }
+    .game.in-battle > .side { grid-column: 2; grid-row: 2 / 4; border-left: 3px solid #fff; }
+  }
+
+  @media (min-width: 1000px) {
+    .game {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr);
+      max-width: 1320px;
+    }
+    .bar, .screen { grid-column: 1 / -1; }
+    .screen { grid-row: 2 / 4; }
+    .stage { grid-column: 1; grid-row: 2; }
+    .game .stage, .game.has-panel .stage, .game.big.has-panel .stage { max-height: max(260px, calc(100vh - 230px)); transition: none; }
+    .box { grid-column: 1; grid-row: 3; }
+    .side { position: relative; grid-column: 2; grid-row: 2 / 4; min-height: 380px; background: #f1f4f8; border-left: 3px solid #fff; }
+    .side > .panel, .side > .side-idle { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+    .side > .panel { border-bottom: 0; }
+    .side-idle { display: block; padding: 18px 18px 22px; }
+    .game.has-panel .side-idle { display: none; }
+    /* 右の列は幅がせまいので、仕分けのカードは1列に */
+    .panel :global(.sort-c) { grid-template-columns: 1fr; }
+  }
+</style>

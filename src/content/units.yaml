@@ -22,10 +22,14 @@
 - id: "3"
   no: 3
   name: コンピュータとプログラミング
-  plain: コンピュータが計算するしくみと、モデル化・シミュレーション
+  plain: コンピュータの構成と計算するしくみ、プログラミング、モデル化・シミュレーション
   topics:
+    - name: コンピュータの構成
+      slug: hardware
     - name: コンピュータが計算するしくみ
       slug: computation
+    - name: プログラミングの基本
+      slug: programming
     - name: モデル化とシミュレーション
       slug: simulation
 

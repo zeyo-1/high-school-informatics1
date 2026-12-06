@@ -1,0 +1,416 @@
+# 謎解きで学ぶ：パソコンを組み立てて脱出せよ！（脱出ゲーム型）
+#
+# ノベル型のステップ（セリフ・choice・talk・term など。quests/recipe-and-three-keys.yaml を参照）に加えて、
+# 次のステップが使えます。
+#
+# ■ ステップ
+#   - scene: workshop          … 背景を部屋にする。wall: 2 のように書くと、その壁を向く（0から数える）
+#     wall: 0
+#   - scene: board             … 背景を組み立て台（パソコンのケースの中）にする
+#   - set: ch2                 … しるしをつける。部屋のものが使えるようになったり、絵が変わったりする
+#   - room: workshop           … 部屋を見回して調べる。until のしるしが全部そろうと先に進める
+#     goal: 部品を見つけよう       （got:cpu は「cpu を拾った」しるし）
+#     until: [got:cpu]
+#   - build:                   … 組み立て台に部品を取り付ける。slots の取り付け口が全部うまると先に進める
+#       goal: CPUを取り付けよう
+#       slots: [cpu]
+#   - sort:                    … 仕分けパズル。in はグループの番号（1から数える）
+#       q: …
+#       groups: [入力装置, 出力装置]
+#       cards: [{ text: キーボード, in: 1 }]
+#       ok: …
+#
+# ■ 部屋にあるもの（rooms → walls → things）
+#   at は画面を 160×90 マスとしたときの左上の場所。art は src/lib/art.ts の絵の名前。
+#   look：調べたときの文（マウスを重ねたときにも出る） / take：拾える部品 / open：押すとつくしるし / card：大きく読める文
+#   lock：鍵（code は数字、sort は仕分け。開くと open のしるしがつく）
+#   if：そのしるしがあるときだけ見える / unless：そのしるしがあると見えない / need：使うのに必要なしるし（ないときは wait の文）
+#
+# 文の中の {A} {B} は、最初に入れた2人のニックネームに置きかわる。
+title: パソコンを組み立てて脱出せよ！
+subtitle: 部品の役割と五大装置の謎
+type: escape
+unit: 3
+topic: コンピュータの構成
+minutes: 20
+summary: 職場体験に来たパソコン工房で、ドアのオートロックがかかってしまった！ 番号は、工房のパソコンの画面にしか出ない。部屋を見回して部品を探し、鍵のパズルを解きながら、バラバラのパソコンを組み立てて脱出しよう。
+learn:
+  - パソコンの主な部品（CPU・メモリ・SSD・マザーボード・電源ユニット）の役割
+  - コンピュータの五大装置（入力・出力・記憶・演算・制御）
+  - 主記憶装置と補助記憶装置のちがい
+  - 電源を入れてから、プログラムが動きだすまでの流れ
+password: キドウ
+cast:
+  bit: { name: ビット, sprite: robot }
+  oyakata: { name: ハンダ親方, sprite: engineer }
+
+items:
+  motherboard: { name: マザーボード, art: motherboard, desc: 部品どうしをつなぐ大きな板。CPUやメモリなどを、この上に取り付ける。 }
+  psu: { name: 電源ユニット, art: psu, desc: コンセントの電気を、パソコンの部品で使える電気に変えて送る装置。 }
+  cpu: { name: CPU, art: cpu, desc: パソコンの「頭脳」。角に ▲ の印がある。 }
+  memory: { name: メモリ, art: memory, desc: 細長い板。金色の端子の、まん中から少しずれた位置に切りかきがある。 }
+  ssd: { name: SSD, art: ssd, desc: 小さな板の形をした記憶装置。電源を切っても、データが消えない。 }
+  keyboard: { name: キーボード, art: keyboard, desc: 文字や命令をコンピュータに入れる装置。 }
+  mouse: { name: マウス, art: mouse, desc: 画面の矢印を動かして、コンピュータに指示を出す装置。 }
+
+rooms:
+  workshop:
+    walls:
+      - name: 作業台
+        bg: bench
+        things:
+          - { id: pegboard, name: 工具の壁, art: pegboard, at: [8, 12], look: 工具がずらりと並んでいる。ドライバー、ペンチ、はんだごて……。親方の宝物らしい。 }
+          - { id: monitor, name: ディスプレイ, art: monitor, at: [46, 30], unless: booted, look: ディスプレイ。パソコンが動いていないので、画面は真っ暗だ。 }
+          - id: monitor-on
+            name: ディスプレイ
+            art: monitor-on
+            at: [46, 30]
+            if: booted
+            look: 画面に文字が出ている。
+            card:
+              title: 画面に出ている文字
+              lines:
+                - ドアの番号（4けた）は、次の数を左から順に並べたもの。
+                - 1けため：入力装置の数
+                - 2けため：出力装置の数
+                - 3けため：記憶装置の数
+                - 4けため：演算装置・制御装置（CPU）の数
+                - 数えるのは、組み立てた部品と、このディスプレイ。マザーボードと電源ユニットは数えない。
+          - { id: case, name: パソコンのケース, art: case, at: [98, 26], unless: booted, look: この工房のパソコン。部品を取り付けて組み立てると動くはず。 }
+          - { id: case-on, name: パソコンのケース, art: case-on, at: [98, 26], if: booted, look: ファンが静かに回っている。ちゃんと動いている！ }
+          - id: drawer
+            name: 机の引き出し
+            art: drawer
+            at: [100, 62]
+            unless: drawer-open
+            need: ch4
+            wait: 机の引き出し。今は、ほかにやることがありそうだ。
+            open: drawer-open
+            look: 引き出しを開けた。中にキーボードが入っている！
+          - { id: drawer-open, name: 机の引き出し, art: drawer-open, at: [100, 62], if: drawer-open, look: 開いた引き出し。 }
+          - { id: keyboard, name: キーボード, art: keyboard, at: [101, 61], if: drawer-open, take: keyboard }
+      - name: 棚
+        bg: shelf
+        things:
+          - { id: mb-box, name: マザーボードの箱, art: mb-box, at: [46, 14], take: motherboard, got: 箱の中から「マザーボード」を取り出した！ }
+          - id: pbox
+            name: 鍵のかかった部品ケース
+            art: pbox
+            at: [72, 34]
+            unless: pbox-open
+            look: 鍵のかかった部品ケース。黄色いメモがはってある。
+            need: ch2
+            wait: 鍵のかかった部品ケース。黄色いメモがはってある。……今は、ほかの部品を探そう。
+            lock:
+              q: 黄色いメモ「この箱の番号は、パソコンの頭脳が受けもつ装置の番号を、小さい順に並べたもの」。2けたの番号を入れよう。
+              code: '25'
+              hint: CPUは、計算をする役割と、ほかの装置に指示を出す役割の2つをもっている。ホワイトボードの番号と見くらべよう。
+              ok: カチッ。部品ケースが開いた！ 中にCPUが入っている。
+              open: pbox-open
+          - { id: pbox-open, name: 開いた部品ケース, art: pbox-open, at: [72, 30], if: pbox-open, look: 開いた部品ケース。 }
+          - { id: cpu, name: CPU, art: cpu, at: [78, 33], if: pbox-open, take: cpu }
+          - { id: psu, name: 電源ユニット, art: psu, at: [86, 50], take: psu }
+          - { id: plant, name: 観葉植物, art: plant, at: [10, 46], look: 観葉植物。親方が毎朝、水をやっているらしい。 }
+          - id: cbox
+            name: 段ボール箱
+            art: cbox
+            at: [126, 60]
+            unless: cbox-open
+            need: ch4
+            wait: 段ボール箱。「こわれもの注意」と書いてある。今は開けなくてよさそうだ。
+            open: cbox-open
+            look: 段ボール箱を開けた。マウスが入っている！
+          - { id: cbox-open, name: 開いた段ボール箱, art: cbox-open, at: [126, 58], if: cbox-open, look: 開いた段ボール箱。 }
+          - { id: mouse, name: マウス, art: mouse, at: [134, 60], if: cbox-open, take: mouse }
+      - name: ドア
+        bg: door
+        things:
+          - { id: door, name: ドア, art: door, at: [64, 18], unless: escaped, look: オートロックのドア。横の装置に番号を入れないと開かない。 }
+          - { id: door-open, name: 開いたドア, art: door-open, at: [64, 18], if: escaped, look: ドアが開いた！ }
+          - id: keypad
+            name: 番号を入れる装置
+            art: keypad
+            at: [104, 38]
+            unless: escaped
+            look: ドアの番号を入れる装置。
+            need: booted
+            wait: 4けたの番号を入れる装置。番号がわからないと開けられない。パソコンを動かして、番号を調べよう。
+            lock:
+              q: ドアの番号（4けた）を入れよう。
+              code: '2121'
+              hint: ディスプレイに出ていたきまりを読み返そう。入力・出力・記憶・演算と制御の順に、仕分けた部品の数を並べるよ。
+              ok: ピピッ……ガチャン！ ドアのロックが外れた！
+              open: escaped
+          - { id: keypad-ok, name: 番号を入れる装置, art: keypad-ok, at: [104, 38], if: escaped, look: ランプが緑色になっている。 }
+          - { id: clock, name: 時計, art: clock, at: [30, 12], look: 時計。親方は「1時間くらいで戻る」と言っていた。 }
+          - id: poster
+            name: 工房のきまり
+            art: poster
+            at: [124, 22]
+            look: かべに「工房のきまり」がはってある。
+            card:
+              title: 工房のきまり
+              lines:
+                - 部品にさわる前に、金属にふれて静電気をにがすこと。
+                - 部品には向きがある。印や切りかきを確かめてから取り付けること。
+                - むりに押しこまない。入らないときは、向きを見直すこと。
+                - 電源を入れるのは、全部つないでから。
+      - name: ホワイトボード
+        bg: board
+        things:
+          - id: whiteboard
+            name: ホワイトボード
+            art: whiteboard
+            at: [10, 12]
+            look: ホワイトボードに、親方の字で何か書いてある。
+            card:
+              title: コンピュータの五大装置
+              lines:
+                - ① 入力装置
+                - ② 演算装置
+                - ③ 記憶装置
+                - ④ 出力装置
+                - ⑤ 制御装置
+                - 5つの装置が力を合わせて、コンピュータは動いている。（親方）
+          - { id: trash, name: ゴミ箱, art: trash, at: [86, 60], look: ゴミ箱。くしゃくしゃの紙が1枚。「メモリは机、SSDは本棚」と書いてある。 }
+          - id: locker
+            name: ロッカー
+            art: locker
+            at: [110, 20]
+            unless: locker-open
+            look: ロッカー。扉に、カードを仕分けるしかけがついている。
+            need: ch3
+            wait: ロッカー。扉に、カードを仕分けるしかけがついている。今は、ほかにやることがありそうだ。
+            lock:
+              q: ロッカーの扉のしかけ「カードを、主記憶装置（メモリ）と補助記憶装置（SSD）に正しく仕分けると開く」
+              sort:
+                groups: [主記憶装置（メモリ）, 補助記憶装置（SSD）]
+                cards:
+                  - { text: 電源を切ると、中身が消える, in: 1 }
+                  - { text: 電源を切っても、中身が残る, in: 2 }
+                  - { text: 読み書きがとても速い, in: 1 }
+                  - { text: たくさんのデータを、長くしまっておける, in: 2 }
+                  - { text: CPUが、今まさに使っているデータを置く, in: 1 }
+                  - { text: アプリや写真のファイルを、保存しておく, in: 2 }
+              hint: ゴミ箱の紙のたとえを思い出そう。メモリは「作業する机」、SSDは「本棚」。
+              ok: カチャッ。ロッカーが開いた！ 中にメモリとSSDが入っている。
+              open: locker-open
+          - { id: locker-open, name: 開いたロッカー, art: locker-open, at: [102, 20], if: locker-open, look: 開いたロッカー。 }
+          - { id: memory, name: メモリ, art: memory, at: [111, 30], if: locker-open, take: memory }
+          - { id: ssd, name: SSD, art: ssd, at: [113, 44], if: locker-open, take: ssd }
+
+board:
+  bg: pc
+  slots:
+    - id: mb
+      name: マザーボードを付ける場所
+      item: motherboard
+      at: [40, 8]
+      size: [84, 52]
+      place: マザーボードを取り付けた！ マザーボードは、部品どうしをつなぐ大きな板。部品のあいだのデータや電気は、この板の上の線を通ってやりとりされる。
+    - id: psu
+      name: 電源ユニットの場所
+      item: psu
+      at: [22, 66]
+      size: [28, 16]
+      place: 電源ユニットを入れた！ コンセントから来た電気を、部品で使える電気に変えて、それぞれの部品に送る。
+    - id: cpu
+      name: CPUソケット
+      item: cpu
+      at: [68, 14]
+      art: socket
+      need: mb
+      turn: 4
+      place: CPUがぴったりはまった！ CPUは、プログラムの命令を読んで計算し（演算）、ほかの装置に指示を出す（制御）。
+    - id: mem
+      name: メモリスロット
+      item: memory
+      at: [90, 16]
+      art: dimm
+      need: mb
+      turn: 2
+      place: メモリがカチッと差しこまれた！ メモリ（主記憶装置）は、CPUが今使っているプログラムやデータを置いておく場所。
+    - id: ssd
+      name: SSDの差しこみ口
+      item: ssd
+      at: [66, 38]
+      art: m2
+      need: mb
+      place: SSDを取り付けた！ SSD（補助記憶装置）は、プログラムや写真などのファイルを、電源を切っても残るように長くしまっておく場所。
+    - id: usb1
+      name: USB端子
+      item: [keyboard, mouse]
+      at: [42, 13]
+      art: usb
+      done: usb-plug
+      need: mb
+      place:
+        keyboard: キーボードをつないだ！ キーボードは、文字や命令をコンピュータに入れる入力装置。
+        mouse: マウスをつないだ！ マウスは、画面の位置を指して指示を出す入力装置。
+    - id: usb2
+      name: USB端子
+      item: [keyboard, mouse]
+      at: [42, 27]
+      art: usb
+      done: usb-plug
+      need: mb
+      place:
+        keyboard: キーボードをつないだ！ キーボードは、文字や命令をコンピュータに入れる入力装置。
+        mouse: マウスをつないだ！ マウスは、画面の位置を指して指示を出す入力装置。
+
+chapters:
+  - title: 閉じこめられた工房
+    steps:
+      - scene: workshop
+        wall: 0
+      - show: [oyakata, bit]
+      - text: ここは町のパソコン工房「ビットワークス」。{A}さんと{B}さんは、職場体験に来ている。
+      - who: oyakata
+        text: やあ、よく来たね。わしはハンダ。この工房の親方だ。
+      - who: oyakata
+        text: 今日は、そこの分解したパソコンを2人に組み立ててもらおうと思っていてね。
+      - who: oyakata
+        text: おっと、足りない部品があった。ちょっと買い出しに行ってくるよ。ビット、2人の案内をたのむ。
+      - who: bit
+        text: まかせて、親方！
+      - show: [bit]
+      - text: 親方が出ていくと、ドアの方から「ピピッ……ガチャン」と音がした。
+      - who: bit
+        text: あっ！ ドアのオートロックがかかっちゃった。開けるには、4けたの番号がいるんだ。
+      - who: bit
+        text: 番号は、この工房のパソコンの画面にしか出ないんだけど……そのパソコンは、今バラバラなんだよね。
+      - who: bit
+        text: パソコンを組み立てて動かせば、番号がわかるはず！ まずは部屋を見回して、部品を探そう。
+      - who: bit
+        text: 画面の左右の ◀ ▶ を押すと、向きを変えられるよ。気になるものは、押して調べてね。
+      - room: workshop
+        goal: 部屋を見回して、マザーボードと電源ユニットを見つけよう
+        until: [got:motherboard, got:psu]
+      - scene: board
+      - who: bit
+        text: 2つとも見つかったね！ パソコンのケースを開けたよ。さっそく組み立てよう。
+      - build:
+          goal: マザーボードと電源ユニットを、ケースに取り付けよう
+          slots: [mb, psu]
+      - who: bit
+        text: これで土台ができた。パソコンは、いろいろな部品が役割を分けあって動いているんだ。
+      - term: ハードウェア
+      - talk: パソコンやスマホの部品で、名前を知っているものを2人で出しあおう。それぞれ、どんな役割だと思う？
+        seconds: 45
+
+  - title: パソコンの頭脳
+    steps:
+      - scene: workshop
+        wall: 1
+      - show: [bit]
+      - who: bit
+        text: 次は、パソコンの「頭脳」にあたる部品、CPUを取り付けよう。
+      - who: bit
+        text: CPUは、この棚の部品ケースにしまってあるんだ。でも、番号の鍵がかかってるんだよね……。
+      - set: ch2
+      - room: workshop
+        goal: 部品ケースの鍵を開けて、CPUを手に入れよう
+        until: [got:cpu]
+      - scene: board
+      - who: bit
+        text: CPUの角を見て。▲ の印があるでしょ？ CPUソケットにも、同じ ▲ の印があるんだ。
+      - who: bit
+        text: 向きを合わせないと、細かいピンが曲がってこわれちゃう。よく見て取り付けてね。
+      - build:
+          goal: ▲ の印の向きを合わせて、CPUを取り付けよう
+          slots: [cpu]
+      - who: bit
+        text: ホワイトボードの5つの装置のうち、CPUは「演算装置」と「制御装置」の2つの役割をもっているんだ。
+      - term: 五大装置
+      - term: CPU
+      - talk: 五大装置を人間の体にたとえると、それぞれどこにあたるだろう？（目や耳、手や口、頭……）2人で考えよう。
+        seconds: 60
+
+  - title: 2つの記憶
+    steps:
+      - scene: workshop
+        wall: 3
+      - show: [bit]
+      - who: bit
+        text: 次は、データを覚えておく部品だよ。メモリとSSDが、そこのロッカーにしまってあるんだ。
+      - who: bit
+        text: ロッカーの鍵は、カードを正しく仕分けると開くしかけ。親方、こういうの好きなんだよね……。
+      - set: ch3
+      - room: workshop
+        goal: ロッカーを開けて、メモリとSSDを手に入れよう
+        wall: 3
+        until: [got:memory, got:ssd]
+      - scene: board
+      - who: bit
+        text: メモリの端子には、切りかきがあるよ。スロットの出っぱりと位置が合うように、向きを確かめてね。
+      - build:
+          goal: メモリとSSDを、マザーボードに取り付けよう
+          slots: [mem, ssd]
+      - who: bit
+        text: メモリとSSDは、どちらもデータを覚えておく「記憶装置」。でも、得意なことがちがうんだ。
+      - who: bit
+        text: 作業する机と本棚にたとえるとわかりやすいよ。メモリが机で、SSDが本棚。
+      - who: bit
+        text: 本棚からノートを出して机に広げるように、CPUはSSDのデータをメモリに読みこんでから、作業するんだ。
+      - term: 主記憶装置
+      - term: 補助記憶装置
+      - talk: メモリ（机）がせまいと、パソコンの動きはどうなりそう？ 机と本棚のたとえを使って、2人で考えよう。
+        seconds: 60
+
+  - title: 起動せよ！
+    steps:
+      - scene: workshop
+        wall: 0
+      - show: [bit]
+      - who: bit
+        text: あと少し！ 人がパソコンに指示を出すための、キーボードとマウスが足りないね。
+      - who: bit
+        text: どこかにしまってあるはず。部屋をもう一度、探してみよう。
+      - set: ch4
+      - room: workshop
+        goal: キーボードとマウスを見つけよう
+        until: [got:keyboard, got:mouse]
+      - scene: board
+      - build:
+          goal: キーボードとマウスを、USB端子につなごう
+          slots: [usb1, usb2]
+      - who: bit
+        text: 全部つながった！ いよいよ電源を入れるよ。……スイッチ、オン！
+      - set: booted
+      - scene: workshop
+        wall: 0
+      - text: ブーン……。ファンが回りはじめ、ディスプレイに文字があらわれた。
+      - who: bit
+        text: 動いた！ 電源が入ると、CPUがSSDからプログラムを読み出してメモリに置き、その命令を1つずつ実行していくんだ。
+      - term: 入力装置
+      - term: 出力装置
+      - who: bit
+        text: 画面に、ドアの番号のヒントが出てる。まずは、部品を五大装置に仕分けてみよう。
+      - sort:
+          q: 組み立てた部品とディスプレイを、五大装置に仕分けよう。
+          groups: [入力装置, 出力装置, 記憶装置, 演算・制御装置]
+          cards:
+            - { text: キーボード, in: 1 }
+            - { text: マウス, in: 1 }
+            - { text: ディスプレイ, in: 2 }
+            - { text: メモリ, in: 3 }
+            - { text: SSD, in: 3 }
+            - { text: CPU, in: 4 }
+          hint: 入力装置は、人からコンピュータへ。出力装置は、コンピュータから人へ。データを覚えておくのが記憶装置。
+          ok: ぴったり仕分けられた！
+      - who: bit
+        text: ディスプレイを押すと、番号のきまりが読めるよ。仕分けた数を数えて、ドアの横の装置に入れよう！
+      - room: workshop
+        goal: ドアの番号を調べて、ドアの横の装置に入れよう
+        wall: 0
+        until: [escaped]
+      - scene: workshop
+        wall: 2
+      - show: [oyakata, bit]
+      - text: ドアを開けると、ちょうど親方が帰ってきたところだった。
+      - who: oyakata
+        text: おお、パソコンが動いているじゃないか！ {A}さんと{B}さんの2人だけで組み立てたのかい？
+      - who: oyakata
+        text: 部品の役割も、五大装置も、ばっちりだね。立派なパソコン職人だ！
+      - talk: 今日組み立てた部品が、五大装置のどれにあたるか、2人で順番に言いあって確かめよう。
+        seconds: 45

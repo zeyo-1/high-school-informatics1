@@ -2,6 +2,10 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { ARTS, WALLS, BOARDS, SLOTS } from './art';
+import { SPRITES, type SpriteName } from './pixel';
+import { checkExpr } from '../scripts/battle';
+import { art3dExists, lookOf } from './art3d';
 
 export type Unit = CollectionEntry<'units'>['data'];
 export type UnitNo = Unit['no'];
@@ -22,6 +26,9 @@ export const caesarDecode = (s: string, n: number) =>
 export const termId = (term: string) => `term-${term}`;
 
 /** 3つの学び方 */
+/** 謎解きのゲームの型の名前 */
+export const QUEST_TYPES = { novel: 'ノベル型', escape: '脱出ゲーム型', rpg: 'RPG型' } as const;
+
 export const MODES = [
   {
     key: 'terms',
@@ -126,24 +133,119 @@ export async function getCatalog() {
     });
   }
 
-  const SCENES = ['shop', 'night', 'kitchen'];
+  const SCENES = ['shop', 'night', 'kitchen', 'field', 'forest', 'bigtree', 'peak'];
   for (const qs of quests) {
     const where = `quests/${qs.id}.yaml`;
     if (!topicNames(qs.unit).includes(qs.topic)) problems.push(`${where}: ${badTopic(qs.unit, qs.topic)}`);
     for (const id of qs.labs) if (!labIds.has(id)) problems.push(`${where}: labs に書いた「${id}」という教材がありません`);
+
+    // 脱出ゲーム型：部屋・部品・組み立て台
+    const rooms = qs.rooms;
+    const items = qs.items;
+    const slots = qs.board?.slots ?? [];
+    const slotIds = new Set(slots.map((x) => x.id));
+    // ゲームの中でつくしるし（これ以外を until や need に書くと、いつまでも進めなくなる）
+    const flags = new Set<string>();
+    for (const id of Object.keys(items)) flags.add(`got:${id}`);
+    for (const ch of qs.chapters) for (const st of ch.steps) if ('set' in st) flags.add(st.set);
+    for (const [rid, room] of Object.entries(rooms))
+      for (const [w, wall] of room.walls.entries()) {
+        const at = `${where}: rooms の ${rid} の ${w + 1}番目の壁`;
+        if (!WALLS[wall.bg]) problems.push(`${at}: bg「${wall.bg}」という壁の絵はありません（${Object.keys(WALLS).join('・')}）`);
+        for (const t of wall.things) {
+          if (!ARTS[t.art]) problems.push(`${at}: ${t.id} の art「${t.art}」という絵はありません`);
+          if (t.take && !items[t.take]) problems.push(`${at}: ${t.id} の take「${t.take}」が items にありません`);
+          if (t.open) flags.add(t.open);
+          if (t.lock) flags.add(t.lock.open);
+          if (t.lock?.sort) t.lock.sort.cards.forEach((c, k) => c.in > t.lock!.sort!.groups.length && problems.push(`${at}: ${t.id} の鍵の ${k + 1}枚目のカードの in が、グループの数より大きいです`));
+        }
+      }
+    for (const [id, it] of Object.entries(items)) if (!ARTS[it.art]) problems.push(`${where}: items の ${id} の art「${it.art}」という絵はありません`);
+    if (qs.board) {
+      if (!BOARDS[qs.board.bg]) problems.push(`${where}: board の bg「${qs.board.bg}」という絵はありません（${Object.keys(BOARDS).join('・')}）`);
+      for (const sl of slots) {
+        for (const it of [sl.item].flat()) if (!items[it]) problems.push(`${where}: board の ${sl.id} の item「${it}」が items にありません`);
+        if (sl.art && !SLOTS[sl.art]) problems.push(`${where}: board の ${sl.id} の art「${sl.art}」という絵はありません`);
+        if (sl.done && !ARTS[sl.done]) problems.push(`${where}: board の ${sl.id} の done「${sl.done}」という絵はありません`);
+        if (!sl.art && !sl.size) problems.push(`${where}: board の ${sl.id} には art か size を書いてください`);
+        if (sl.need && !slotIds.has(sl.need)) problems.push(`${where}: board の ${sl.id} の need「${sl.need}」という取り付け口はありません`);
+      }
+    }
+    for (const [rid, room] of Object.entries(rooms))
+      for (const [w, wall] of room.walls.entries())
+        for (const t of wall.things)
+          for (const f of [t.if, t.unless, t.need]) if (f && !flags.has(f)) problems.push(`${where}: rooms の ${rid} の ${w + 1}番目の壁の ${t.id} に書いたしるし「${f}」は、どこでもつきません`);
+    // 3D の絵：使う絵がそろっているか
+    if (qs.art === '3d') {
+      const need = new Set<string>();
+      for (const c of Object.values(qs.cast)) need.add(lookOf(c.sprite, c.look));
+      for (const h of qs.heroes ?? []) {
+        need.add(h.look);
+        need.add(`face-${h.look}`);
+        // 戦いの絵（かまえ・攻撃・受けた）は、そろえて置く
+        if (art3dExists(`${h.look}-battle`)) for (const p of ['attack', 'hit']) need.add(`${h.look}-${p}`);
+      }
+      for (const ch of qs.chapters)
+        for (const st of ch.steps) {
+          if ('scene' in st) need.add(`bg-${st.scene}`);
+          if ('battle' in st && st.battle.enemy && qs.cast[st.battle.enemy]) {
+            const look = lookOf(qs.cast[st.battle.enemy].sprite, qs.cast[st.battle.enemy].look);
+            for (const n of [`${look}-dark`, `face-${look}`, `face-${look}-dark`]) need.add(n);
+          }
+          if ('battle' in st && st.battle.share) need.add('acorn');
+        }
+      need.add(`thumb-${qs.id}`);
+      for (const n of need) if (!art3dExists(n)) problems.push(`${where}: 3D の絵 public/art3d/${n}.webp がありません（tools/art3d/bake.py で作れます）`);
+    }
+    if (qs.heroes) {
+      if (!qs.hero || !qs.cast[qs.hero]) problems.push(`${where}: heroes を使うときは、hero（cast にいる主人公）も書いてください`);
+      else if (qs.heroes[0].name !== qs.cast[qs.hero].name) problems.push(`${where}: heroes の最初の人の名前「${qs.heroes[0].name}」は、cast の ${qs.hero} の名前「${qs.cast[qs.hero].name}」と同じにしてください（お話の文のこの名前を、選んだ人の名前におきかえます）`);
+    }
+    const thumbScene = qs.thumb?.scene;
+    if (thumbScene && !SCENES.includes(thumbScene) && !rooms[thumbScene]) problems.push(`${where}: thumb の scene「${thumbScene}」はありません`);
+
     qs.chapters.forEach((ch, c) =>
       ch.steps.forEach((st, i) => {
         const at = `${where}: ${c + 1}章の${i + 1}番目`;
         if ('who' in st && st.who && !qs.cast[st.who]) problems.push(`${at}: who「${st.who}」が cast にありません`);
         if ('show' in st) for (const w of st.show) if (!qs.cast[w]) problems.push(`${at}: show の「${w}」が cast にありません`);
-        if ('scene' in st && !SCENES.includes(st.scene))
-          problems.push(`${at}: scene「${st.scene}」はありません（${SCENES.join('・')} から選んでください）`);
+        if ('scene' in st) {
+          const ok = SCENES.includes(st.scene) || !!rooms[st.scene] || (st.scene === 'board' && !!qs.board);
+          if (!ok) problems.push(`${at}: scene「${st.scene}」はありません（${[...SCENES, ...Object.keys(rooms), ...(qs.board ? ['board'] : [])].join('・')} から選んでください）`);
+          if (st.wall !== undefined && rooms[st.scene] && st.wall >= rooms[st.scene].walls.length) problems.push(`${at}: wall ${st.wall} の壁はありません`);
+        }
         if ('term' in st && !terms.some((t) => t.unit === qs.unit && t.term === st.term))
           problems.push(`${at}: term「${st.term}」が terms/${qs.unit}.yaml にありません`);
+        if ('learn' in st && st.learn && !terms.some((t) => t.unit === qs.unit && t.term === st.learn))
+          problems.push(`${at}: learn「${st.learn}」が terms/${qs.unit}.yaml にありません`);
         if ('caesar' in st) {
           const got = caesarDecode(st.caesar.cipher, st.caesar.shift);
           if (got !== st.caesar.plain)
             problems.push(`${at}: 暗号文「${st.caesar.cipher}」を ${st.caesar.shift} 戻すと「${got}」になり、plain「${st.caesar.plain}」と合いません`);
+        }
+        if ('sort' in st) st.sort.cards.forEach((x, k) => x.in > st.sort.groups.length && problems.push(`${at}: 仕分けの ${k + 1}枚目のカードの in が、グループの数より大きいです`));
+        if ('room' in st) {
+          if (!rooms[st.room]) problems.push(`${at}: room「${st.room}」が rooms にありません`);
+          for (const f of st.until) if (!flags.has(f)) problems.push(`${at}: until に書いたしるし「${f}」は、どこでもつきません`);
+        }
+        if ('build' in st) for (const id of st.build.slots) if (!slotIds.has(id)) problems.push(`${at}: build の「${id}」という取り付け口が board にありません`);
+        if ('battle' in st) {
+          const b = st.battle;
+          if (!qs.hero || !qs.cast[qs.hero]) problems.push(`${at}: battle には、クエストの hero（cast にいる勇者）が必要です`);
+          const en = b.enemy ? qs.cast[b.enemy] : undefined;
+          if (b.enemy && !en) problems.push(`${at}: battle の enemy「${b.enemy}」が cast にありません`);
+          for (const id of b.share?.to ?? []) if (!qs.cast[id]) problems.push(`${at}: share の to「${id}」が cast にありません`);
+          if (!en) {
+            /* ものを分ける作戦 */
+          } else if (!SPRITES[en.sprite as SpriteName]?.dark) problems.push(`${at}: battle の enemy「${b.enemy}」のドット絵（${en.sprite}）には、あやつられたときの色（dark）がありません`);
+          const lines = [...b.program, ...(b.fix?.options ?? [])];
+          if (b.program.some((x) => 'bad' in x)) problems.push(`${at}: battle の program に bad（書きまちがいの行）は書けません。fix の候補にだけ使えます`);
+          for (const x of lines) {
+            const ex = 'set' in x ? x.to : 'do' in x ? x.with : undefined;
+            const why = ex !== undefined ? checkExpr(ex) : null;
+            if (why) problems.push(`${at}: 作戦書の式：${why}`);
+          }
+          if (b.fix && b.fix.line > b.program.length) problems.push(`${at}: fix の line（${b.fix.line}）が、作戦書の行の数より大きいです`);
         }
       }),
     );

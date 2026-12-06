@@ -1,0 +1,575 @@
+# 謎解きで学ぶ：作戦士と影の王（1）作戦書の読み方（RPG型）
+#
+# ノベル型のステップ（セリフ・talk・term など。quests/recipe-and-three-keys.yaml を参照）に加えて、
+# 戦いのステップ battle が使えます。勇者（hero）は、作戦書（program）に書かれたとおりにしか動きません。
+#
+#   - battle:
+#       goal: 目標（画面の右に出る）
+#       enemy: usagi          … 戦う動物（cast の名前）
+#       shadow: 10            … かげの力。0にすると影が消えて、正気に戻る
+#       shield: true          … 影の盾（あるあいだは攻撃が効かない）
+#       call: 目をさまして、クロ … 影の霧。この言葉が表示されると晴れる（霧があるあいだは、攻撃も盾こわしもとどかない）
+#       boss: true            … ボス（大きく出す）
+#       program:              … 作戦書（はじめの並び）
+#         - say: いくぞ！      … 表示する("いくぞ！")      ／ Python：print("いくぞ！")
+#         - do: attack        … 攻撃する()（10減らす）    ／ attack()
+#         - do: charge        … 力をためる()（次の行が2倍）／ charge()
+#         - do: break         … 盾をこわす()              ／ break_shield()
+#         - set: chikara      … 代入 chikara = 10（to が右側の式。+ - * / とかっこが使える）
+#           to: '10'
+#         - set: namae        … 文字列の代入 namae = "クロ"（" " ごと ' ' でかこむ）
+#           to: '"クロ"'
+#         - do: attack        … 攻撃する(chikara)（with の式の数だけ減らす）／ attack(chikara)
+#           with: chikara
+#         - show: [{ v: hitori }, こずつ]  … 表示する(hitori, "こずつ") ／ print(hitori, "こずつ")
+#                                         （共通テスト用はつなげて、Python は間に空白を入れて表示する）
+#       share:                … 戦いのかわりに、ものを分ける作戦（enemy と shadow は書かない）
+#         item: どんぐり       … 分けるもの　unit：数え方
+#         total: donguri      … 全部の数・1人分・あまりが入る変数の名前
+#         each: hitori
+#         rest: amari
+#         to: [riko, rita]    … 分ける相手（cast の名前）
+#       expect: { hitori: 33, amari: 1 }  … 最後にこの中身になっていれば成功
+#       式の中の ÷ は整数の商（Python では // と表示される）、% はあまり、/ は小数まで計算するわり算
+#       reorder: after        … 行の並べかえ（none：できない／after：1回実行したあと／always：はじめから）
+#       fix:                  … 候補から選んで行を直す（line は何行目か。when：after（ふだん）／always）
+#         line: 2
+#         options:            … 書きまちがいの候補は { code: 見た目, bad: まちがいの説明 } と書く
+#           - { set: chikara, to: chikara + 10 }
+#           - { code: chikara + 10 = chikara, bad: = の左側には、変数の名前しか書けない }
+#             （code の中の 表示する( や 攻撃する( は、Python のときは print( や attack( にかわる）
+#       predict:              … 実行する前の予想（答えてからでないと実行できない）
+#         q: …
+#         options: [{ text: …, ok: true }, { text: … }]
+#       hint: 失敗したあとに見られるヒント
+#       ok: 作戦が成功したときの文
+#
+# 文の中の {A} {B} は、最初に入れた2人のニックネームに置きかわる。
+# ==プログラミングで大事な語句や文== は色を変えて強調（それ以外には使わない）、`chikara = 10` のように ` で囲むと作戦書の文字（等幅）で表示する。
+# （行の先頭が ` や == になるときは、文全体を ' ' で囲む）
+title: 作戦書の読み方
+subtitle: 作戦士と影の王（1）
+type: rpg
+unit: 3
+topic: プログラミングの基本
+minutes: 40
+summary: 影の王に心をあやつられた動物たちを助けるため、勇者（ユウかゆい）と旅に出よう。勇者は呪いのせいで、作戦書（プログラム）に書かれたとおりにしか動けない。2人は作戦士として、勇者の作戦書を読み、直していく。
+learn:
+  - プログラムは、書かれた順に上から1行ずつ実行される（順次構造）
+  - 同じ命令でも、並べる順番が変わると結果が変わる
+  - 変数は名前のついた箱。代入（=）は、右側を計算してから左側の箱に入れる
+  - 算術演算子（+ - * / ÷ %）と、計算の順番
+  - 表示する（print）：「"」でかこんだ文字列はそのまま、変数は中身が表示される。カンマで区切ると、つなげて表示される
+  - 共通テスト用プログラム表記と Python の書き方
+password: ジュンジ
+hero: yuu
+cast:
+  bit: { name: ビット, sprite: robot }
+  yuu: { name: ユウ, sprite: hero }
+  kage: { name: 影の王, sprite: shadow }
+  usagi: { name: ウサギ, sprite: rabbit }
+  inoshishi: { name: イノシシ, sprite: boar }
+  kame: { name: カメ, sprite: turtle }
+  kitsune: { name: キツネ, sprite: fox }
+  tanuki: { name: タヌキ, sprite: tanuki }
+  kuma: { name: クマ, sprite: bear }
+  ookami: { name: オオカミ, sprite: wolf }
+  shika: { name: シカ, sprite: deer }
+  riko: { name: リコ, sprite: squirrel, look: squirrel-riko }
+  rita: { name: リタ, sprite: squirrel, look: squirrel-rita }
+  rio: { name: リオ, sprite: squirrel, look: squirrel-rio }
+  kuro: { name: クロ, sprite: crow }
+  yuki: { name: ユキ, sprite: goat }
+  sora: { name: ソラ, sprite: eagle }
+thumb: { scene: field, show: [yuu, kage] }
+# 絵は 3D（public/art3d/）。主人公は、はじめる前にユウかゆいを選ぶ（お話の文の「ユウ」も、選んだ名前になる）
+art: 3d
+heroes:
+  - { name: ユウ, look: yuu, note: 黒い立ちえりのコートと赤いマント }
+  - { name: ゆい, look: yui, note: 金のししゅうのコートと赤いネクタイ }
+
+chapters:
+  - title: 作戦書は上から順に
+    steps:
+      - scene: field
+      - text: 人と動物たちが、なかよく暮らす国「ミドリノ」。
+      - text: ある日、北の山の城に「影の王」があらわれた。
+      - show: [kage]
+      - who: kage
+        text: この国の動物たちは、みんなわしのしもべにしてやろう……！
+      - text: 影の王の黒い霧にふれた動物たちは、心をあやつられ、人々の前に立ちふさがるようになった。
+      - show: [yuu, bit]
+      - text: 影だけを払う「光の剣」をもつ勇者ユウは、動物たちを助ける旅に出た。……ところが、ユウには影の王の呪いがかけられていた。
+      - who: bit
+        text: ぼくはビット。{A}さん、{B}さん、来てくれてありがとう！
+      - who: bit
+        text: ユウは呪いのせいで、自分で考えて動けないんだ。「作戦書」に書かれたことしか、できなくなっちゃった。
+      - who: bit
+        text: そこで、2人には「作戦士」になってほしい。ユウの作戦書を読んだり、直したりする役目だよ。
+      - who: yuu
+        text: ……（ユウは、こくりとうなずいた）
+      - who: bit
+        text: あっ、影にあやつられたウサギだ！ まずは、ぼくが書いた作戦書で戦ってみよう。
+      - who: bit
+        text: じつは「作戦書」は、コンピュータの世界でいう==「プログラム」==のこと。==コンピュータは、プログラムに書かれた命令のとおりにしか動かない==。今のユウと同じだね。
+        learn: プログラム
+      - who: bit
+        text: 作戦書には、`表示する("いくぞ！")` や `攻撃する()` のような命令を書くよ。
+      - who: bit
+        text: このように、名前のうしろに ( ) がついたものを==「関数」==という。==決まった仕事に名前をつけたもので、名前を書くと、その仕事をしてくれる==んだ。
+        learn: 関数
+      - who: bit
+        text: ( ) の中には、仕事に使う値を書くことがある。`表示する("いくぞ！")` なら、画面に出す文字が「いくぞ！」だね。関数のくわしいしくみは、旅の後半で学ぼう。
+      - battle:
+          goal: 「1行ずつ実行」を押して、作戦書を1行ずつ動かしてみよう
+          enemy: usagi
+          shadow: 10
+          program:
+            - say: いくぞ！
+            - do: attack
+          ok: ウサギから影が消えた！ 作戦書は、==上の行から1行ずつ、順番に実行==されたね。
+      - show: [usagi, bit]
+      - who: usagi
+        text: あれ？ わたし、何をしていたんだろう……。助けてくれて、ありがとう！
+      - who: bit
+        text: 光っている行が、いま実行した行だよ。作戦書の右上で、Python の書き方にも切り替えられるんだ。
+      - show: [yuu, bit]
+      - text: 道の先で、イノシシが鼻息あらく待ちかまえている。
+      - who: bit
+        text: このイノシシは、かげの力が20もある。ふつうの攻撃は10だから、1回では足りないね。
+      - who: bit
+        text: でも「力をためる」を使えば、次の行動（攻撃や盾こわし）が2倍の強さになる。新人の作戦士が書いた作戦書があるんだけど……。
+      - battle:
+          goal: 実行する前に結果を予想してから、作戦書を動かそう
+          enemy: inoshishi
+          shadow: 20
+          program:
+            - do: attack
+            - do: charge
+          reorder: after
+          predict:
+            q: この作戦書で、イノシシを助けられるかな？ 2人で相談して予想しよう。
+            options:
+              - { text: 助けられる }
+              - { text: 助けられない, ok: true }
+          hint: 「力をためる」は、次の行動（攻撃や盾こわし）を2倍にする。ためた力を攻撃に使うには、2つの行をどの順番にすればいいかな？
+          ok: 力をためてから攻撃したので、20のダメージ！ イノシシから影が消えた。
+      - show: [inoshishi, bit]
+      - who: inoshishi
+        text: ブフッ……頭がすっきりした。ありがとう！
+      - who: bit
+        text: 同じ2つの行なのに、==順番が入れかわっただけで、結果が変わった==ね。
+      - show: [yuu, bit]
+      - text: 川をわたると、カメが道をふさいでいた。カメの前には、紫色の「影の盾」がうかんでいる。
+      - who: bit
+        text: 影の盾があるあいだは、攻撃が効かないんだ。「盾をこわす」で、こわせるよ。
+      - who: bit
+        text: 今度は、2人で作戦書の順番を決めてみて。3つの行を正しい順番に並べれば、カメを助けられるはず。
+      - battle:
+          goal: 3つの行を正しい順番に並べて、カメを助けよう
+          enemy: kame
+          shadow: 20
+          shield: true
+          program:
+            - do: attack
+            - do: charge
+            - do: break
+          reorder: always
+          hint: 盾があるあいだは攻撃が効かない。それに、ためた力は、次の行動（盾こわしか攻撃）で使われてしまう。ためた力を、盾をこわすのに使ってしまわないように並べよう。
+          ok: 盾をこわしてから、力をためて攻撃！ カメから影が消えた。
+      - show: [kame, bit]
+      - who: kame
+        text: のろのろ……ありがとう。影の王の城は、北の山の向こうだよ。気をつけてね。
+      - who: bit
+        text: 作戦書は、==上の行から1行ずつ順番に実行==される。だから、==並べる順番がとても大切==なんだ。
+      - who: bit
+        text: このように、==書かれた順に上から1つずつ実行していく流れを「順次構造」==という。
+        learn: 順次構造
+      - talk: 同じ3つの行でも、並べる順番で結果が変わったのはなぜ？ カメとの戦いを例に、2人で説明しあおう。
+        seconds: 60
+      - term: プログラム
+      - term: 関数
+      - term: 順次構造
+      - who: bit
+        text: 作戦書の読み方、わかってきたね。次は、ユウの力を数字で表す方法を覚えよう！
+
+  - title: 名前のついた箱
+    steps:
+      - scene: forest
+      - show: [yuu, bit]
+      - text: ユウたちは、うす暗い森に入った。木のかげから、いくつもの赤い目が光っている。
+      - who: bit
+        text: ここからは、ユウの攻撃の強さを数字で書いていくよ。
+      - who: bit
+        text: 作戦書では、数に名前をつけて、箱にしまっておける。この==名前のついた箱を「変数」==というんだ。
+        learn: 変数
+      - text: しげみから、影にあやつられたキツネが飛び出してきた！
+      - battle:
+          goal: 1行ずつ実行して、変数 chikara の箱に何が入るか見てみよう
+          enemy: kitsune
+          shadow: 10
+          program:
+            - set: chikara
+              to: '10'
+            - do: attack
+              with: chikara
+          ok: chikara の中身（10）の分だけ、かげの力が減った！ キツネから影が消えた。
+      - show: [kitsune, bit]
+      - who: kitsune
+        text: コン……。体が軽くなった。ありがとう！
+      - who: bit
+        text: '`chikara = 10` は「chikara と 10 が等しい」という意味じゃない。==右側の値を、左側の箱に入れる==という命令なんだ。'
+      - who: bit
+        text: 箱に値を入れることを==「代入」==という。
+        learn: 代入
+      - who: bit
+        text: それから、関数の ( ) の中に変数を書くと、==箱の中身の値が関数にわたされる==。`攻撃する(chikara)` なら、chikara の中身（10）の強さで攻撃するんだ。
+      - show: [yuu, bit]
+      - text: 森の奥へ進むと、タヌキがおなかをふくらませて待ちかまえていた。
+      - who: bit
+        text: タヌキのかげの力は25。今度の作戦書は、chikara の中身を何回か変えてから攻撃するよ。
+      - who: bit
+        text: '`=` の右側に変数を書いたときも、==その箱の今の中身が計算に使われる==よ。'
+      - battle:
+          goal: chikara の中身がどう変わるか予想してから、1行ずつ確かめよう
+          enemy: tanuki
+          shadow: 25
+          program:
+            - set: chikara
+              to: '10'
+            - set: chikara
+              to: chikara + 5
+            - set: chikara
+              to: chikara + 10
+            - do: attack
+              with: chikara
+          predict:
+            q: (4) で攻撃するとき、chikara の中身はいくつ？
+            options:
+              - { text: '10' }
+              - { text: '15' }
+              - { text: '25', ok: true }
+              - { text: '35' }
+          ok: chikara は 10 → 15 → 25 と変わって、25 のダメージ！ タヌキから影が消えた。
+      - show: [tanuki, bit]
+      - who: tanuki
+        text: ポン！ 目がさめたよ。ありがとう。
+      - who: bit
+        text: '`chikara = chikara + 5` は、==先に右側を計算して==（10 + 5 = 15）、その答えを chikara の箱に入れ直す。だから、中身がどんどん変わっていくんだ。'
+      - show: [yuu, bit]
+      - text: 森のいちばん奥で、大きなクマが立ちはだかった。かげの力は30もある！
+      - who: bit
+        text: 新人作戦士が、森でひろった「力の実」を食べて、攻撃の強さを10ふやしてから攻撃する作戦を書いたんだけど……。
+      - battle:
+          goal: 作戦書を実行して、うまくいかなければ (2) の行を直そう
+          enemy: kuma
+          shadow: 30
+          program:
+            - set: chikara
+              to: '20'
+            - set: chikara
+              to: '10'
+            - do: attack
+              with: chikara
+          fix:
+            line: 2
+            options:
+              - { set: chikara, to: '10' }
+              - { set: chikara, to: chikara + 10 }
+              - { code: chikara + 10 = chikara, bad: ==「=」の左側には、変数の名前しか書けない==。右側を計算して、左側の箱に入れる命令だからね。 }
+              - { code: 10 = chikara, bad: ==「=」の左側には、変数の名前しか書けない==。10 という箱はないよ。 }
+          predict:
+            q: この作戦書で、クマを助けられるかな？
+            options:
+              - { text: 助けられる }
+              - { text: 助けられない, ok: true }
+          hint: (2) では、chikara の箱に今入っている 20 をもとに、10 をふやしたい。右側で、今の chikara の中身を使うには？
+          ok: chikara が 20 + 10 = 30 になって、30 のダメージ！ クマから影が消えた。
+      - show: [kuma, bit]
+      - who: kuma
+        text: グオ……。頭のもやが晴れた。ありがとう、ちいさな作戦士たち。
+      - who: bit
+        text: '`chikara = 10` と書くと、==前の中身は上書きされて消えてしまう==。今の中身をもとにふやしたいときは、`chikara = chikara + 10` と書くんだね。'
+      - talk: 「chikara = chikara + 10」は、数学の式として見るとおかしいのに、作戦書では正しく動くのはなぜ？ 2人で説明しあおう。
+        seconds: 60
+      - term: 変数
+      - term: 代入
+      - who: bit
+        text: 変数と代入、ばっちりだね！ 次は、もっといろいろな計算に挑戦だ。
+
+  - title: 計算する作戦書
+    steps:
+      - scene: bigtree
+      - show: [yuu, bit]
+      - text: 森をぬけると、大きな木のある広場に出た。リスたちの村らしい。でも、村の入り口を、影にあやつられたオオカミがふさいでいる。
+      - who: bit
+        text: 作戦書では、計算もできるよ。たし算は `+`、ひき算は `-`、==かけ算は `*`、わり算は `/`== と書くんだ。
+      - battle:
+          goal: dmg の中身を予想してから、作戦書を動かそう
+          enemy: ookami
+          shadow: 30
+          program:
+            - set: chikara
+              to: '12'
+            - set: dmg
+              to: 6 + chikara * 2
+            - do: attack
+              with: dmg
+          predict:
+            q: (2) を実行したあと、dmg の中身はいくつ？
+            options:
+              - { text: '36' }
+              - { text: '30', ok: true }
+              - { text: '24' }
+              - { text: '20' }
+          ok: 6 + 24 = 30 のダメージ！ オオカミから影が消えた。
+      - show: [ookami, bit]
+      - who: ookami
+        text: ウォン……。目がさめた。ありがとう。
+      - who: bit
+        text: '`6 + chikara * 2` は、左から順に計算するんじゃない。数学と同じで、==かけ算・わり算は、たし算・ひき算より先に計算される==んだ。だから 6 + 24 = 30 だね。'
+      - show: [yuu, bit]
+      - text: 村の中に入ると、シカが角をふりかざしてあばれている。かげの力は34！
+      - who: bit
+        text: 新人作戦士が、「力の実で5ふやした強さを、2倍にして攻撃する」作戦を書いたんだけど……。
+      - battle:
+          goal: 作戦書を実行して、うまくいかなければ (2) の行を直そう
+          enemy: shika
+          shadow: 34
+          program:
+            - set: chikara
+              to: '12'
+            - set: dmg
+              to: chikara + 5 * 2
+            - do: attack
+              with: dmg
+          fix:
+            line: 2
+            options:
+              - { set: dmg, to: chikara + 5 * 2 }
+              - { set: dmg, to: (chikara + 5) * 2 }
+              - { set: dmg, to: chikara * 2 + 5 }
+              - { set: dmg, to: chikara + (5 * 2) }
+          predict:
+            q: この作戦書で、シカを助けられるかな？
+            options:
+              - { text: 助けられる }
+              - { text: 助けられない, ok: true }
+          hint: かけ算が先に計算されるので、今のままだと 5 * 2 が先になる。先に「chikara + 5」を計算させるには？
+          ok: (12 + 5) * 2 = 34 のダメージ！ シカから影が消えた。
+      - show: [shika, bit]
+      - who: shika
+        text: ……ふう。角が軽くなった気がする。ありがとう。
+      - who: bit
+        text: ==先に計算したいところは ( ) でかこむ==。これも数学と同じだね。
+      - show: [riko, rita]
+      - text: 正気に戻った動物たちが、お礼にどんぐりを100こ集めてくれた。そこへ、リスのきょうだいがかけよってきた。
+      - who: riko
+        text: わたしたち3きょうだいに、そのどんぐりを同じ数ずつ分けてくれない？
+      - who: rita
+        text: あまったぶんは、あまったって教えてね！
+      - show: [yuu, bit]
+      - who: bit
+        text: よし、作戦書で計算してみよう。でもその前に、わり算の書き方を覚えておこう。作戦書のわり算には、3つの書き方があるんだ。
+      - who: bit
+        text: '`/` は、==小数まで計算するわり算==。たとえば `7 / 2` は 3.5 になる。'
+      - who: bit
+        text: '`÷` は、==わり算の答えの整数の部分（商）だけを求める==。`7 ÷ 2` は 3 だ。==Python では `//` と書く==よ。'
+      - who: bit
+        text: '`%` は、==わり算のあまりを求める==。`7 % 2` は 1 だね。'
+      - who: bit
+        text: '`+` `-` `*` `/` `÷` `%` のような、==計算に使う記号を「算術演算子」==という。'
+        learn: 算術演算子
+      - battle:
+          goal: どんぐり100こを、3きょうだいに同じ数ずつ分けよう
+          share:
+            item: どんぐり
+            unit: こ
+            total: donguri
+            each: hitori
+            rest: amari
+            to: [riko, rita, rio]
+          expect: { hitori: 33, amari: 1 }
+          program:
+            - set: donguri
+              to: '100'
+            - set: hitori
+              to: donguri / 3
+            - set: amari
+              to: donguri % 3
+            - show: [{ v: hitori }, こずつ、あまり, { v: amari }, こ]
+          fix:
+            line: 2
+            options:
+              - { set: hitori, to: donguri / 3 }
+              - { set: hitori, to: donguri ÷ 3 }
+              - { set: hitori, to: donguri % 3 }
+              - { set: hitori, to: donguri * 3 }
+          predict:
+            q: (2) を実行したあと、hitori の中身はいくつ？
+            options:
+              - { text: '33' }
+              - { text: 33.333…, ok: true }
+              - { text: '1' }
+              - { text: '300' }
+          hint: どんぐりは割れないので、小数まで計算する `/` ではなく、わり算の答えの整数の部分（商）を求める記号を使おう。下の「計算の記号の一覧」も見てみよう。
+          ok: 33こずつ分けて、あまりは1こ！ 3きょうだいは大よろこび。
+      - show: [rio, bit]
+      - who: rio
+        text: 33こずつ、ぴったり！ あまった1こは、ビットにあげるね。
+      - who: bit
+        text: わーい。……ものを分けるときのように、==整数の商がほしいときは `÷`（Python では `//`）、あまりがほしいときは `%`== を使う。小数まで計算する `/` と、まちがえないようにね。
+      - talk: あまりを求める `%` は、ほかにどんな場面で役に立ちそう？（例：曜日、時計、グループ分け）2人で考えよう。
+        seconds: 60
+      - term: 算術演算子
+      - who: bit
+        text: 計算もばっちり！ この先の山に、大きな影の気配がする……。気をつけて進もう。
+
+  - title: 名前をよぶ声
+    steps:
+      - scene: peak
+      - show: [yuu, bit]
+      - text: 山道を登りきると、風のふきあれる岩場に出た。遠くに、影の王の城が見える。
+      - text: 頭の上を、大きな鳥の影が、ゆっくりと回っている。
+      - who: bit
+        text: あれは、この山のぬし・オオワシだ。影の王に、いちばん強くあやつられているみたい……。
+      - show: [kuro, bit]
+      - text: 岩のかげから、カラスが飛び出してきた！ まわりに、紫色のもやがまとわりついている。
+      - who: bit
+        text: 「影の霧」だ！ 霧があるあいだは、ユウの剣も、とどかない。
+      - who: bit
+        text: でも、聞いたことがある。あやつられた動物は、自分の名前を呼ばれると、影の霧が晴れるんだって。
+      - text: カラスの足には、小さな名札がついている。「クロ」と書いてある。
+      - show: [yuu, bit]
+      - who: bit
+        text: ユウに名前を呼ばせるには、`表示する()` を使おう。==( ) の中に書いたものが、画面に表示される==。ユウは、表示されたとおりにさけぶよ。
+      - who: bit
+        text: '`表示する("いくぞ！")` の `"いくぞ！"` のように、==「"」でかこんだ文字の並びを「文字列」==という。==文字列は、書いたとおりにそのまま表示される==んだ。'
+        learn: 文字列
+      - who: bit
+        text: それから、==変数には、数だけでなく文字列も入れられる==。新人作戦士が、名前を箱に入れてから呼ぶ作戦を書いたんだけど……。
+      - battle:
+          goal: 「クロ」と名前を表示して影の霧を晴らしてから、攻撃しよう
+          enemy: kuro
+          shadow: 10
+          call: クロ
+          program:
+            - set: namae
+              to: '"クロ"'
+            - say: namae
+            - do: attack
+          predict:
+            q: (2) を実行すると、画面に何と表示される？
+            options:
+              - { text: namae, ok: true }
+              - { text: クロ }
+              - { text: '"クロ"' }
+              - { text: 何も表示されない }
+          fix:
+            line: 2
+            options:
+              - { say: namae }
+              - { show: [{ v: namae }] }
+              - { show: [{ v: kuro }] }
+              - { say: 名前は namae }
+          hint: '「"」でかこんだ namae は、ただの文字列。変数 namae の中身（クロ）を表示するには、どう書けばいい？'
+          ok: 名前を呼ばれて、影の霧が晴れた！ ユウの剣がとどいて、クロから影が消えた。
+      - show: [kuro, bit]
+      - who: kuro
+        text: カア……。わたしの名前を、呼んでくれたのね。ありがとう。
+      - who: bit
+        text: '`表示する("namae")` は、namae という==文字列をそのまま表示==する。`表示する(namae)` は、==変数 namae の中身を表示==する。'
+      - who: bit
+        text: ==「"」でかこむと文字列、かこまないと変数の名前==として読まれる。`表示する(kuro)` のように、つくっていない変数の名前を書くと、エラーになるよ。
+      - who: kuro
+        text: この先の岩山には、ヤギのユキがいるわ。頂上には、山のぬし・オオワシのソラさまも……。みんな、影の霧にとらわれているの。
+      - show: [yuki, bit]
+      - text: 切り立った岩の上から、ヤギがこちらをにらんでいる。かげの力は20。まわりには、影の霧。
+      - who: bit
+        text: 今度は、もっとはっきり「目をさまして、ユキ」と呼びかけよう。
+      - who: bit
+        text: '`表示する()` の ( ) の中には、==カンマで区切って、文字列や変数をいくつも並べられる==。並べたものは、==つなげて1行に表示==されるよ。'
+      - who: bit
+        text: 新人作戦士が書いた作戦書は、こうなっているんだけど……。
+      - battle:
+          goal: 「目をさまして、ユキ」と表示して影の霧を晴らしてから、攻撃しよう
+          enemy: yuki
+          shadow: 20
+          call: 目をさまして、ユキ
+          program:
+            - set: namae
+              to: '"ユキ"'
+            - say: 目をさまして、namae
+            - do: charge
+            - do: attack
+          predict:
+            q: (2) を実行すると、画面に何と表示される？
+            options:
+              - { text: 目をさまして、namae, ok: true }
+              - { text: 目をさまして、ユキ }
+              - { text: '目をさまして、"ユキ"' }
+          fix:
+            line: 2
+            options:
+              - { say: 目をさまして、namae }
+              - { show: [目をさまして、, { v: namae }] }
+              - { show: [目をさまして、, namae] }
+              - { code: '表示する(目をさまして、, namae)', bad: '==文字列は「"」でかこむ==。かこまないと、変数の名前として読まれてしまう。' }
+          hint: 文字列の中に変数の名前を書いても、中身にはならない。文字列と変数を、カンマで区切って並べよう。
+          ok: 「目をさまして、ユキ」の声がとどいて、霧が晴れた！ 力をためた一撃で、ユキから影が消えた。
+      - show: [yuki, bit]
+      - who: yuki
+        text: メエ……。体が軽くなった。ありがとう。ソラさまは、この上の頂上よ。
+      - who: bit
+        text: '`表示する("目をさまして、", namae)` のように、==文字列と変数をカンマで区切って並べると、つなげて表示==される。'
+      - who: bit
+        text: ただし、==Python の `print` は、カンマのところに空白を入れて表示==する。Python では「目をさまして、 ユキ」になるんだ。
+      - show: [yuu, bit]
+      - text: 頂上に着くと、風がぴたりとやんだ。
+      - show: [kage]
+      - who: kage
+        text: よくここまで来たな、作戦士ども。だが、ソラの霧は、わしの霧の中でもいちばん濃い。盾もあるぞ。名前を呼んだくらいで、破れるかな……？
+      - show: [sora, bit]
+      - text: 大きな羽音とともに、オオワシが舞いおりた！ かげの力は60。影の霧と、影の盾に守られている。
+      - who: bit
+        text: たいへん！ ぼくが書いた作戦書が、風でばらばらになっちゃった。2人で、6つの行を正しい順番に並べて！
+      - who: bit
+        text: 上から順に実行されること、変数と代入、計算、そして表示。これまでに覚えたことを、ぜんぶ使うよ。
+      - battle:
+          goal: 6つの行を正しい順番に並べて、ソラを助けよう
+          enemy: sora
+          boss: true
+          shadow: 60
+          shield: true
+          call: 目をさまして、ソラ
+          program:
+            - do: attack
+              with: chikara
+            - do: charge
+            - show: [目をさまして、, { v: namae }]
+            - set: chikara
+              to: 15 * 2
+            - do: break
+            - set: namae
+              to: '"ソラ"'
+          reorder: always
+          hint: 決まりは4つ。①変数は、使う行より前で代入する。②霧が晴れるまでは、盾にも攻撃にもとどかない。③盾があるあいだは、攻撃が効かない。④ためた力は、次の「盾をこわす」か「攻撃する」に使われる。
+          ok: 霧が晴れ、盾がくだけ、力をこめた一撃！ 30 × 2 = 60 のダメージで、ソラから影が消えた！
+      - show: [sora, bit]
+      - who: sora
+        text: ……わしは、何をしていたのだ。霧の中で、わしの名を呼ぶ声が聞こえた。礼を言うぞ、小さな作戦士たち。
+      - show: [kage]
+      - who: kage
+        text: ふん……。だが、わしの城の作戦は、こうはいかんぞ。「もしも」のときに、どう動くか……。お前たちに、わかるかな？
+      - text: 影の王の声は、風の中に消えていった。
+      - show: [sora, yuu]
+      - who: sora
+        text: わしの背に乗れ。城のふもとまで、運んでやろう。
+      - show: [yuu, bit]
+      - who: bit
+        text: 作戦書は==上から順に実行==される。==変数と代入==、==計算==、そして==表示==。これで、作戦書の読み方はばっちりだ！
+      - talk: '`表示する("namae")` と `表示する(namae)` では、表示されるものがどうちがう？ そのわけも、2人で説明しあおう。'
+        seconds: 60
+      - term: 文字列
+      - who: bit
+        text: 次は、いよいよ影の王の城へ。「もしも○○だったら」と考える作戦が、必要になりそうだ……。

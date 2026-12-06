@@ -100,12 +100,74 @@ const quizzes = defineCollection({
 
 // 謎解き（src/content/quests/*.yaml。ファイル名がそのまま URL になる：/nazo/play/<ファイル名>/）
 //   1つのクエストは、いくつかの「章」でできていて、章が変わるときにアイキャッチ（小休憩）の画面が出る。
-//   章の中の steps は、上から順に1つずつ進む。書き方は quests/recipe-and-three-keys.yaml を参照
+//   章の中の steps は、上から順に1つずつ進む。
+//   書き方は quests/recipe-and-three-keys.yaml（ノベル型）と quests/build-and-escape.yaml（脱出ゲーム型）を参照
+
+// 仕分けパズル（カードを2〜4つのグループに分ける）。in はグループの番号（1から数える）
+const sortSpec = z.object({
+  q: z.string(),
+  groups: z.array(z.string()).min(2).max(4),
+  cards: z.array(z.object({ text: z.string(), in: z.number().int().min(1).max(4) })).min(2),
+  hint: z.string().optional(),
+});
+
+// RPG型の作戦書の1行
+//   do：わざ（attack：攻撃する、charge：力をためる、break：盾をこわす）。with は攻撃の強さの式（例：chikara）
+//   say：表示する　set と to：代入（set が変数の名前、to が右側の式）
+//   bad と code：書きまちがいの行（fix の候補にだけ使う。code が見た目、bad がまちがいの説明）
+const varName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, '変数の名前は、英字・数字・_ で書いてください');
+const stmt = z.union([
+  z.object({ do: z.enum(['attack', 'charge', 'break']), with: z.string().optional() }).strict(),
+  z.object({ say: z.string() }).strict(),
+  // 表示する(hitori, "こずつ") のように、変数と文字を並べる（変数は { v: 名前 }、文字はそのまま）
+  z.object({ show: z.array(z.union([z.string(), z.object({ v: varName }).strict()])).min(1) }).strict(),
+  z.object({ set: varName, to: z.string() }).strict(),
+  z.object({ bad: z.string(), code: z.string() }).strict(),
+]);
+const battleSpec = z
+  .object({
+    goal: z.string(), // 目標（画面の右に出る）
+    enemy: z.string().optional(), // 敵の動物（cast の名前。あやつられたときの色があるドット絵）
+    shadow: z.number().int().min(1).optional(), // かげの力
+    // 戦いではなく、ものを分ける作戦（enemy のかわりに書く）。最後に変数の中身が expect と合えば成功
+    share: z
+      .object({
+        item: z.string(), // 分けるもの（例：どんぐり）
+        unit: z.string(), // 数え方（例：こ）
+        total: varName, // 全部の数が入る変数
+        each: varName, // 1人分が入る変数
+        rest: varName, // あまりが入る変数
+        to: z.array(z.string()).min(1), // 分ける相手（cast の名前）
+      })
+      .optional(),
+    expect: z.record(z.string(), z.number()).optional(),
+    shield: z.boolean().default(false), // 影の盾（あるあいだは攻撃が効かない）
+    // 影の霧：この言葉が画面に表示されると晴れる（あやつられた動物は、名前を呼ばれると目をさます）。霧があるあいだは攻撃がとどかない
+    call: z.string().optional(),
+    boss: z.boolean().default(false), // ボス（大きく出す）
+    program: z.array(stmt).min(1), // 作戦書（はじめの並び）
+    // 行の並べかえ：none できない / after 1回実行したあとでできる / always はじめからできる
+    reorder: z.enum(['none', 'after', 'always']).default('none'),
+    // 候補から選んで行を直す（line は何行目か。when：after 1回実行したあと / always はじめから）
+    fix: z.object({ line: z.number().int().min(1), options: z.array(stmt).min(2), when: z.enum(['after', 'always']).default('after') }).optional(),
+    // 実行する前の予想（書くと、答えてからでないと実行できない）
+    predict: z
+      .object({ q: z.string(), options: z.array(z.object({ text: z.string(), ok: z.boolean().default(false) })).min(2) })
+      .refine((x) => x.options.some((o) => o.ok), { message: 'predict の options に、ok: true が1つもありません' })
+      .optional(),
+    hint: z.string().optional(), // 失敗したあとに見られるヒント
+    ok: z.string(), // 作戦が成功したときの文
+  })
+  .strict()
+  .refine((b) => (b.share ? !!b.expect && !b.enemy : !!b.enemy && !!b.shadow), {
+    message: 'battle には「enemy と shadow」か「share と expect」のどちらかを書いてください',
+  });
+
 const step = z.union([
-  // セリフ（who を書かないとナレーション）
-  z.object({ who: z.string().optional(), text: z.string() }).strict(),
-  // 背景を変える
-  z.object({ scene: z.string() }).strict(),
+  // セリフ（who を書かないとナレーション）。learn に用語を書くと、このセリフのあとから、その用語の意味を見るボタンが出る
+  z.object({ who: z.string().optional(), text: z.string(), learn: z.string().optional() }).strict(),
+  // 背景を変える（脱出ゲーム型では、部屋の名前と壁の番号 wall（0から）、または組み立て台 board も選べる）
+  z.object({ scene: z.string(), wall: z.number().int().min(0).optional() }).strict(),
   // 画面に出すキャラ（cast の名前。左から順に、2人まで）
   z.object({ show: z.array(z.string()).max(2) }).strict(),
   // 選択問題。正解の選択肢に ok: true。reply は選んだときの返事
@@ -146,14 +208,56 @@ const step = z.union([
   z.object({ talk: z.string(), seconds: z.number().int().min(10).max(180).optional() }).strict(),
   // 用語カード（同じ分野の用語集から説明を出す）
   z.object({ term: z.string() }).strict(),
+  // 仕分けパズル（正解すると先に進める）
+  z.object({ sort: sortSpec.extend({ ok: z.string() }) }).strict(),
+  // ---- 脱出ゲーム型 ----
+  // しるし（フラグ）をつける。部屋のものが使えるようになる・絵が変わる など
+  z.object({ set: z.string() }).strict(),
+  // 部屋を見回して調べる。until のしるしが全部そろうと先に進める（「got:部品の名前」は、その部品を拾ったしるし）
+  z.object({ room: z.string(), goal: z.string(), until: z.array(z.string()).min(1), wall: z.number().int().min(0).optional() }).strict(),
+  // 組み立て台（board）に部品を取り付ける。slots に書いた取り付け口が全部うまると先に進める
+  z.object({ build: z.object({ goal: z.string(), slots: z.array(z.string()).min(1) }) }).strict(),
+  // ---- RPG型 ----
+  // 作戦書（プログラム）どおりに勇者が戦う。敵の動物のかげの力を0にすると、影が消えて正気に戻る
+  z.object({ battle: battleSpec }).strict(),
 ]);
+
+// 部屋にあるもの（押すと調べられる）
+const thing = z
+  .object({
+    id: z.string(),
+    name: z.string(), // 読み上げ用の名前（例：パソコンのケース）
+    art: z.string(), // 絵（src/lib/art.ts の THINGS・PARTS）
+    at: z.tuple([z.number(), z.number()]), // 置く場所（画面を 160×90 マスとしたときの左上）
+    look: z.string().optional(), // 調べたときの文
+    if: z.string().optional(), // このしるしがあるときだけ見える
+    unless: z.string().optional(), // このしるしがあると見えない
+    need: z.string().optional(), // 使うのに必要なしるし（ないときは wait の文）
+    wait: z.string().optional(),
+    take: z.string().optional(), // 拾える部品（items の名前）。拾うと見えなくなる
+    got: z.string().optional(), // 拾ったときの文
+    open: z.string().optional(), // 押すと、このしるしがつく（引き出しを開ける など）
+    card: z.object({ title: z.string(), lines: z.array(z.string()).min(1) }).optional(), // 書いてあることを大きく見る
+    lock: z
+      .object({
+        q: z.string(),
+        code: z.string().regex(/^\d{1,6}$/).optional(), // 数字の鍵
+        sort: sortSpec.omit({ q: true }).optional(), // 仕分けの鍵
+        hint: z.string().optional(),
+        ok: z.string(),
+        open: z.string(), // 開いたときにつくしるし
+      })
+      .refine((x) => (x.code ? 1 : 0) + (x.sort ? 1 : 0) === 1, { message: 'lock には code か sort のどちらか1つを書いてください' })
+      .optional(),
+  })
+  .strict();
 
 const quests = defineCollection({
   loader: glob({ pattern: '*.yaml', base: './src/content/quests' }),
   schema: z.object({
     title: z.string(),
     subtitle: z.string().optional(),
-    type: z.literal('novel'), // ゲームの型（いまはノベル型だけ）
+    type: z.enum(['novel', 'escape', 'rpg']), // ゲームの型（novel：ノベル型、escape：脱出ゲーム型、rpg：RPG型）
     unit: unitNo,
     topic: z.string(), // units.yaml の topics の name のどれか
     order: z.number().default(1),
@@ -166,9 +270,48 @@ const quests = defineCollection({
       z.string(),
       z.object({
         name: z.string(),
-        sprite: z.enum(['robot', 'chef', 'cook', 'owl']), // ドット絵（部品に入っているもの）
+        sprite: z.enum(['robot', 'chef', 'cook', 'owl', 'engineer', 'hero', 'shadow', 'rabbit', 'boar', 'turtle', 'fox', 'tanuki', 'bear', 'wolf', 'deer', 'squirrel', 'crow', 'goat', 'eagle']), // ドット絵（src/lib/pixel.ts）
+        look: z.string().optional(), // art: 3d のときの絵の名前（public/art3d/<look>.webp）。書かないと sprite から決める
       }),
     ),
+    hero: z.string().optional(), // RPG型：作戦書どおりに戦う勇者（cast の名前）
+    // 絵：pixel（ドット絵。src/lib/pixel.ts）か 3d（3D の絵。public/art3d/、作り方は tools/art3d/）
+    art: z.enum(['pixel', '3d']).default('pixel'),
+    // 主人公を選べるようにする（最初の人が、cast の hero の名前と同じ）。お話の文の名前も、選んだ人の名前にかわる
+    heroes: z.array(z.object({ name: z.string(), look: z.string(), note: z.string().optional() })).min(2).optional(),
+    // サムネイル（書かないと、1章の最初の背景とキャラ）
+    thumb: z.object({ scene: z.string(), wall: z.number().int().min(0).optional(), show: z.array(z.string()).max(2).default([]) }).optional(),
+    // ---- 脱出ゲーム型だけで使う ----
+    items: z.record(z.string(), z.object({ name: z.string(), art: z.string(), desc: z.string() })).default({}), // 拾える部品
+    rooms: z
+      .record(
+        z.string(),
+        z.object({
+          walls: z.array(z.object({ name: z.string(), bg: z.string(), things: z.array(thing) })).min(1), // 見回せる壁（左から右へ）
+        }),
+      )
+      .default({}),
+    board: z
+      .object({
+        bg: z.string(), // 組み立て台の絵（src/lib/art.ts の BOARDS）
+        slots: z.array(
+          z
+            .object({
+              id: z.string(),
+              name: z.string(), // 取り付け口の名前（画面に出る）
+              item: z.union([z.string(), z.array(z.string())]), // 取り付けられる部品
+              at: z.tuple([z.number(), z.number()]),
+              art: z.string().optional(), // 空いているときの絵（src/lib/art.ts の SLOTS）
+              size: z.tuple([z.number(), z.number()]).optional(), // 絵がないときの大きさ
+              done: z.string().optional(), // 取り付けたあとの絵（書かないと部品の絵）
+              need: z.string().optional(), // 先に取り付けておく取り付け口
+              turn: z.union([z.literal(2), z.literal(4)]).optional(), // 向き合わせ（2：半回転、4：4分の1回転ずつ）
+              place: z.union([z.string(), z.record(z.string(), z.string())]), // 取り付けたときの説明（部品ごとに変えるときは「部品の名前: 説明」）
+            })
+            .strict(),
+        ),
+      })
+      .optional(),
     chapters: z.array(z.object({ title: z.string(), steps: z.array(step).min(1) })).min(1),
   }),
 });
