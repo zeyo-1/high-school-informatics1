@@ -101,8 +101,9 @@ export async function getCatalog() {
     else if (!topicNames(lab.unit).includes(lab.topic)) problems.push(`labs/${lab.id}.yaml: ${badTopic(lab.unit, lab.topic)}`);
     if (lab.before && !labIds.has(lab.before))
       problems.push(`labs/${lab.id}.yaml: before に書いた「${lab.before}」という教材がありません`);
-    if (!existsSync(join(process.cwd(), 'public', 'labs', lab.id, 'index.html')))
-      problems.push(`labs/${lab.id}.yaml: 教材の本体 public/labs/${lab.id}/index.html がありません`);
+    // 本体は、public/labs/<id>/index.html（前から公開していた教材）か、src/pages/labs/<id>/index.astro（このサイトで作った教材）
+    if (!existsSync(join(process.cwd(), 'public', 'labs', lab.id, 'index.html')) && !existsSync(join(process.cwd(), 'src', 'pages', 'labs', lab.id, 'index.astro')))
+      problems.push(`labs/${lab.id}.yaml: 教材の本体（public/labs/${lab.id}/index.html か src/pages/labs/${lab.id}/index.astro）がありません`);
   }
 
   const terms: Term[] = [];

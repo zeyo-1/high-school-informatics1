@@ -62,6 +62,7 @@ learn:
   - 表示する（print）：「"」でかこんだ文字列はそのまま、変数は中身が表示される。カンマで区切ると、つなげて表示される
   - 共通テスト用プログラム表記と Python の書き方
 password: ジュンジ
+labs: [program-line-by-line]
 hero: yuu
 cast:
   bit: { name: ビット, sprite: robot }

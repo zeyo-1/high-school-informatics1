@@ -48,3 +48,119 @@ questions:
     explain: 病気になるか、試験に合格するかのように確率で決まる出来事は、乱数を使って「起きた・起きなかった」を決めることで再現できます。
     terms: [乱数, シミュレーション]
     lab: life-on-planet-kichu
+
+  # ---- プログラミングの基本（プログラムは共通テスト用プログラム表記で書く。画面で Python に切りかえられる） ----
+  - q: 次のプログラムを実行すると、表示される数はどれ？
+    topic: プログラミングの基本
+    code:
+      - x = 4
+      - x = x + 2
+      - x = x * 3
+      - 表示する(x)
+    choices: ['14', '6', '18', '10']
+    answer: '18'
+    explain: プログラムは上の行から順に実行されます。x は 4 → 4 + 2 = 6 → 6 × 3 = 18 と変わり、最後に 18 が表示されます。
+    terms: [順次構造, 代入]
+    lab: program-line-by-line
+  - q: 表示が 14 になるように、プログラムの行を並べかえよう
+    topic: プログラミングの基本
+    type: order
+    lines:
+      - x = 4
+      - x = x * 3
+      - x = x + 2
+      - 表示する(x)
+    explain: 先に 3 倍してから 2 をたすと 4 × 3 + 2 = 14、先に 2 をたしてから 3 倍すると (4 + 2) × 3 = 18 です。同じ行でも、並べる順番で結果が変わります。
+    terms: [順次構造]
+    lab: program-line-by-line
+  - q: 次のプログラムを実行すると、表示されるのはどれ？
+    topic: プログラミングの基本
+    code:
+      - a = 5
+      - b = a
+      - a = 8
+      - 表示する(b)
+    choices: ['8', '5', '13', エラーになる]
+    answer: '5'
+    explain: b = a は「そのときの a の中身（5）を b に入れる」という命令です。そのあとで a に 8 を入れても、b の中身は 5 のまま変わりません。
+    terms: [変数, 代入]
+    lab: program-line-by-line
+  - q: 変数 hp の中身を 30 ふやす（回復する）プログラムとして、正しいものはどれ？
+    topic: プログラミングの基本
+    codeChoices: true
+    choices: [hp = 30, hp + 30 = hp, hp = hp + 30, 30 = hp + 30]
+    answer: hp = hp + 30
+    explain: 「=」は、右側を計算して左側の箱に入れる命令です。hp = hp + 30 は、今の hp の中身に 30 をたした値を hp に入れ直します。hp = 30 だと、前の中身は上書きされて 30 になってしまいます。「=」の左側には変数の名前しか書けません。
+    terms: [代入]
+    lab: program-line-by-line
+  - q: 次のプログラムを実行すると、表示される数はどれ？
+    topic: プログラミングの基本
+    code:
+      - kougeki = 6 + 4 * 2
+      - 表示する(kougeki)
+    choices: ['20', '12', '48', '14']
+    answer: '14'
+    explain: かけ算・わり算は、たし算・ひき算より先に計算されます。4 * 2 = 8 を先に計算して、6 + 8 = 14 です。先に 6 + 4 を計算したいときは、(6 + 4) * 2 のようにかっこでかこみます。
+    terms: [算術演算子]
+    lab: program-line-by-line
+  - q: 次のプログラムを実行すると、表示される2つの数の組み合わせはどれ？
+    topic: プログラミングの基本
+    code:
+      - donguri = 17
+      - hitori = donguri ÷ 5
+      - amari = donguri % 5
+      - 表示する(hitori)
+      - 表示する(amari)
+    choices: [3.4 と 2, 3 と 2, 2 と 3, 3 と 0.4]
+    answer: 3 と 2
+    explain: 「÷」（Python では「//」）は、わり算の答えの整数の部分（商）を、「%」はあまりを計算します。17 を 5 でわると、商が 3 であまりが 2 です。小数まで計算する「/」なら 3.4 になります。
+    terms: [算術演算子]
+    lab: program-line-by-line
+  - q: 共通テスト用プログラム表記の「7 ÷ 2」を Python で書いたものはどれ？
+    topic: プログラミングの基本
+    choices: [7 // 2, 7 / 2, 7 % 2, 7 ÷ 2]
+    answer: 7 // 2
+    explain: わり算の答えの整数の部分（商）は、共通テスト用プログラム表記では「÷」、Python では「//」で書きます。どちらも 7 を 2 でわった商の 3 になります。「/」は小数まで計算するので 3.5、「%」はあまりなので 1 です。
+    terms: [算術演算子]
+    lab: program-line-by-line
+  - q: 「33こずつ、あまり1こ」と表示されるように、プログラムの行を並べかえよう
+    topic: プログラミングの基本
+    type: order
+    lines:
+      - donguri = 100
+      - hitori = donguri ÷ 3
+      - amari = donguri % 3
+      - 表示する(hitori, "こずつ、あまり", amari, "こ")
+    explain: 変数は、使う行より前の行で代入しておく必要があります。donguri を最初に、hitori と amari を計算してから表示します（hitori と amari の行は、どちらが先でもかまいません）。
+    terms: [変数, 算術演算子]
+    lab: program-line-by-line
+  - q: 次のプログラムを実行すると、表示されるのはどれ？
+    topic: プログラミングの基本
+    code:
+      - namae = "ソラ"
+      - 表示する("namae")
+    choices: [ソラ, '"ソラ"', namae, エラーになる]
+    answer: namae
+    explain: 「"」でかこんだ "namae" は、変数ではなく文字列です。かこんだ文字がそのまま表示されます。変数 namae の中身（ソラ）を表示したいときは、表示する(namae) のように「"」をつけずに書きます。
+    terms: [文字列, 変数]
+    lab: program-line-by-line
+  - q: 次のプログラムの2行目を実行すると、どうなる？
+    topic: プログラミングの基本
+    code:
+      - kosu = "3"
+      - kosu = kosu + 1
+    choices: [kosu の中身が 4 になる, kosu の中身が "31" になる, kosu の中身が "4" になる, エラーになる]
+    answer: エラーになる
+    explain: '"3" は「"」でかこんであるので、数ではなく文字列です。文字列と数はたし算できないので、エラーになります（Python では TypeError）。数として計算したいときは、kosu = 3 のように「"」をつけずに書きます。'
+    terms: [文字列]
+    lab: program-line-by-line
+  - q: 「目をさまして、ユキ」と表示されるように、プログラムの行を並べかえよう
+    topic: プログラミングの基本
+    type: order
+    lines:
+      - namae = "ユキ"
+      - aisatsu = "目をさまして、"
+      - 表示する(aisatsu, namae)
+    explain: 表示する( ) で使う変数は、それより前の行で代入しておきます。表示する( ) の中は、カンマで区切った順につなげて表示されます（Python の print では、間に空白が1つ入ります）。
+    terms: [文字列, 関数]
+    lab: program-line-by-line

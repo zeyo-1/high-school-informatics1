@@ -28,7 +28,8 @@ const htmlFiles = walk(dist).filter((f) => f.endsWith('.html'));
 for (const file of htmlFiles) {
   const html = readFileSync(file, 'utf8');
   const where = relative(dist, file);
-  const isLab = where.startsWith('labs/');
+  // 前から公開していた教材（public/labs/ にそのまま置いたもの）の中のリンクは、教材の中で完結しているので点検しない
+  const isLab = where.startsWith('labs/') && existsSync(join(root, 'public', where));
 
   // 外部から読み込むもの（<script src>、<link href>（stylesheet など）、<img src>、CSS の url()）
   const external = [
@@ -66,4 +67,4 @@ if (problems.length) {
   console.error(`\nサイトの点検で ${problems.length} 件の問題が見つかりました:\n- ` + problems.join('\n- '));
   process.exit(1);
 }
-console.log(`サイトの点検 OK（${htmlFiles.length} ページ、教材 ${labDirs.length} 本）`);
+console.log(`サイトの点検 OK（${htmlFiles.length} ページ、教材 ${yamls.length} 本）`);

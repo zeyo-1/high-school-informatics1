@@ -2,6 +2,7 @@
 // 分野ごとのクイズ。1問ずつ答えて、すぐに解説を見る
 // （JavaScript が動かないときは、全問と答えを一覧で出す）
 import { labHref, type Question, type Lab } from '../lib/catalog';
+import { runProgram } from '../scripts/proglang';
 
 interface Props {
   no: number;
@@ -12,14 +13,41 @@ interface Props {
 }
 const { no, questions, labById, termHrefOf, more } = Astro.props;
 const KANA = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ'];
-const data = questions.map((q) => ({
-  q: q.q,
-  choices: q.choices,
-  answer: q.choices.indexOf(q.answer),
-  explain: q.explain,
-  terms: q.terms.map((t) => ({ term: t, href: termHrefOf(no, t) })),
-  lab: q.lab ? { title: labById(q.lab)?.title ?? q.lab, href: labHref(q.lab) } : null,
-}));
+// 並べかえの問題の、はじめの並び（毎回同じ。はじめから正解の並びにはしない）
+const flat = (a: string[]) => a.map((x) => x.replace(/\s/g, '')).join('\n');
+function firstOrder(lines: string[], want: string[], seed: number): number[] {
+  let x = seed * 9301 + 49297;
+  const rnd = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  for (let tries = 0; tries < 50; tries++) {
+    const o = lines.map((_, i) => i);
+    for (let i = o.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [o[i], o[j]] = [o[j], o[i]];
+    }
+    const r = runProgram(o.map((k) => lines[k]), 'jp');
+    if (!r.ok || flat(r.out) !== flat(want)) return o;
+  }
+  return lines.map((_, i) => lines.length - 1 - i);
+}
+const data = questions.map((q, n) => {
+  const base = {
+    q: q.q,
+    type: q.type,
+    code: q.code ?? null,
+    explain: q.explain,
+    terms: q.terms.map((t) => ({ term: t, href: termHrefOf(no, t) })),
+    lab: q.lab ? { title: labById(q.lab)?.title ?? q.lab, href: labHref(q.lab) } : null,
+  };
+  if (q.type === 'order') {
+    const lines = q.lines!;
+    const r = runProgram(lines, 'jp');
+    if (!r.ok) throw new Error(`クイズ「${q.q}」：lines の順で実行するとエラーになります（${r.error.msg}）`);
+    const want = q.expect ?? r.out;
+    return { ...base, lines, expect: q.expect ?? null, want, start: firstOrder(lines, want, n + 1), choices: [] as string[], answer: -1, codeChoices: false };
+  }
+  return { ...base, choices: q.choices!, answer: q.choices!.indexOf(q.answer!), codeChoices: q.codeChoices, lines: null, expect: null, want: [] as string[], start: [] as number[] };
+});
+const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 ---
 
 <div class="quiz" data-quiz>
@@ -29,6 +57,8 @@ const data = questions.map((q) => ({
         data.map((d) => (
           <li>
             <p class="qtext">{d.q}</p>
+            {d.code && <pre class="static-code">{d.code.join('\n')}</pre>}
+            {d.lines && <pre class="static-code">{d.start.map((k) => d.lines![k]).join('\n')}</pre>}
             <ol class="static-choices">
               {d.choices.map((c, i) => (
                 <li>
@@ -38,9 +68,9 @@ const data = questions.map((q) => ({
             </ol>
             <details>
               <summary>答えと解説</summary>
-              <p>
+              {d.lines ? <pre class="static-code">{d.lines.join('\n')}</pre> : <p>
                 正解：{KANA[d.answer]}「{d.choices[d.answer]}」
-              </p>
+              </p>}
               <p>{d.explain}</p>
             </details>
           </li>
@@ -53,16 +83,30 @@ const data = questions.map((q) => ({
     <div class="qhead">
       <p class="qpos"><span class="no">第<span data-n>1</span>問</span><span class="of">／全<span data-total>{data.length}</span>問</span></p>
       <div class="bar" aria-hidden="true"><span data-bar></span></div>
+      {
+        hasCode && (
+          <div class="nt" role="group" aria-label="プログラムの書き方">
+            <button type="button" class="nt-b" data-nt="jp" aria-pressed="true">共通テスト用</button>
+            <button type="button" class="nt-b" data-nt="py" aria-pressed="false">Python</button>
+          </div>
+        )
+      }
     </div>
 
     <fieldset class="q">
       <legend class="qtext phrase" data-text></legend>
+      <ol class="qcode" data-code hidden aria-label="プログラム"></ol>
       <div class="choices" data-choices></div>
+      <div class="order" data-order hidden>
+        <p class="order-help">⠿ をつまんで上下に動かすか、▲ ▼ を押して、行の順番を入れかえよう。</p>
+        <ol class="olines" data-olines aria-label="並べかえるプログラムの行"></ol>
+      </div>
     </fieldset>
     <p class="err" data-err hidden>選択肢を1つ選んでから、答え合わせをしてください。</p>
 
     <div class="result" data-result hidden tabindex="-1">
       <p class="verdict" data-verdict></p>
+      <div class="ran" data-ran hidden></div>
       <p class="explain" data-explain></p>
       <p class="rel" data-rel></p>
     </div>
@@ -95,10 +139,17 @@ const data = questions.map((q) => ({
 </div>
 
 <script>
+  import { convertLine, highlight, loadNt, runProgram, saveNt, type Nt } from '../scripts/proglang';
   type Item = {
     q: string;
+    type: 'choice' | 'order';
+    code: string[] | null;
+    codeChoices: boolean;
     choices: string[];
     answer: number;
+    lines: string[] | null;
+    want: string[];
+    start: number[];
     explain: string;
     terms: { term: string; href: string }[];
     lab: { title: string; href: string } | null;
@@ -110,6 +161,9 @@ const data = questions.map((q) => ({
     const app = $('[data-app]');
     const end = $('[data-end]');
     const choicesBox = $('[data-choices]');
+    const codeBox = $('[data-code]');
+    const orderBox = $('[data-order]');
+    const olines = $('[data-olines]');
     const err = $('[data-err]');
     const result = $('[data-result]');
     const checkBtn = $<HTMLButtonElement>('[data-check]');
@@ -118,9 +172,16 @@ const data = questions.map((q) => ({
 
     let order: number[] = items.map((_, i) => i);
     let step = 0;
-    let answers: (number | null)[] = [];
+    let answers: (boolean | null)[] = [];
+    let nt: Nt = loadNt();
+    let cur: number[] = []; // 並べかえの問題の、いまの並び（lines の番号）
+    let checked = false;
 
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+    const cv = (l: string) => convertLine(l, 'jp', nt);
+    const codeHtml = (l: string) => `<code class="cl">${highlight(cv(l), nt, esc) || '&nbsp;'}</code>`;
+    const no = (i: number) => (nt === 'jp' ? `(${i + 1})` : `${i + 1}`);
+    const flat = (a: string[]) => a.map((x) => x.replace(/\s/g, '')).join('\n');
 
     function start(list: number[]) {
       order = list;
@@ -131,48 +192,184 @@ const data = questions.map((q) => ({
       show();
     }
 
+    function drawCode(it: Item) {
+      codeBox.hidden = !it.code;
+      codeBox.classList.toggle('py', nt === 'py');
+      codeBox.innerHTML = (it.code ?? []).map((l, i) => `<li><span class="cno">${no(i)}</span>${codeHtml(l)}</li>`).join('');
+    }
+    function drawChoices(it: Item, keep?: number | null) {
+      choicesBox.innerHTML = it.choices
+        .map(
+          (c, i) =>
+            `<label class="choice"><input type="radio" name="choice" value="${i}"${keep === i ? ' checked' : ''}${checked ? ' disabled' : ''}><span class="kana">${kana[i]}</span><span class="ctext">${it.codeChoices ? codeHtml(c) : esc(c)}</span></label>`,
+        )
+        .join('');
+      choicesBox.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => (err.hidden = true)));
+    }
+    function drawOrder(it: Item) {
+      const lines = it.lines!;
+      olines.classList.toggle('py', nt === 'py');
+      olines.innerHTML = cur
+        .map(
+          (k, i) => `<li class="ol" data-k="${k}">
+            <span class="og" aria-hidden="true">⠿</span><span class="cno">${no(i)}</span>${codeHtml(lines[k])}
+            <span class="ob"><button type="button" class="obb" data-up="${i}" aria-label="${i + 1}行目を上へ"${i === 0 || checked ? ' disabled' : ''}>▲</button><button type="button" class="obb" data-down="${i}" aria-label="${i + 1}行目を下へ"${i === cur.length - 1 || checked ? ' disabled' : ''}>▼</button></span>
+          </li>`,
+        )
+        .join('');
+    }
+
     function show() {
       const it = items[order[step]];
+      checked = false;
       $('[data-n]').textContent = String(step + 1);
       $('[data-total]').textContent = String(order.length);
       $('[data-bar]').style.width = `${(step / order.length) * 100}%`;
       $('[data-text]').textContent = it.q;
-      choicesBox.innerHTML = it.choices
-        .map(
-          (c, i) =>
-            `<label class="choice"><input type="radio" name="choice" value="${i}"><span class="kana">${kana[i]}</span><span class="ctext">${esc(c)}</span></label>`,
-        )
-        .join('');
-      choicesBox.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => (err.hidden = true)));
+      drawCode(it);
+      const isOrder = it.type === 'order';
+      choicesBox.hidden = isOrder;
+      orderBox.hidden = !isOrder;
+      if (isOrder) {
+        cur = [...it.start];
+        drawOrder(it);
+        choicesBox.innerHTML = '';
+      } else drawChoices(it);
       err.hidden = true;
       result.hidden = true;
+      $('[data-ran]').hidden = true;
       checkBtn.hidden = false;
       nextBtn.hidden = true;
     }
 
-    checkBtn.addEventListener('click', () => {
-      const picked = choicesBox.querySelector<HTMLInputElement>('input:checked');
-      if (!picked) {
-        err.hidden = false;
-        return;
+    // ---- 書き方の切りかえ（共通テスト用 ⇔ Python） ----
+    root.querySelectorAll<HTMLButtonElement>('[data-nt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.nt === nt)));
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-nt]');
+      if (!b || b.dataset.nt === nt) return;
+      nt = b.dataset.nt as Nt;
+      saveNt(nt);
+      root.querySelectorAll<HTMLButtonElement>('[data-nt]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.nt === nt)));
+      if (app.hidden) return;
+      const it = items[order[step]];
+      drawCode(it);
+      if (it.type === 'order') {
+        drawOrder(it);
+        if (checked) showRan(it);
+      } else if (it.codeChoices) {
+        const picked = choicesBox.querySelector<HTMLInputElement>('input:checked');
+        const marks = [...choicesBox.querySelectorAll('.choice')].map((l) => l.className);
+        drawChoices(it, picked ? Number(picked.value) : null);
+        choicesBox.querySelectorAll('.choice').forEach((l, i) => (l.className = marks[i]));
       }
+    });
+
+    // ---- 並べかえ（▲ ▼ と、つまみのドラッグ） ----
+    function move(i: number, d: number) {
+      const j = i + d;
+      if (checked || j < 0 || j >= cur.length) return;
+      [cur[i], cur[j]] = [cur[j], cur[i]];
+      drawOrder(items[order[step]]);
+      olines.querySelector<HTMLElement>(`[data-${d < 0 ? 'up' : 'down'}="${j}"]:not(:disabled)`)?.focus();
+    }
+    olines.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!b) return;
+      if (b.dataset.up) move(Number(b.dataset.up), -1);
+      if (b.dataset.down) move(Number(b.dataset.down), 1);
+    });
+    let drag: { li: HTMLElement; id: number; y0: number; moved: boolean } | null = null;
+    olines.addEventListener('pointerdown', (e) => {
+      const el = e.target as HTMLElement;
+      if (checked || e.button !== 0 || el.closest('button')) return;
+      const li = el.closest<HTMLElement>('.ol');
+      if (!li || (e.pointerType !== 'mouse' && !el.closest('.og'))) return;
+      e.preventDefault();
+      drag = { li, id: e.pointerId, y0: e.clientY, moved: false };
+      try {
+        li.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+    olines.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const li = drag.li;
+      let dy = e.clientY - drag.y0;
+      if (!drag.moved) {
+        if (Math.abs(dy) < 4) return;
+        drag.moved = true;
+        li.classList.add('dragging');
+      }
+      const up = dy < 0;
+      for (;;) {
+        const sib = (up ? li.previousElementSibling : li.nextElementSibling) as HTMLElement | null;
+        if (!sib) break;
+        const mid = sib.offsetTop + sib.offsetHeight / 2;
+        if (up ? li.offsetTop + dy > mid - 3 : li.offsetTop + li.offsetHeight + dy < mid + 3) break;
+        const me = li.offsetTop;
+        if (up) sib.before(li);
+        else sib.after(li);
+        drag.y0 += li.offsetTop - me;
+        dy = e.clientY - drag.y0;
+      }
+      li.style.transform = `translateY(${dy}px)`;
+    });
+    const endDrag = (e: PointerEvent) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { li, moved } = drag;
+      drag = null;
+      if (!moved) return;
+      li.style.transform = '';
+      cur = [...olines.children].map((c) => Number((c as HTMLElement).dataset.k));
+      drawOrder(items[order[step]]);
+    };
+    olines.addEventListener('pointerup', endDrag);
+    olines.addEventListener('pointercancel', endDrag);
+
+    // 並べた順に実行した結果
+    function showRan(it: Item) {
+      const r = runProgram(cur.map((k) => cv(it.lines![k])), nt);
+      const ran = $('[data-ran]');
+      const outHtml = r.out.length ? r.out.map((o) => `<li>${esc(o) || '&nbsp;'}</li>`).join('') : '';
+      ran.innerHTML = `<p class="ran-h">あなたの並べ方で実行すると</p>
+        ${outHtml ? `<ol class="ran-out">${outHtml}</ol>` : ''}
+        ${r.ok ? '' : `<p class="ran-err">${no(r.error.line)}でエラー：${esc(r.error.msg)}</p>`}
+        ${flat(r.ok ? r.out : ['×']) === flat(it.want) ? '' : `<p class="ran-h">正しい並べ方の例</p><ol class="qcode${nt === 'py' ? ' py' : ''}">${it.lines!.map((l, i) => `<li><span class="cno">${no(i)}</span>${codeHtml(l)}</li>`).join('')}</ol>`}`;
+      ran.hidden = false;
+      return r;
+    }
+
+    checkBtn.addEventListener('click', () => {
       const idx = order[step];
       const it = items[idx];
-      const val = Number(picked.value);
-      answers[idx] = val;
-      const ok = val === it.answer;
-      choicesBox.querySelectorAll<HTMLInputElement>('input').forEach((r) => {
-        r.disabled = true;
-        const label = r.parentElement!;
-        const v = Number(r.value);
-        if (v === it.answer) label.classList.add('is-answer');
-        if (v === val && !ok) label.classList.add('is-wrong');
-      });
+      let ok: boolean;
       const verdict = $('[data-verdict]');
-      verdict.className = ok ? 'verdict ok' : 'verdict ng';
-      verdict.innerHTML = ok
-        ? '正解です'
-        : `不正解です。正解は ${kana[it.answer]}「${esc(it.choices[it.answer])}」です`;
+      if (it.type === 'order') {
+        checked = true;
+        const r = showRan(it);
+        ok = r.ok && flat(r.out) === flat(it.want);
+        drawOrder(it);
+        verdict.className = ok ? 'verdict ok' : 'verdict ng';
+        verdict.textContent = ok ? '正解です' : '不正解です';
+      } else {
+        const picked = choicesBox.querySelector<HTMLInputElement>('input:checked');
+        if (!picked) {
+          err.hidden = false;
+          return;
+        }
+        checked = true;
+        const val = Number(picked.value);
+        ok = val === it.answer;
+        choicesBox.querySelectorAll<HTMLInputElement>('input').forEach((r) => {
+          r.disabled = true;
+          const label = r.parentElement!;
+          const v = Number(r.value);
+          if (v === it.answer) label.classList.add('is-answer');
+          if (v === val && !ok) label.classList.add('is-wrong');
+        });
+        verdict.className = ok ? 'verdict ok' : 'verdict ng';
+        verdict.innerHTML = ok ? '正解です' : `不正解です。正解は ${kana[it.answer]}「${esc(it.codeChoices ? cv(it.choices[it.answer]) : it.choices[it.answer])}」です`;
+      }
+      answers[idx] = ok;
       $('[data-explain]').textContent = it.explain;
       const rel = [
         ...it.terms.map((t) => `<a href="${t.href}">用語「${esc(t.term)}」</a>`),
@@ -196,15 +393,15 @@ const data = questions.map((q) => ({
 
     function finish() {
       const done = order;
-      const right = done.filter((i) => answers[i] === items[i].answer).length;
+      const right = done.filter((i) => answers[i] === true).length;
       $('[data-score]').innerHTML = `<span class="big">${right}</span> ／ ${done.length}問 正解`;
       $('[data-review]').innerHTML = done
         .map((i) => {
-          const ok = answers[i] === items[i].answer;
+          const ok = answers[i] === true;
           return `<li><span class="badge ${ok ? 'ok' : 'ng'}">${ok ? '正解' : '不正解'}</span><span>${esc(items[i].q)}</span></li>`;
         })
         .join('');
-      const wrong = done.filter((i) => answers[i] !== items[i].answer);
+      const wrong = done.filter((i) => answers[i] !== true);
       retryWrong.hidden = wrong.length === 0;
       retryWrong.onclick = () => start(wrong);
       app.hidden = true;
@@ -254,6 +451,42 @@ const data = questions.map((q) => ({
   .choices :global(.choice.is-wrong .kana) { color: var(--ng); }
 
   .err { margin: 12px 0 0; color: var(--ng); font-size: 14px; font-weight: 700; }
+
+  /* プログラム（問題にそえるもの・並べかえ・選択肢） */
+  .qhead .nt { display: inline-flex; flex: none; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
+  .qhead .nt-b { padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .qhead .nt-b[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .quiz :global(.qcode), .olines { margin: 16px 0 0; padding: 6px 0; list-style: none; border-radius: var(--r); background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 16px; }
+  .quiz :global(.qcode li), .olines :global(.ol) { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px 0 6px; }
+  .quiz :global(.qcode[hidden]), .order[hidden], .choices[hidden], .ran[hidden] { display: none; }
+  .quiz :global(.cno) { flex: none; width: 3em; color: #7d8ca3; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+  .quiz :global(.py .cno) { width: 1.8em; }
+  .quiz :global(code.cl) { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; white-space: pre-wrap; word-break: break-all; }
+  .quiz :global(.qcode .c-fn), .olines :global(.c-fn) { color: #9cc8f0; }
+  .quiz :global(.qcode .c-str), .olines :global(.c-str) { color: #ffc994; }
+  .quiz :global(.qcode .c-var), .olines :global(.c-var) { color: #ffe08a; }
+  .quiz :global(.qcode .c-num), .olines :global(.c-num) { color: #b8f0c8; }
+  .quiz :global(.qcode .c-op), .olines :global(.c-op) { color: #f0b8e0; }
+  .choices :global(.ctext code.cl) { padding: 2px 8px; border-radius: 4px; background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
+  .choices :global(.ctext .c-var) { color: #ffe08a; }
+  .choices :global(.ctext .c-num) { color: #b8f0c8; }
+  .choices :global(.ctext .c-op) { color: #f0b8e0; }
+  .order-help { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  .olines { margin-top: 8px; }
+  .olines :global(.ol) { position: relative; min-height: 46px; border-left: 4px solid transparent; cursor: grab; user-select: none; }
+  .olines :global(.ol + .ol) { border-top: 1px solid #1c2a42; }
+  .olines :global(.og) { flex: none; width: 18px; color: #6f7f98; text-align: center; touch-action: none; }
+  .olines :global(.ob) { display: flex; flex: none; gap: 4px; }
+  .olines :global(.obb) { width: 32px; height: 32px; padding: 0; border: 1px solid #2c3b57; border-radius: 4px; background: #16243a; color: #c9d4e6; font-size: 12px; cursor: pointer; }
+  .olines :global(.obb:hover:not(:disabled)) { border-color: #9cc8f0; color: #fff; }
+  .olines :global(.obb:disabled) { opacity: 0.3; cursor: default; }
+  .olines :global(.ol.dragging) { z-index: 2; background: #22314d; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
+  .ran { margin: 8px 0 10px; }
+  .ran :global(.ran-h) { margin: 8px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .ran :global(.ran-out) { margin: 0; padding: 6px 12px; list-style: none; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .ran :global(.ran-err) { margin: 4px 0 0; color: var(--ng); font-size: 14px; font-weight: 700; }
+  .ran :global(.qcode) { margin-top: 0; font-size: 15px; }
+  .static-code { padding: 8px 12px; border-radius: var(--r-sm); background: var(--bg-alt); font-size: 14px; }
 
   .result { margin-top: 20px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-alt); }
   .result:focus { outline: none; }

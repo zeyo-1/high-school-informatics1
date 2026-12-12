@@ -36,6 +36,7 @@
 |---|---|---|
 | (2) コミュニケーションと情報デザイン | 音のデジタル化 | `public/labs/digitization-of-sound/` |
 | (3) コンピュータとプログラミング | 論理回路 | `public/labs/logic-circuits/` |
+| | プログラムを1行ずつ動かす | `src/pages/labs/program-line-by-line/`（このサイトで作った教材） |
 | | きちゅう 1億分の1 | `public/labs/life-on-planet-kichu/` |
 | (4) 情報通信ネットワークとデータの活用 | パケットの旅 | `public/labs/rules-for-internet-communication/` |
 | | TCP と UDP | `public/labs/tcp-and-udp/` |
@@ -45,6 +46,11 @@
 | | ドーナツ屋さんの裏側 | `public/labs/the-truth-about-donut-shops/` |
 
 各教材は1つのフォルダにまとまっていて、`index.html` をブラウザで開くだけでも動きます。教材のURLは `/labs/<フォルダ名>/` です。
+
+「プログラムを1行ずつ動かす」のような、コードエディタを使う教材を作るときの決まり：
+
+- エディタとコンソールは、本物のエディタに忠実にする（コンソールには出力と英語のエラーだけ、ステータスバーは本物と同じ項目）。説明は、エディタの外（右の解説など）に出す
+- 行の並べかえ：「プログラムの基本」では、各行の ⠿・▲・▼・× と「＋ 行を足す」を使う。次の内容からは、PC では行番号をドラッグして並べかえ、スマホでは今と同じ部品を使う
 
 ---
 
@@ -67,11 +73,12 @@
 │   ├── components/                ページの部品（用語集とカード、クイズ、教材の紹介など）
 │   ├── layouts/Base.astro         全ページ共通の枠（ヘッダー・フッター）
 │   ├── lib/                       サイト名・データの読み込みとチェック・ドット絵・サムネイル
-│   ├── scripts/escape.ts          謎解き（脱出ゲーム型）のしくみ
+│   ├── scripts/                   謎解き（escape.ts・battle.ts）と、プログラムを動かすしくみ（proglang.ts・codelab.ts）
 │   └── styles/global.css          共通の色・文字
 └── tools/
     ├── check-site.mjs             ビルドしたサイトの点検（リンク切れ・外部読み込みなど）
     ├── kichu/                     きちゅうのバランス確認・フォント作成スクリプト
+    ├── preview/make_preview.py    試作ページ（Claude のアーティファクトで見せるプレビュー）を dist から作る
     └── redirect/                  前のURLから移動させるページを作るスクリプト
 ```
 
@@ -126,6 +133,24 @@ questions:
     lab: rules-for-internet-communication               # 関係する教材（なくてもよい）
 ```
 
+プログラミングの問題では、プログラムをそえたり、行を並べかえる問題にしたりできます。プログラムは共通テスト用プログラム表記で書くと、画面の「Python」で Python の書き方に切りかわります（`表示する` ↔ `print`、`÷` ↔ `//`）。
+
+```yaml
+  - q: 次のプログラムを実行すると、表示される数はどれ？
+    topic: プログラミングの基本
+    code: [x = 4, x = x + 2, 表示する(x)]   # 問題にそえるプログラム（1行ずつ）
+    choices: ['6', '4', '2']
+    answer: '6'
+    explain: …
+  - q: 表示が 14 になるように、プログラムの行を並べかえよう
+    topic: プログラミングの基本
+    type: order                               # 行を並べかえる問題（choices・answer はいらない）
+    lines: [x = 4, x = x * 3, x = x + 2, 表示する(x)]   # 正しい順の行。はじめはまぜて出す
+    explain: …
+```
+
+並べかえの問題は、並べた順にプログラムを実行して、表示が `lines` の順で実行したとき（または `expect` に書いた表示）と同じなら正解にします。答えが1つに決まらない並べ方（入れかえても同じ結果になる行）も正解になります。選択肢もプログラムとして見せたいときは `codeChoices: true` を書きます。
+
 ### 謎解き（クエスト）
 
 `src/content/quests/<ファイル名>.yaml` に書きます。ファイル名が遊ぶページの URL になります。
@@ -170,6 +195,10 @@ questions:
 | `oldUrl` | 前に公開していたURL | |
 
 新しい教材を足すときは、`public/labs/<フォルダ名>/index.html` に教材を置き、`src/content/labs/<フォルダ名>.yaml` に紹介を書きます（フォルダ名は英小文字とハイフン）。どちらかが足りないと、公開前の点検で止まります。
+このサイトの部品を使って作る教材は、`public/labs/` のかわりに `src/pages/labs/<フォルダ名>/index.astro` に置きます（例：プログラムを1行ずつ動かす）。
+
+「プログラムを1行ずつ動かす」のプログラムを読んで動かすしくみは `src/scripts/proglang.ts` にあり、クイズのプログラムの問題でも使っています。
+代入・表示する（print）・計算（+ - * / ÷ // % とかっこ）・文字列を、共通テスト用プログラム表記と Python の両方の書き方で読みます。エラーには、Python で同じことをしたときのエラー表示（`NameError: name 'x' is not defined` など）もつけていて、教材のコンソールに Traceback の形で出します。STEP とミッションは `src/scripts/codelab.ts` の `STEPS` に書いてあります。
 
 ### きちゅうの世界を変える
 

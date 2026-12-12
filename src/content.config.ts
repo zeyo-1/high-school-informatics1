@@ -84,14 +84,25 @@ const quizzes = defineCollection({
           .object({
             q: z.string(),
             topic: z.string(), // units.yaml の topics の name のどれか（細かい分野）
-            choices: z.array(z.string()).min(2).max(6),
-            answer: z.string(),
+            // choice：選択肢から選ぶ（ふつう）　order：プログラムの行を並べかえる
+            type: z.enum(['choice', 'order']).default('choice'),
+            // 問題にそえるプログラム（共通テスト用プログラム表記で書く。Python の書き方は自動で作る）
+            code: z.array(z.string()).optional(),
+            codeChoices: z.boolean().default(false), // 選択肢もプログラムとして見せる（書き方の切りかえで変わる）
+            choices: z.array(z.string()).min(2).max(6).optional(),
+            answer: z.string().optional(),
+            // 並べかえ（type: order）：正しい順のプログラム。並べた順に実行して、表示が expect（省略すると lines の順で実行した表示）と同じなら正解
+            lines: z.array(z.string()).min(2).optional(),
+            expect: z.array(z.string()).optional(),
             explain: z.string(),
             terms: z.array(z.string()).default([]),
             lab: z.string().optional(),
           })
-          .refine((x) => x.choices.includes(x.answer), {
-            message: 'answer（正解）が choices（選択肢）の中にありません。同じ文字で書いてください',
+          .superRefine((x, ctx) => {
+            if (x.type === 'choice') {
+              if (!x.choices || x.answer === undefined) ctx.addIssue({ code: 'custom', message: '選ぶ問題には choices（選択肢）と answer（正解）を書いてください' });
+              else if (!x.choices.includes(x.answer)) ctx.addIssue({ code: 'custom', message: 'answer（正解）が choices（選択肢）の中にありません。同じ文字で書いてください' });
+            } else if (!x.lines) ctx.addIssue({ code: 'custom', message: '並べかえの問題（type: order）には lines（正しい順のプログラム）を書いてください' });
           }),
       )
       .min(1),
