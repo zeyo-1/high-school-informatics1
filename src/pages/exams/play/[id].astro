@@ -1,0 +1,48 @@
+---
+// 共通テスト演習：大問を解くページ（例：/exams/play/ranking-program/）
+import Base from '../../../layouts/Base.astro';
+import ExamPlayer from '../../../components/ExamPlayer.astro';
+import { getCatalog, topicHref, href, modeHref } from '../../../lib/catalog';
+
+export async function getStaticPaths() {
+  const { exams } = await getCatalog();
+  return exams.map((e) => ({ params: { id: e.id } }));
+}
+
+const { exams, topicsOf, termHrefOf, units } = await getCatalog();
+const exam = exams.find((e) => e.id === Astro.params.id)!;
+const topic = topicsOf(exam.unit).find((t) => t.name === exam.topic)!;
+const unit = units.find((u) => u.no === exam.unit)!;
+const back = topicHref('exams', exam.unit, topic.slug);
+// 解説の下に出す、用語のページへのリンク
+const termLinks = Object.fromEntries(
+  [...new Set(exam.sections.flatMap((s) => s.blanks.flatMap((b) => b.terms)))].map((t) => [t, termHrefOf(exam.unit, t)]),
+);
+const more = [
+  ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', exam.unit, topic.slug) }] : []),
+  { label: `用語を学ぶ「${topic.name}」`, href: topicHref('terms', exam.unit, topic.slug) },
+];
+---
+
+<Base title={`${exam.title}（共通テスト演習 第${exam.part}問の形）`} description={`共通テスト演習：${exam.summary}`} current="exams">
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li><a href={modeHref('exams')}>共通テスト演習</a></li>
+        <li><a href={modeHref('exams', exam.unit)}>分野 ({exam.unit})</a></li>
+        <li><a href={back}>{topic.name}</a></li>
+      </ol>
+      <p class="kind">第{exam.part}問の形 ・ ({unit.no}) {unit.name}</p>
+      <h1 class="page-title phrase">{exam.title}</h1>
+    </div>
+  </header>
+  <div class="wrap">
+    <ExamPlayer exam={exam} termLinks={termLinks} back={back} more={more} />
+  </div>
+</Base>
+
+<style>
+  .kind { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .page-title { margin: 2px 0 0; }
+</style>

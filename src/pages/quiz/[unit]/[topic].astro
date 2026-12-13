@@ -22,7 +22,7 @@ const questions = topic.questions;
 // 解き終わったあとに出す「同じ細かい分野の、ほかの学び方」
 const more = [
   ...(topic.terms.length ? [{ label: `「${topic.name}」の用語を見る`, href: topicHref('terms', no, slug) }] : []),
-  ...(topic.labs.length ? [{ label: `「${topic.name}」をさわって学ぶ`, href: topicHref('labs', no, slug) }] : []),
+  ...(topic.labs.length ? [{ label: `「${topic.name}」のしくみを学ぶ`, href: topicHref('labs', no, slug) }] : []),
 ];
 ---
 

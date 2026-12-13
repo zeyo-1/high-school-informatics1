@@ -4,7 +4,7 @@
 //   - 項目ごとに版（etag）があり、読んだあとにほかの端末が書いていたら、書かずに今の項目を返す
 //   - 「通信できない状態にする」と、つながらないときと同じエラーになる（送れていない記録の表示を確かめる）
 import { OfflineError, type Auth, type PutResult, type Store } from './ports';
-import { addAttempt, addChapter, addClear, addMission, emptyItem, isItem, type Item, type User, type ValidIds } from './core';
+import { addAttempt, addChapter, addClear, addExam, addMission, emptyItem, isItem, type Item, type User, type ValidIds } from './core';
 
 export const TEST_USERS: User[] = [
   { id: 'test-s1', name: 'テスト生徒1', role: 'student', grade: 1, cls: 1, num: 1 },
@@ -134,7 +134,7 @@ export function devPromote() {
 export function devResetAll() {
   set(SERVER, null);
   set('sawatte.carry.v1', null);
-  set('sawatte.notice.v1', null);
+  set('sawatte.notice.v2', null);
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith('sawatte.rec.')) localStorage.removeItem(k);
   } catch {}
@@ -184,6 +184,15 @@ export function devSeed(valid: ValidIds) {
     }
     for (const [lab, ms] of Object.entries(valid.lab))
       ms.slice(0, uid === 'test-s2' || uid === 'test-s4' ? ms.length - 2 : 3).forEach((m, i) => addMission(item('lab', lab), m, at(3 + Math.floor(i / 4))));
+    // 共通テスト演習：大問ごとに1〜2回（2回目のほうが少しよい）
+    for (const [exam, marks] of Object.entries(valid.exam ?? {})) {
+      const n = uid === 'test-s3' ? 1 : 2;
+      for (let k = 0; k < n; k++) {
+        const ans: Record<string, { ok: boolean; a: string }> = {};
+        for (const m of marks) ans[m] = { ok: rnd() < from + (to - from) * (k / 2) + 0.05, a: '（見本）' };
+        addExam(item('exam', exam), { at: at(5 + k * 4), sec: Math.round(600 + rnd() * 600 - k * 120), ans });
+      }
+    }
     for (const it of Object.values(mine)) it.etag = String(++s.seq);
     s.items[uid] = mine;
   }

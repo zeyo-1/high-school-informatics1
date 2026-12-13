@@ -2,18 +2,18 @@
 // 学び方ごとの「分野を選ぶ」ページ（/terms/ /quiz/ /labs/）
 import Base from '../layouts/Base.astro';
 import FieldAccordion from './FieldAccordion.astro';
-import { href, modeOf, type ModeKey } from '../lib/catalog';
+import { href, modeOf, type TopicModeKey } from '../lib/catalog';
 
 interface Props {
-  mode: ModeKey;
+  mode: TopicModeKey;
 }
 const { mode } = Astro.props;
 const m = modeOf(mode);
-const what = { terms: '主な用語', quiz: '出てくる用語', labs: '教材', nazo: '謎解きの名前' }[mode];
-const page = { terms: '用語の学習ページ', quiz: 'クイズ', labs: '教材の一覧', nazo: '謎解きの一覧' }[mode];
+const what = { terms: '主な用語', quiz: '出てくる用語', labs: '教材', nazo: '謎解きの名前', exams: '大問の名前' }[mode];
+const page = { terms: '用語の学習ページ', quiz: 'クイズ', labs: '教材の一覧', nazo: '謎解きの一覧', exams: '大問の一覧' }[mode];
 ---
 
-<Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の4つの分野から選べます。`} current={mode}>
+<Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の分野から選べます。`} current={mode}>
   <header class="page-head">
     <div class="wrap">
       <ol class="crumb">

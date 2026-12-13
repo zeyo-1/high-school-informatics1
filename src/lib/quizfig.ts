@@ -72,7 +72,9 @@ function table(t: Extract<QuizFig, { table: unknown }>['table'], where: string) 
 function box(b: Extract<QuizFig, { box: unknown }>['box'], where: string) {
   const ax = b.axis;
   checkAxis(ax, where, b.groups.flatMap((g) => g.data));
-  const W = 480, L = 64, R = 20, T = 12, ROW = 58;
+  // 左の見出しの幅は、いちばん長いグループ名に合わせる（全角1文字およそ16）
+  const W = 480, R = 20, T = 12, ROW = 58;
+  const L = Math.max(64, 16 * Math.max(...b.groups.map((g) => [...g.name].length)) + 20);
   const H = T + ROW * b.groups.length + 52;
   const sx = (v: number) => L + ((v - ax.min) / (ax.max - ax.min)) * (W - L - R);
   const bottom = T + ROW * b.groups.length;

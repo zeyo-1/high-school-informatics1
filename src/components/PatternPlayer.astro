@@ -1,0 +1,527 @@
+---
+// パターンを学ぶ：1セット5問を解く画面。問題はブラウザの中で解くたびに作る（どこにも送らない）
+import { SET_SIZE, type PatternId } from '../lib/patterns';
+
+interface Props {
+  id: PatternId;
+  back: string;
+  /** このパターンを使う共通テスト演習の大問 */
+  exams: { title: string; part: number; href: string }[];
+}
+const { id, back, exams } = Astro.props;
+---
+
+<div class="pp" data-pattern={id} data-size={SET_SIZE}>
+  <div class="pp-top">
+    <ol class="dots" aria-hidden="true">
+      {Array.from({ length: SET_SIZE }, (_, i) => <li data-dot={i} />)}
+    </ol>
+    <p class="count" data-count></p>
+  </div>
+
+  <section class="prob" data-prob aria-live="polite"></section>
+
+  <div class="acts" data-acts>
+    <button type="button" class="btn" data-check>答え合わせ</button>
+    <button type="button" class="btn" data-next hidden>次の問題</button>
+  </div>
+
+  <section class="end" data-end hidden aria-labelledby="end-h">
+    <h2 id="end-h" class="end-h"><b data-score></b>／{SET_SIZE}問 正解</h2>
+    <ol class="end-list" data-endlist></ol>
+    <div class="end-acts">
+      <button type="button" class="btn" data-again>もう1セット（数値が変わります）</button>
+      <a class="btn sub" href={back}>パターンの一覧へ</a>
+    </div>
+    {
+      exams.length > 0 && (
+        <div class="end-more">
+          <p class="end-more-h">共通テスト演習で使ってみる</p>
+          <ul>
+            {exams.map((e) => (
+              <li>
+                <a href={e.href}>
+                  第{e.part}問の形「{e.title}」
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    }
+  </section>
+</div>
+
+<script>
+  import { makeRng, normalize, type Problem, type Block, type Trap } from '../scripts/patterns/types';
+  import { makeTrace } from '../scripts/patterns/trace';
+  import { makeNumbers } from '../scripts/patterns/numbers';
+  import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
+
+  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers };
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-pattern]')) {
+    const make = MAKERS[root.dataset.pattern!];
+    const size = Number(root.dataset.size);
+    const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+    const probEl = $('[data-prob]');
+    const checkBtn = $<HTMLButtonElement>('[data-check]');
+    const nextBtn = $<HTMLButtonElement>('[data-next]');
+    const acts = $('[data-acts]');
+    const endEl = $('[data-end]');
+    const dots = [...root.querySelectorAll<HTMLElement>('[data-dot]')];
+    let nt: Nt = loadNt();
+
+    let set: Problem[] = [];
+    let results: boolean[] = [];
+    let cur = 0;
+    let answers: string[] = []; // 書くマスの答え（data-i の順）
+    let traps: (Trap[] | undefined)[] = []; // そのマスの、よくあるまちがいの値
+    let where: string[] = []; // そのマスの場所（例：3回目の goukei）
+    let bitTraps: { bits: string; msg: string }[][] = []; // ビットの並びの、よくあるまちがい
+
+    function newSet() {
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      const r = makeRng(seed);
+      set = Array.from({ length: size }, (_, level) => make(level, r));
+      results = [];
+      cur = 0;
+      endEl.hidden = true;
+      acts.hidden = false;
+      show();
+    }
+
+    // ---- 1問を画面に出す ----
+    function blockHtml(b: Block): string {
+      const ask = (ans: string, label: string, hex = false, tr?: Trap[]) => {
+        const i = answers.push(ans) - 1;
+        traps[i] = tr;
+        where[i] = label;
+        return `<input class="in" data-i="${i}" type="text" ${hex ? 'inputmode="text" autocapitalize="characters"' : 'inputmode="numeric"'} autocomplete="off" spellcheck="false" aria-label="${esc(label)}">`;
+      };
+      if (b.t === 'table') {
+        const head = `<tr><th scope="col">${esc(b.head)}</th>${b.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr>`;
+        const body = b.rows
+          .map((r) => {
+            // 「最初のまちがいは〇〇」の〇〇（例：2行目の ichi、3回目の goukei）
+            const rowName = r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : r.label;
+            const cells = r.cells
+              .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${b.cols[j]}`, false, c.traps)}</td>`))
+              .join('');
+            const why = r.why ? `<tr class="why" hidden><td colspan="${b.cols.length + 1}"><span class="trap-msg"></span><span class="calc">${esc(r.why)}</span></td></tr>` : '';
+            return `<tr class="${r.show ? 'show' : ''}" data-row><th scope="row"><span class="rm" aria-hidden="true"></span>${esc(r.label)}</th>${cells}</tr>${why}`;
+          })
+          .join('');
+        return `<div class="tw"><table class="tt"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+      }
+      if (b.t === 'bits') {
+        const n = b.rows[0].bits.length;
+        const gap = (k: number) => (b.group && k % b.group === b.group - 1 && k < n - 1 ? ' gap' : '');
+        const w = b.weights ? `<div class="brow wrow"><span class="bl"></span>${b.weights.map((x, k) => `<span class="bw${gap(k)}">${x}</span>`).join('')}<span class="bd"></span></div>` : '';
+        const rows = b.rows
+          .map((r) => {
+            const bits = r.bits
+              .map((c, k) => {
+                if (c.given) return `<span class="bit given${gap(k)}">${c.ans}</span>`;
+                const i = answers.push(c.ans) - 1;
+                where[i] = `「${r.label}」のビット`;
+                return `<button type="button" class="bit${gap(k)}" data-i="${i}" data-bit aria-pressed="false" aria-label="${esc(r.label)}の${k + 1}けためのビット">0</button>`;
+              })
+              .join('');
+            const bt = r.traps?.length ? ` data-bt="${bitTraps.push(r.traps) - 1}"` : '';
+            const row = `<div class="brow" ${r.back ? 'data-back' : ''}${bt}><span class="bl">${esc(r.label)}</span>${bits}<span class="bd">${r.dec ? `＝ ${esc(r.dec)}` : ''}</span></div>`;
+            // 10進数→2進数：各ビットを決めたあとの「のこり」
+            const rest = r.back && b.rest ? `<div class="brow rest" hidden><span class="bl">のこり</span>${b.rest.map((x, k) => `<span class="bw${gap(k)}">${x}</span>`).join('')}<span class="bd"></span></div>` : '';
+            return row + rest;
+          })
+          .join('');
+        // 内訳とまちがいの一言の入れ物（内訳がなくても、一言を出せるように置いておく）
+        const noteBox = b.note || b.rows.some((r) => r.traps?.length) ? `<p class="why bnote" hidden><span class="trap-msg"></span><span class="calc">${esc(b.note ?? '')}</span></p>` : '';
+        return `<div class="bits">${w}${rows}${noteBox}</div>`;
+      }
+      return `<ol class="steps">${b.steps
+        .map(
+          (s) =>
+            `<li class="step"><span class="s-l"><span class="rm" aria-hidden="true"></span>${esc(s.label)}</span><span class="s-row">${s.expr ? `<span class="s-e">${esc(s.expr)}</span><span class="s-eq">${esc(s.eq ?? '＝')}</span>` : ''}${ask(s.cell.ans, `「${s.label}」`, s.hex, s.cell.traps)}${s.unit ? `<span class="s-u">${esc(s.unit)}</span>` : ''}</span>${s.why ? `<span class="why" hidden><span class="trap-msg"></span><span class="calc">${esc(s.why)}</span></span>` : ''}</li>`,
+        )
+        .join('')}</ol>`;
+    }
+
+    function codeHtml(lines: string[]) {
+      const shown = lines.map((l) => convertLine(l, 'jp', nt));
+      return `<div class="code"><div class="code-bar"><span class="code-h">プログラム</span><span class="nt" role="group" aria-label="プログラムの書き方"><button type="button" class="nt-b" data-nt="jp" aria-pressed="${nt === 'jp'}">共通テスト用</button><button type="button" class="nt-b" data-nt="py" aria-pressed="${nt === 'py'}">Python</button></span></div><ol class="lines ${nt}">${shown
+        .map((l, i) => `<li><span class="cno">${String(i + 1).padStart(2, '0')}</span><code class="cl">${highlight(l, nt, esc)}</code></li>`)
+        .join('')}</ol></div>`;
+    }
+
+    function show() {
+      const p = set[cur];
+      answers = [];
+      traps = [];
+      where = [];
+      bitTraps = [];
+      const facts = p.facts?.length ? `<dl class="facts">${p.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>` : '';
+      probEl.innerHTML = `<p class="kind">${esc(p.kind)}</p><p class="prompt">${esc(p.prompt)}</p>${p.code ? codeHtml(p.code) : ''}${facts}${p.blocks.map(blockHtml).join('')}<div class="after" data-after hidden><p class="verdict" data-verdict></p><div class="method"><p class="method-h">考え方</p><p class="method-b">${esc(p.method)}</p></div></div>`;
+      $('[data-count]').textContent = `${cur + 1}／${size}`;
+      dots.forEach((d, i) => {
+        d.className = i < results.length ? (results[i] ? 'ok' : 'ng') : i === cur ? 'cur' : '';
+      });
+      checkBtn.hidden = false;
+      nextBtn.hidden = true;
+      nextBtn.textContent = cur === size - 1 ? '結果を見る' : '次の問題';
+      root.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      probEl.querySelector<HTMLElement>('.in, [data-bit]')?.focus({ preventScroll: true });
+    }
+
+    // ビットを押すと 0 と 1 が切りかわる
+    probEl.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const bit = t.closest<HTMLButtonElement>('[data-bit]');
+      if (bit && !bit.disabled) {
+        const on = bit.getAttribute('aria-pressed') !== 'true';
+        bit.setAttribute('aria-pressed', String(on));
+        bit.textContent = on ? '1' : '0';
+      }
+      const ntb = t.closest<HTMLButtonElement>('[data-nt]');
+      if (ntb) {
+        nt = ntb.dataset.nt as Nt;
+        saveNt(nt);
+        const code = probEl.querySelector('.code');
+        if (code && set[cur].code) code.outerHTML = codeHtml(set[cur].code!);
+      }
+    });
+    // Enter で次のマスへ（最後のマスなら答え合わせ）
+    probEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || !(e.target as HTMLElement).matches('.in')) return;
+      e.preventDefault();
+      const ins = [...probEl.querySelectorAll<HTMLInputElement>('.in')];
+      const k = ins.indexOf(e.target as HTMLInputElement);
+      if (k < ins.length - 1) ins[k + 1].focus();
+      else checkBtn.click();
+    });
+
+    // ---- 答え合わせ ----
+    // まちがいの一言を、その行・段の解説の先頭に入れる（同じ一言は1回だけ）
+    const addTrap = (box: Element | null | undefined, msg: string) => {
+      const t = box?.querySelector('.trap-msg');
+      if (!t || [...t.children].some((x) => x.textContent === msg)) return;
+      t.insertAdjacentHTML('beforeend', `<b>${esc(msg)}</b>`);
+    };
+    checkBtn.addEventListener('click', () => {
+      const valueOf = (el: HTMLElement) => (el.matches('[data-bit]') ? el.textContent! : (el as HTMLInputElement).value);
+      const els = [...probEl.querySelectorAll<HTMLElement>('[data-i]')];
+      let okCount = 0;
+      let firstNg = '';
+      for (const el of els) {
+        const i = Number(el.dataset.i);
+        const ans = answers[i];
+        const v = normalize(valueOf(el));
+        const ok = v === normalize(ans);
+        if (ok) okCount++;
+        else if (!firstNg) firstNg = where[i];
+        el.classList.add(ok ? 'ok' : 'ng');
+        (el as HTMLInputElement).disabled = true;
+        if (ok) continue;
+        // まちがえたマスには、枠の中に正しい答えを赤で書く（自分の答えは小さく線で消して残す）
+        const mine = valueOf(el).trim();
+        const mark = `${mine ? `<s class="mine">${esc(mine)}</s>` : ''}<span class="red">${esc(ans)}</span>`;
+        const label = `${where[i]}：あなたの答え ${mine || '（空らん）'}、正しくは ${ans}`;
+        if (el.matches('[data-bit]')) {
+          el.innerHTML = mark;
+          el.setAttribute('aria-label', label);
+          continue;
+        }
+        // よくあるまちがいの値なら、その一言を出す
+        const hit = v ? traps[i]?.find((t) => normalize(t.v) === v) : undefined;
+        if (hit) addTrap(el.closest('tr')?.nextElementSibling ?? el.closest('.step'), hit.msg);
+        const box = document.createElement('span');
+        box.className = 'in ng done';
+        box.dataset.i = el.dataset.i;
+        box.setAttribute('role', 'img');
+        box.setAttribute('aria-label', label);
+        box.innerHTML = mark;
+        el.replaceWith(box);
+      }
+      const all = okCount === els.length;
+      // 表：すべての行に計算を出す。行の名前に ○・×。最初にずれた行を囲む
+      let first = true;
+      for (const tr of probEl.querySelectorAll<HTMLElement>('[data-row]')) {
+        const has = tr.querySelector('[data-i]');
+        const bad = !!tr.querySelector('.ng');
+        const why = tr.nextElementSibling as HTMLElement | null;
+        if (why?.classList.contains('why')) {
+          why.hidden = false;
+          why.classList.add(bad ? 'is-ng' : 'is-ok');
+        }
+        if (has) {
+          tr.classList.add(bad ? 'bad' : 'good');
+          tr.querySelector('.rm')!.textContent = bad ? '×' : '○';
+        }
+        if (bad && first) {
+          tr.classList.add('first');
+          first = false;
+        }
+      }
+      // ビット：書いたビットを10進数に直して見せる。のこり・内訳を出す
+      for (const row of probEl.querySelectorAll<HTMLElement>('[data-back]')) {
+        const bits = [...row.querySelectorAll<HTMLElement>('[data-bit]')].map((b) => (b.getAttribute('aria-pressed') === 'true' ? '1' : '0')).join('');
+        const bad = !!row.querySelector('.ng');
+        row.querySelector('.bd')!.innerHTML = `<span class="${bad ? 'back ng-t' : 'back'}">＝ ${parseInt(bits, 2)}</span>`;
+        const box = row.parentElement!;
+        box.querySelector<HTMLElement>('.rest')?.removeAttribute('hidden');
+        const note = box.querySelector<HTMLElement>('.bnote');
+        const hit = bad && row.dataset.bt ? bitTraps[Number(row.dataset.bt)].find((t) => t.bits === bits) : undefined;
+        if (hit) addTrap(note, hit.msg);
+        if (note && note.textContent!.trim()) {
+          note.hidden = false;
+          note.classList.add(bad ? 'is-ng' : 'is-ok');
+        }
+      }
+      // 計算の段：すべての段に計算を出す
+      for (const st of probEl.querySelectorAll<HTMLElement>('.step')) {
+        const bad = !!st.querySelector('.ng');
+        st.classList.add(bad ? 'bad' : 'good');
+        st.querySelector('.rm')!.textContent = bad ? '×' : '○';
+        const why = st.querySelector<HTMLElement>('.why');
+        if (why) {
+          why.hidden = false;
+          why.classList.add(bad ? 'is-ng' : 'is-ok');
+        }
+      }
+
+      results[cur] = all;
+      const after = $('[data-after]');
+      after.hidden = false;
+      const v = $('[data-verdict]');
+      v.className = `verdict ${all ? 'is-ok' : 'is-ng'}`;
+      v.innerHTML = all
+        ? `<span class="v-m">○</span>正解（${els.length}か所 すべて）`
+        : `<span class="v-m">×</span>${els.length}か所中 ${okCount}か所 正解<span class="v-where">最初のまちがいは${esc(firstNg)}。赤いところの説明を読んで、考え方と見くらべよう。</span>`;
+      dots[cur].className = all ? 'ok' : 'ng';
+      checkBtn.hidden = true;
+      nextBtn.hidden = false;
+      nextBtn.focus({ preventScroll: true });
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (cur < size - 1) {
+        cur++;
+        show();
+        return;
+      }
+      // 結果
+      probEl.innerHTML = '';
+      acts.hidden = true;
+      $('[data-count]').textContent = '';
+      $('[data-score]').textContent = String(results.filter(Boolean).length);
+      $('[data-endlist]').innerHTML = set.map((p, i) => `<li class="${results[i] ? 'ok' : 'ng'}"><span class="m">${results[i] ? '○' : '×'}</span>${i + 1}. ${esc(p.kind)}</li>`).join('');
+      endEl.hidden = false;
+      root.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+    $('[data-again]').addEventListener('click', newSet);
+
+    newSet();
+  }
+</script>
+
+<style>
+  .pp { scroll-margin-top: 16px; }
+  /* ボタンの display より hidden を優先する */
+  .pp [hidden],
+  .pp :global([hidden]) { display: none !important; }
+  .pp-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .dots { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .dots li { width: 28px; height: 8px; border-radius: 4px; background: var(--line); }
+  .dots li:global(.cur) { background: var(--accent); }
+  .dots li:global(.ok) { background: var(--ok); }
+  .dots li:global(.ng) { background: var(--ng); }
+  .count { margin: 0; font-size: 14px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .prob :global(.kind) { display: inline-block; margin: 0 0 8px; padding: 2px 10px; border-radius: 999px; background: var(--accent-tint); color: var(--accent); font-size: 13px; font-weight: 700; }
+  .prob :global(.prompt) { margin: 0 0 14px; font-size: 17px; font-weight: 700; line-height: 1.7; }
+
+  /* プログラム（共通テスト演習と同じ見た目） */
+  .prob :global(.code) { margin: 0 0 18px; max-width: 640px; }
+  .prob :global(.code-bar) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .prob :global(.code-h) { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .prob :global(.nt) { display: inline-flex; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
+  .prob :global(.nt-b) { padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .prob :global(.nt-b[aria-pressed='true']) { background: var(--ink); color: #fff; }
+  .prob :global(.lines) { margin: 0; padding: 6px 0; list-style: none; border-radius: var(--r); background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; overflow-x: auto; }
+  .prob :global(.lines li) { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 6px; }
+  .prob :global(.cno) { flex: none; width: 2.4em; color: #7d8ca3; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+  .prob :global(code.cl) { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; white-space: pre-wrap; }
+  .prob :global(.c-fn) { color: #9cc8f0; }
+  .prob :global(.c-str) { color: #ffc994; }
+  .prob :global(.c-var) { color: #ffe08a; }
+  .prob :global(.c-num) { color: #b8f0c8; }
+  .prob :global(.c-op) { color: #f0b8e0; }
+  .prob :global(.c-kw) { color: #c4a7ff; }
+  .prob :global(.c-blk) { color: #5d6b82; }
+
+  /* 問題の条件 */
+  .prob :global(.facts) { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
+  .prob :global(.facts div) { padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); }
+  .prob :global(.facts dt) { font-size: 12px; color: var(--muted); }
+  .prob :global(.facts dd) { margin: 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* 書くマス */
+  .prob :global(.in) {
+    width: 4.6em;
+    padding: 6px 6px;
+    border: 2px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .prob :global(.in:focus) { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+  .prob :global(.in.ok) { border-color: var(--ok); background: var(--ok-tint); }
+  .prob :global(.in.ng) { border-color: var(--ng); background: var(--ng-tint); color: var(--ng); text-decoration: line-through; }
+  .prob :global(.in:disabled) { opacity: 1; -webkit-text-fill-color: currentColor; }
+  /* まちがえたマス：枠の中に、自分の答え（小さく線で消す）と正しい答え（赤） */
+  .prob :global(span.in.done) {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-width: 4.6em;
+    min-height: 44px;
+    width: auto;
+    padding: 2px 8px;
+    vertical-align: middle;
+    line-height: 1.15;
+    text-decoration: none;
+  }
+  .prob :global(.in.done .mine),
+  .prob :global(.bit.ng .mine) { color: var(--muted); font-size: 12px; font-weight: 400; text-decoration-color: var(--ng); text-decoration-thickness: 1px; }
+  /* 1けたの 0 に線を引くと θ に見えるので、ビットは線を引かずに小さく灰色で残す */
+  .prob :global(.bit.ng .mine) { text-decoration: none; }
+  .prob :global(.in.done .red),
+  .prob :global(.bit.ng .red) { color: var(--ng); font-weight: 700; }
+  .prob :global(.step span.in.done) { min-width: 8.5em; align-items: flex-end; }
+  .prob :global(.why) { color: var(--ink-2); font-size: 14px; }
+
+  /* 表 */
+  .prob :global(.tw) { overflow-x: auto; margin: 0 0 6px; }
+  .prob :global(.tt) { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .prob :global(.tt th),
+  .prob :global(.tt td) { padding: 6px 10px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+  .prob :global(.tt thead th) { background: var(--bg-alt); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
+  .prob :global(.tt tbody th) { background: var(--bg-alt); font-size: 14px; font-weight: 700; color: var(--muted); }
+  .prob :global(.tt td.no) { background: repeating-linear-gradient(135deg, transparent 0 6px, #f1f3f6 6px 7px); }
+  .prob :global(.tt td.given) { color: var(--muted); font-size: 17px; font-weight: 700; }
+  .prob :global(.tt tr.show th),
+  .prob :global(.tt tr.show td) { border-top: 2px solid var(--ink); }
+  .prob :global(.rm) { display: inline-block; min-width: 1.1em; margin-right: 2px; font-weight: 700; }
+  .prob :global(.tt tr.bad th),
+  .prob :global(.step.bad .s-l) { color: var(--ng); }
+  .prob :global(.tt tr.good th),
+  .prob :global(.step.good .s-l) { color: var(--ok); }
+  .prob :global(.tt tr.first) { outline: 2px solid var(--ng); outline-offset: -2px; }
+  .prob :global(.tt tr.why td) { padding: 5px 12px 7px; border-top: 0; text-align: left; white-space: normal; font-size: 14px; line-height: 1.6; }
+  .prob :global(.why.is-ok td),
+  .prob :global(.why.is-ok:not(tr)) { background: var(--bg-alt); color: var(--ink-2); }
+  .prob :global(.why.is-ng td),
+  .prob :global(.why.is-ng:not(tr)) { background: var(--ng-tint); color: var(--ink); }
+  .prob :global(.trap-msg b) { display: block; margin-bottom: 2px; color: var(--ng); }
+  .prob :global(.calc) { font-variant-numeric: tabular-nums; }
+
+  /* ビット */
+  .prob :global(.bits) { margin: 0 0 16px; overflow-x: auto; }
+  .prob :global(.brow) { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .prob :global(.bl) { flex: none; width: 5.2em; font-size: 14px; font-weight: 700; color: var(--muted); }
+  .prob :global(.bw),
+  .prob :global(.bit) { flex: none; width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+  .prob :global(.bw) { font-size: 12px; color: var(--muted); }
+  .prob :global(.bw.gap),
+  .prob :global(.bit.gap) { margin-right: 12px; }
+  .prob :global(.bit) { height: 44px; border: 2px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); color: var(--faint); font: inherit; font-size: 20px; font-weight: 700; line-height: 40px; }
+  .prob :global(button.bit) { cursor: pointer; }
+  .prob :global(.bit[aria-pressed='true']) { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .prob :global(.bit.given) { border-color: var(--line); background: var(--bg-alt); color: var(--ink); }
+  .prob :global(.bit.ok) { box-shadow: 0 0 0 2px var(--ok); }
+  /* まちがえたビット：上に自分の答え（小さく線で消す）、下に正しい答え（赤） */
+  .prob :global(.bit.ng),
+  .prob :global(.bit.ng[aria-pressed]) {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 0;
+    box-shadow: 0 0 0 2px var(--ng);
+    border-color: var(--ng);
+    background: var(--ng-tint);
+    color: var(--ng);
+    line-height: 1;
+  }
+  .prob :global(.bit.ng .mine) { font-size: 12px; line-height: 1; }
+  .prob :global(.bit.ng .red) { font-size: 18px; line-height: 1; }
+  .prob :global(.bd) { flex: none; min-width: 4em; padding-left: 6px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .prob :global(.back.ng-t) { color: var(--ng); }
+  .prob :global(.bnote) { margin: 4px 0 0; padding: 6px 12px; border-radius: var(--r-sm); }
+  .prob :global(.brow.rest .bl) { font-size: 12px; color: var(--muted); }
+  .prob :global(.brow.rest .bw) { color: var(--ink-2); font-size: 13px; font-weight: 700; }
+
+  /* 計算の段 */
+  .prob :global(.steps) { margin: 0 0 16px; padding: 0; list-style: none; counter-reset: st; }
+  .prob :global(.step) { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .prob :global(.step:first-child) { border-top: 1px solid var(--line); }
+  .prob :global(.s-l) { display: block; margin-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--muted); }
+  .prob :global(.s-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .prob :global(.s-e) { font-size: 17px; font-variant-numeric: tabular-nums; }
+  .prob :global(.s-eq) { color: var(--muted); }
+  .prob :global(.step .in) { width: 8.5em; text-align: right; }
+  .prob :global(.s-u) { font-size: 15px; color: var(--muted); }
+  .prob :global(.step .why) { display: block; margin-top: 6px; padding: 6px 12px; border-radius: var(--r-sm); font-size: 14px; }
+  .prob :global(.step .why[hidden]) { display: none; }
+
+  .prob :global(.after) { margin-top: 16px; }
+  .prob :global(.verdict) { margin: 0; font-size: 18px; font-weight: 700; }
+  .prob :global(.verdict.is-ok) { color: var(--ok); }
+  .prob :global(.verdict.is-ng) { color: var(--ng); }
+  .prob :global(.v-m) { margin-right: 6px; }
+  .prob :global(.v-where) { display: block; margin-top: 2px; color: var(--ink-2); font-size: 15px; font-weight: 400; }
+  .prob :global(.method) { margin-top: 12px; padding: 12px 16px; border-left: 4px solid var(--accent); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--accent-tint); }
+  .prob :global(.method-h) { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--accent); }
+  .prob :global(.method-b) { margin: 0; line-height: 1.75; }
+
+  .acts { display: flex; gap: 12px; margin-top: 18px; }
+  .acts .btn { min-width: 10em; }
+
+  .end-h { margin: 0 0 12px; font-size: 22px; }
+  .end-h b { font-size: 40px; font-variant-numeric: tabular-nums; }
+  .end-list { margin: 0 0 20px; padding: 0; list-style: none; }
+  .end-list :global(li) { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .end-list :global(.m) { width: 1.4em; font-weight: 700; text-align: center; }
+  .end-list :global(li.ok .m) { color: var(--ok); }
+  .end-list :global(li.ng .m) { color: var(--ng); }
+  .end-acts { display: flex; flex-wrap: wrap; gap: 12px; }
+  .end-more { margin-top: 28px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .end-more-h { margin: 0 0 6px; font-weight: 700; }
+  .end-more ul { margin: 0; padding-left: 1.2em; }
+
+  @media (max-width: 520px) {
+    /* ビットの行の名前は上に出して、8ビットを1行に収める */
+    .prob :global(.brow) { flex-wrap: wrap; }
+    .prob :global(.bl) { width: 100%; font-size: 13px; }
+    .prob :global(.wrow .bl) { display: none; }
+    .prob :global(.bd) { min-width: 3em; font-size: 16px; }
+    .prob :global(.bw),
+    .prob :global(.bit) { width: 30px; }
+    .prob :global(.bit) { height: 40px; line-height: 36px; font-size: 18px; }
+    .prob :global(.bw.gap),
+    .prob :global(.bit.gap) { margin-right: 8px; }
+    .prob :global(.brow) { gap: 4px; }
+    .prob :global(.tt th),
+    .prob :global(.tt td) { padding: 5px 6px; }
+    .prob :global(.in) { width: 3.8em; font-size: 16px; }
+  }
+</style>

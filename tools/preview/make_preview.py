@@ -50,6 +50,13 @@ if RECORDS:
         **{f'quiz/{d.parent.name}/{d.name}/': f'quiz-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'quiz').glob('*/*')) if d.is_dir()},
         # クイズの解説からリンクする用語のページ
         **{f'terms/{d.parent.name}/{d.name}/': f'terms-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'terms').glob('*/*')) if d.is_dir()},
+        # パターンを学ぶ（一覧・パターンごと）
+        'patterns/': 'patterns.html',
+        **{f'patterns/{d.name}/': f'pattern-{d.name}.html' for d in sorted((DIST / 'patterns').glob('*')) if d.is_dir()},
+        # 共通テスト演習（一覧・細かい分野・大問）
+        'exams/': 'exams.html',
+        **{f'exams/{d.parent.name}/{d.name}/': f'exams-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'exams').glob('*/*')) if d.is_dir() and d.parent.name != 'play'},
+        **{f'exams/play/{d.name}/': f'exam-{d.name}.html' for d in sorted((DIST / 'exams' / 'play').glob('*')) if d.is_dir()},
         'nazo/': 'nazo.html',
         **{f'nazo/play/{d.name}/': f'play-{d.name}.html' for d in sorted((DIST / 'nazo' / 'play').glob('*')) if d.is_dir()},
         'labs/program-line-by-line/': 'lab-program-line-by-line.html',

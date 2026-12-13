@@ -1,10 +1,10 @@
 ---
 // 以前の「分野ごとのページ」（/terms/4/ /quiz/4/ /labs/4/）のURL。
 // いまは「分野を選ぶ」ページでその分野を開く形にしたので、そこへ自動で移動する。
-import { modeHref, modeOf, type ModeKey } from '../lib/catalog';
+import { modeHref, modeOf, type TopicModeKey } from '../lib/catalog';
 
 interface Props {
-  mode: ModeKey;
+  mode: TopicModeKey;
   no: number;
 }
 const { mode, no } = Astro.props;

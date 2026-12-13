@@ -6,6 +6,7 @@ import { ARTS, WALLS, BOARDS, SLOTS } from './art';
 import { SPRITES, type SpriteName } from './pixel';
 import { checkExpr } from '../scripts/battle';
 import { art3dExists, lookOf } from './art3d';
+import { PATTERNS, patternOf } from './patterns';
 
 export type Unit = CollectionEntry<'units'>['data'];
 export type UnitNo = Unit['no'];
@@ -13,23 +14,32 @@ export type Lab = CollectionEntry<'labs'>['data'] & { id: string };
 export type Term = CollectionEntry<'terms'>['data']['terms'][number] & { unit: UnitNo };
 export type Question = CollectionEntry<'quizzes'>['data']['questions'][number] & { unit: UnitNo };
 export type Quest = CollectionEntry<'quests'>['data'] & { id: string };
+export type Exam = CollectionEntry<'exams'>['data'] & { id: string };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 /** サイトの中のページへのリンク（公開場所のフォルダ名を前につける） */
 export const href = (path = '') => `${BASE}/${path.replace(/^\//, '')}`;
 export const labHref = (id: string) => href(`labs/${id}/`);
 export const questHref = (id: string) => href(`nazo/play/${id}/`);
+export const examHref = (id: string) => href(`exams/play/${id}/`);
+export const patternHref = (id: string) => href(`patterns/${id}/`);
+/** 共通テスト演習の空欄の、記録用の ID（例：ranking-program#ア） */
+export const blankId = (examId: string, mark: string) => `${examId}#${mark}`;
 /** 五十音ずらしの暗号（謎解きの道具と同じ並び） */
 export const KANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
 export const caesarDecode = (s: string, n: number) =>
   [...s].map((c) => (KANA.includes(c) ? KANA[(KANA.indexOf(c) - n + KANA.length * 10) % KANA.length] : c)).join('');
 export const termId = (term: string) => `term-${term}`;
 
-/** 3つの学び方 */
 /** 謎解きのゲームの型の名前 */
 export const QUEST_TYPES = { novel: 'ノベル型', escape: '脱出ゲーム型', rpg: 'RPG型' } as const;
 
-export const MODES = [
+/**
+ * 学び方。並びはメニューの順。
+ *  - menu: false はメニューに出さない（謎解きは授業で使う教材として、先生向けのページから案内する）
+ *  - byTopic: 分野・細かい分野ごとに並べる学び方（パターンは分野をまたぐので false）
+ */
+export const ALL_MODES = [
   {
     key: 'terms',
     mark: '語',
@@ -37,6 +47,18 @@ export const MODES = [
     short: '用語',
     unit: '語',
     desc: '大事な用語の意味を確かめます。一覧で読むほか、単語カードで覚えられます。',
+    menu: true,
+    byTopic: true,
+  },
+  {
+    key: 'labs',
+    mark: '触',
+    label: 'しくみを学ぶ',
+    short: 'しくみ',
+    unit: '本',
+    desc: 'しくみを自分の手で動かして確かめます。この教材集の中心です。',
+    menu: true,
+    byTopic: true,
   },
   {
     key: 'quiz',
@@ -45,14 +67,28 @@ export const MODES = [
     short: 'クイズ',
     unit: '問',
     desc: '問題を解いて、理解できたかを確かめます。答えるたびに解説が出ます。',
+    menu: true,
+    byTopic: true,
   },
   {
-    key: 'labs',
-    mark: '触',
-    label: 'さわって学ぶ',
-    short: 'さわって',
-    unit: '本',
-    desc: 'しくみを自分の手で動かして確かめます。この教材集の中心です。',
+    key: 'patterns',
+    mark: '型',
+    label: 'パターンを学ぶ',
+    short: 'パターン',
+    unit: 'パターン',
+    desc: '共通テストでよく使う考え方を、途中の値を書きながら練習します。問題は解くたびに変わります。',
+    menu: true,
+    byTopic: false,
+  },
+  {
+    key: 'exams',
+    mark: '試',
+    label: '共通テスト演習',
+    short: '演習',
+    unit: '題',
+    desc: '共通テストと同じ形の大問を、時間を意識して解きます。最後にまとめて答え合わせをします。',
+    menu: true,
+    byTopic: true,
   },
   {
     key: 'nazo',
@@ -61,16 +97,25 @@ export const MODES = [
     short: '謎解き',
     unit: '本',
     desc: '物語の謎やクエストを、相談しながら解いて進めます。授業でペアで使うことを想定しています。',
+    menu: false,
+    byTopic: true,
   },
 ] as const;
-export type ModeKey = (typeof MODES)[number]['key'];
-export const modeOf = (key: ModeKey) => MODES.find((m) => m.key === key)!;
+type ModeInfo = (typeof ALL_MODES)[number];
+export type ModeKey = ModeInfo['key'];
+/** 分野・細かい分野ごとに並べる学び方 */
+export type TopicModeKey = Extract<ModeInfo, { byTopic: true }>['key'];
+export const modeOf = <K extends ModeKey>(key: K) => ALL_MODES.find((m) => m.key === key)! as Extract<ModeInfo, { key: K }>;
+/** メニューに出す5つの学び方 */
+export const MODES = ALL_MODES.filter((m) => m.menu);
+/** メニューに出す学び方のうち、分野ごとに並べるもの（トップの一覧表と、学習ページの「学び方」のボタン） */
+export const TOPIC_MODES = ALL_MODES.filter((m): m is Extract<ModeInfo, { byTopic: true; menu: true }> => m.menu && m.byTopic);
 
 export const fieldAnchor = (unit: number) => `field-${unit}`;
 /** 学び方のページ。分野を指定すると、その分野を開いた状態の「分野を選ぶ」ページ */
 export const modeHref = (key: ModeKey, unit?: number) => href(unit ? `${key}/#${fieldAnchor(unit)}` : `${key}/`);
 /** 細かい分野の学習ページ（例：/quiz/4/network/） */
-export const topicHref = (key: ModeKey, unit: number, slug: string) => href(`${key}/${unit}/${slug}/`);
+export const topicHref = (key: TopicModeKey, unit: number, slug: string) => href(`${key}/${unit}/${slug}/`);
 
 export async function getCatalog() {
   const units = (await getCollection('units')).map((u) => u.data).sort((a, b) => a.no - b.no);
@@ -82,6 +127,9 @@ export async function getCatalog() {
   const quests: Quest[] = (await getCollection('quests'))
     .map((q) => ({ ...q.data, id: q.id }))
     .sort((a, b) => a.unit - b.unit || a.order - b.order);
+  const exams: Exam[] = (await getCollection('exams'))
+    .map((e) => ({ ...e.data, id: e.id }))
+    .sort((a, b) => a.part - b.part || a.id.localeCompare(b.id));
 
   // 書きまちがいを見つけたら、ビルドを止めて知らせる
   const problems: string[] = [];
@@ -257,6 +305,21 @@ export async function getCatalog() {
     );
   }
 
+  // 共通テスト演習
+  const termNamesOf = (no: number) => new Set(termFiles.filter((f) => f.unit === no).flatMap((f) => f.terms.map((t) => t.term)));
+  for (const e of exams) {
+    const where = `exams/${e.id}.yaml`;
+    if (!topicNames(e.unit).includes(e.topic)) problems.push(`${where}: ${badTopic(e.unit, e.topic)}`);
+    const names = termNamesOf(e.unit);
+    e.sections.forEach((sec, i) =>
+      sec.blanks.forEach((b) => {
+        for (const t of b.terms) if (!names.has(t)) problems.push(`${where}: 問${i + 1} の【${b.mark}】の terms「${t}」が、分野 ${e.unit} の用語にありません`);
+        if (new Set(b.choices).size !== b.choices.length) problems.push(`${where}: 問${i + 1} の【${b.mark}】の解答群に、同じ選択肢が2つ以上あります`);
+        if (b.pattern && !patternOf(b.pattern)) problems.push(`${where}: 問${i + 1} の【${b.mark}】の pattern「${b.pattern}」がありません（${PATTERNS.map((p) => p.id).join('・')}）`);
+      }),
+    );
+  }
+
   if (problems.length) throw new Error('教材のデータにまちがいがあります:\n- ' + problems.join('\n- '));
 
   const labsOf = (no: number) => labs.filter((l) => l.unit === no);
@@ -267,6 +330,7 @@ export async function getCatalog() {
   };
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
   const questsOf = (no: number) => quests.filter((q) => q.unit === no);
+  const examsOf = (no: number) => exams.filter((e) => e.unit === no);
 
   /** 分野の「細かい分野」と、そこに入る用語・クイズ・教材 */
   const topicsOf = (no: number) =>
@@ -276,12 +340,13 @@ export async function getCatalog() {
       questions: questionsOf(no).filter((x) => x.topic === t.name),
       labs: labsOf(no).filter((x) => x.topic === t.name),
       quests: questsOf(no).filter((x) => x.topic === t.name),
+      exams: examsOf(no).filter((x) => x.topic === t.name),
     }));
   type Topic = ReturnType<typeof topicsOf>[number];
-  const itemsOf = (mode: ModeKey, t: Topic) =>
-    mode === 'terms' ? t.terms : mode === 'quiz' ? t.questions : mode === 'labs' ? t.labs : t.quests;
+  const itemsOf = (mode: TopicModeKey, t: Topic) =>
+    mode === 'terms' ? t.terms : mode === 'quiz' ? t.questions : mode === 'labs' ? t.labs : mode === 'nazo' ? t.quests : t.exams;
   /** 細かい分野の、学び方ごとの数 */
-  const topicCount = (mode: ModeKey, t: Topic) => itemsOf(mode, t).length;
+  const topicCount = (mode: TopicModeKey, t: Topic) => itemsOf(mode, t).length;
 
   /** 用語のページ内の場所へのリンク（例：/terms/4/network/#term-TCP） */
   const termHrefOf = (no: number, term: string) => {
@@ -291,18 +356,20 @@ export async function getCatalog() {
   };
 
   /** 分野ごと・学び方ごとの数（0 なら「準備中」） */
-  const countOf = (mode: ModeKey, no: number) =>
+  const countOf = (mode: TopicModeKey, no: number) =>
     mode === 'terms'
       ? termsOf(no).length
       : mode === 'quiz'
         ? questionsOf(no).length
         : mode === 'labs'
           ? labsOf(no).length
-          : questsOf(no).length;
+          : mode === 'nazo'
+            ? questsOf(no).length
+            : examsOf(no).length;
   const unitLabel = (mode: ModeKey) => modeOf(mode).unit;
 
   /** 学び方ごとに、中身のある細かい分野を順番に並べたもの（前後のページへのリンクに使う） */
-  const topicSequence = (mode: ModeKey) =>
+  const topicSequence = (mode: TopicModeKey) =>
     units.flatMap((u) => topicsOf(u.no).filter((t) => topicCount(mode, t) > 0).map((t) => ({ ...t, no: u.no })));
 
   return {
@@ -312,6 +379,8 @@ export async function getCatalog() {
     quests,
     labById: (id: string) => labs.find((l) => l.id === id),
     questsOf,
+    exams,
+    examsOf,
     labsOf,
     termsOf,
     questionsOf,
@@ -321,21 +390,21 @@ export async function getCatalog() {
     topicSequence,
     termHrefOf,
     countOf,
-    /** その分野を、その学び方で開けるか（さわって学ぶは、ほかの分野の関連教材だけでも開ける） */
-    hasPage: (mode: ModeKey, no: number) =>
+    /** その分野を、その学び方で開けるか（しくみを学ぶは、ほかの分野の関連教材だけでも開ける） */
+    hasPage: (mode: TopicModeKey, no: number) =>
       countOf(mode, no) > 0 || (mode === 'labs' && relatedLabsOf(no).length > 0),
-    countText: (mode: ModeKey, no: number) => {
+    countText: (mode: TopicModeKey, no: number) => {
       const n = countOf(mode, no);
       if (n > 0) return `${n}${unitLabel(mode)}`;
       if (mode === 'labs' && relatedLabsOf(no).length > 0) return `関連 ${relatedLabsOf(no).length}本`;
       return '準備中';
     },
-    topicCountText: (mode: ModeKey, t: Topic) => {
+    topicCountText: (mode: TopicModeKey, t: Topic) => {
       const n = topicCount(mode, t);
       return n > 0 ? `${n}${unitLabel(mode)}` : '準備中';
     },
     totalText: (mode: ModeKey) => {
-      const n = units.reduce((sum, u) => sum + countOf(mode, u.no), 0);
+      const n = mode === 'patterns' ? PATTERNS.length : units.reduce((sum, u) => sum + countOf(mode, u.no), 0);
       return `全${n}${unitLabel(mode)}`;
     },
   };

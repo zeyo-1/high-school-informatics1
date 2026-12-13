@@ -32,10 +32,19 @@ export interface NazoData {
 export interface LabData {
   m: Record<string, string>; // クリアしたミッションの ID → クリアした日時
 }
+/** 共通テスト演習の1回分（答え合わせをしたとき） */
+export interface ExamAttempt {
+  at: string; // 答え合わせをした日時
+  sec: number; // かかった秒数
+  ans: Record<string, { ok: boolean; a: string }>; // 空欄の記号（ア・イ…）→ 正誤と選んだ答え（選ばなかったときは ''）
+}
+export interface ExamData {
+  t: ExamAttempt[]; // 古い順
+}
 
 interface ItemBase {
   key: string; // `${kind}:${ref}`
-  ref: string; // quiz：分野の番号　nazo：クエストのファイル名　lab：教材のフォルダ名
+  ref: string; // quiz：分野の番号　nazo：クエストのファイル名　lab：教材のフォルダ名　exam：大問のファイル名
   user: string; // 利用者の ID
   updated: string; // 最後に書いた日時
   etag?: string; // 保存先での版。同時に書いたときに気づくために使う
@@ -44,7 +53,8 @@ interface ItemBase {
 export type Item =
   | (ItemBase & { kind: 'quiz'; data: QuizData })
   | (ItemBase & { kind: 'nazo'; data: NazoData })
-  | (ItemBase & { kind: 'lab'; data: LabData });
+  | (ItemBase & { kind: 'lab'; data: LabData })
+  | (ItemBase & { kind: 'exam'; data: ExamData });
 export type Kind = Item['kind'];
 export type ItemOf<K extends Kind> = Extract<Item, { kind: K }>;
 
@@ -52,11 +62,13 @@ export type ItemOf<K extends Kind> = Extract<Item, { kind: K }>;
 export const MAX_ATTEMPTS = 100;
 /** 間違えた問題は、この回数だけ続けて正解すると出題から外れる */
 export const NEED_STREAK = 2;
+/** 共通テスト演習1題あたり、残しておく回数 */
+export const MAX_EXAM_TRIES = 30;
 
 export const itemKey = (kind: Kind, ref: string) => `${kind}:${ref}`;
 
 export function emptyItem<K extends Kind>(kind: K, ref: string, user: string): ItemOf<K> {
-  const data = kind === 'quiz' ? { q: {} } : kind === 'nazo' ? { ch: {} } : { m: {} };
+  const data = kind === 'quiz' ? { q: {} } : kind === 'nazo' ? { ch: {} } : kind === 'exam' ? { t: [] } : { m: {} };
   return { key: itemKey(kind, ref), kind, ref, user, updated: new Date(0).toISOString(), data } as ItemOf<K>;
 }
 
@@ -66,6 +78,7 @@ export interface ValidIds {
   quiz: Record<string, number>; // 問題の ID → 分野の番号
   nazo: Record<string, number>; // クエストのファイル名 → 章の数
   lab: Record<string, string[]>; // 教材のフォルダ名 → ミッションの ID
+  exam: Record<string, string[]>; // 共通テスト演習の大問のファイル名 → 空欄の記号
 }
 const isDate = (s: unknown) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 
@@ -79,6 +92,20 @@ export function isItem(x: any): x is Item {
     );
   if (x.kind === 'nazo') return Object.entries(x.data.ch ?? {}).every(([k, v]) => /^\d+$/.test(k) && isDate(v));
   if (x.kind === 'lab') return Object.values(x.data.m ?? {}).every(isDate);
+  if (x.kind === 'exam')
+    return (
+      Array.isArray(x.data.t) &&
+      x.data.t.every(
+        (t: any) =>
+          t &&
+          isDate(t.at) &&
+          typeof t.sec === 'number' &&
+          t.sec >= 0 &&
+          t.ans &&
+          typeof t.ans === 'object' &&
+          Object.values(t.ans).every((v: any) => v && typeof v.ok === 'boolean' && typeof v.a === 'string' && v.a.length <= 500),
+      )
+    );
   return false;
 }
 
@@ -101,6 +128,13 @@ export function addMission(item: ItemOf<'lab'>, mission: string, at: string) {
   item.data.m[mission] ??= at;
   item.updated = at;
 }
+export function addExam(item: ItemOf<'exam'>, t: ExamAttempt) {
+  item.data.t.push(t);
+  if (item.data.t.length > MAX_EXAM_TRIES) item.data.t.splice(0, item.data.t.length - MAX_EXAM_TRIES);
+  item.updated = t.at;
+}
+/** 共通テスト演習の1回分の正解数 */
+export const examScore = (t: ExamAttempt) => Object.values(t.ans).filter((v) => v.ok).length;
 
 // ---------------- 2つの端末から書いたときに合わせる ----------------
 const earlier = (a?: string, b?: string) => (!a ? b : !b ? a : a < b ? a : b);
@@ -128,6 +162,11 @@ export function mergeItems<T extends Item>(a: T, b: T): T {
     if (c) out.data.clear = c;
   } else if (out.kind === 'lab' && a.kind === 'lab') {
     out.data.m = mergeDates(a.data.m, out.data.m);
+  } else if (out.kind === 'exam' && a.kind === 'exam') {
+    const seen = new Set(out.data.t.map((x) => x.at));
+    const merged = [...out.data.t, ...a.data.t.filter((x) => !seen.has(x.at))];
+    merged.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
+    out.data.t = merged.slice(-MAX_EXAM_TRIES);
   }
   return out;
 }

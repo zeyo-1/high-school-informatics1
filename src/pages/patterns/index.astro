@@ -1,0 +1,74 @@
+---
+// パターンを学ぶ：パターンの一覧（分野をまたぐので、分野ではなくパターンを選ぶ）
+import Base from '../../layouts/Base.astro';
+import { getCatalog, href, modeOf, patternHref } from '../../lib/catalog';
+import { PATTERNS, SET_SIZE } from '../../lib/patterns';
+
+const m = modeOf('patterns');
+const { units } = await getCatalog();
+const unitName = (no: number) => units.find((u) => u.no === no)?.name ?? '';
+---
+
+<Base title={m.label} description={`${m.label}：${m.desc}`} current="patterns">
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">{m.label}</li>
+      </ol>
+      <div class="title-row">
+        <span class="mark" aria-hidden="true">{m.mark}</span>
+        <div>
+          <h1 class="page-title">{m.label}</h1>
+          <p class="page-lead">{m.desc}</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="wrap section" aria-labelledby="pick">
+    <h2 id="pick" class="pick">パターンを選ぶ</h2>
+    <ul class="pats">
+      {
+        PATTERNS.map((p) => (
+          <li>
+            <a class="pat" href={patternHref(p.id)}>
+              <span class="pat-name">{p.name}</span>
+              <span class="pat-lead">{p.lead}</span>
+              <span class="pat-kinds">
+                {p.kinds.map((k, i) => (
+                  <span class="k">
+                    <span class="k-no">{i + 1}</span>
+                    {k}
+                  </span>
+                ))}
+              </span>
+              <span class="pat-foot">
+                <span class="pat-units">{p.units.map((u) => `(${u}) ${unitName(u)}`).join('・')}</span>
+                <span class="pat-go">{SET_SIZE}問を解く →</span>
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+</Base>
+
+<style>
+  .title-row { display: flex; gap: 18px; align-items: flex-start; }
+  .title-row .mark { font-size: 20px; margin-top: 4px; }
+  .pick { font-size: 18px; margin-bottom: 14px; }
+  .pats { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+  .pat { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 22px 22px 18px; border: 1px solid var(--line-strong); border-radius: var(--r); color: inherit; text-decoration: none; }
+  .pat:hover { border-color: var(--accent); background: var(--accent-tint); }
+  .pat-name { font-size: 21px; font-weight: 700; }
+  .pat:hover .pat-name { color: var(--accent); }
+  .pat-lead { color: var(--ink-2); font-size: 15px; }
+  .pat-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+  .k { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px 2px 3px; border-radius: 999px; background: var(--bg-alt); font-size: 13px; color: var(--ink-2); }
+  .k-no { display: inline-grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--bg); font-size: 11px; font-weight: 700; color: var(--muted); }
+  .pat-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+  .pat-units { color: var(--muted); }
+  .pat-go { font-weight: 700; color: var(--accent); }
+</style>

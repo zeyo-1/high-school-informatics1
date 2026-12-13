@@ -14,7 +14,7 @@ import RecordsNotice from '../RecordsNotice.astro';
 
 <script>
   import { openLogin, session } from '../client';
-  import { activityHtml, mountCharts, readCatalog, recentHtml, summarize, tilesHtml, topicRatesHtml, unitsHtml } from '../view';
+  import { activityHtml, examsHtml, mountCharts, readCatalog, recentHtml, summarize, tilesHtml, topicRatesHtml, unitsHtml } from '../view';
   import { userLabel } from '../core';
 
   const root = document.querySelector<HTMLElement>('[data-me]')!;
@@ -46,6 +46,7 @@ import RecordsNotice from '../RecordsNotice.astro';
       ${topicRatesHtml(cat, S)}
       <h2>分野ごとの進み具合</h2>
       ${unitsHtml(cat, S)}
+      ${examsHtml(S) ? `<h2>共通テスト演習</h2>${examsHtml(S)}` : ''}
       <h2>最近の学習</h2>
       ${recentHtml(cat, items, `<p class="r-empty">まだ記録がありません。<a href="${cat.links.quiz}">クイズ</a>や<a href="${cat.links.nazo}">謎解き</a>をやってみよう。</p>`)}
 `;

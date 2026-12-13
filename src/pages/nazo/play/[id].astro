@@ -23,7 +23,7 @@ const terms = Object.fromEntries(
     .map((t) => [t.term, { desc: t.desc, href: termHrefOf(quest.unit, t.term) }]),
 );
 const next = [
-  ...quest.labs.map((id) => ({ label: `さわって学ぶ「${labById(id)?.title}」`, href: labHref(id) })),
+  ...quest.labs.map((id) => ({ label: `しくみを学ぶ「${labById(id)?.title}」`, href: labHref(id) })),
   ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', quest.unit, topic.slug) }] : []),
 ];
 ---

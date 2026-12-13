@@ -2,11 +2,11 @@
 // 「分野を選ぶ」の一覧（3つの学び方で共通）。
 // 分野を押すとその場で開き、細かい分野と、その中身の一部（主な用語・出てくる用語・教材名）が出る。
 // 細かい分野を押すと、その学習ページへ移る。
-import { getCatalog, labHref, topicHref, fieldAnchor, QUEST_TYPES, type ModeKey } from '../lib/catalog';
+import { getCatalog, labHref, topicHref, fieldAnchor, QUEST_TYPES, type TopicModeKey } from '../lib/catalog';
 import { questThumb } from '../lib/thumb';
 
 interface Props {
-  mode: ModeKey;
+  mode: TopicModeKey;
 }
 const { mode } = Astro.props;
 const MAIN = 4; // 細かい分野のカードに出す数
@@ -17,6 +17,7 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
   if (mode === 'terms') return { head: '主な用語', items: t.terms.map((x) => x.term) };
   if (mode === 'labs') return { head: '教材', items: t.labs.map((x) => x.title) };
   if (mode === 'nazo') return { head: '謎解き', items: t.quests.map((x) => x.title) };
+  if (mode === 'exams') return { head: '大問', items: t.exams.map((x) => `第${x.part}問の形「${x.title}」`) };
   const words = [...new Set(t.questions.flatMap((q) => q.terms))];
   return words.length ? { head: '出てくる用語', items: words } : { head: '問題の例', items: t.questions.slice(0, 1).map((q) => q.q) };
 }

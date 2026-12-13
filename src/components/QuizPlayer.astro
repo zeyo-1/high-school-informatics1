@@ -392,7 +392,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       $('[data-explain]').textContent = it.explain;
       const rel = [
         ...it.terms.map((t) => `<a href="${t.href}">用語「${esc(t.term)}」</a>`),
-        ...(it.lab ? [`<a href="${it.lab.href}">さわって学ぶ「${esc(it.lab.title)}」</a>`] : []),
+        ...(it.lab ? [`<a href="${it.lab.href}">しくみを学ぶ「${esc(it.lab.title)}」</a>`] : []),
       ];
       $('[data-rel]').innerHTML = rel.length ? `関連：${rel.join('　')}` : '';
       result.hidden = false;

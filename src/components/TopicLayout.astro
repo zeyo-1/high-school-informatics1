@@ -1,14 +1,14 @@
 ---
-// 細かい分野の学習ページの共通の枠（3つの学び方で共通）
+// 細かい分野の学習ページの共通の枠（分野ごとに並べる学び方で共通）
 //  - 見出し：パンくず、分野名、細かい分野名
 //  - 同じ細かい分野を、ほかの学び方で学ぶタブ
 //  - 同じ分野の、ほかの細かい分野へのリンク
 //  - ページの下：前後の細かい分野
 import Base from '../layouts/Base.astro';
-import { getCatalog, href, modeHref, modeOf, topicHref, MODES, type ModeKey } from '../lib/catalog';
+import { getCatalog, href, modeHref, modeOf, topicHref, TOPIC_MODES, type TopicModeKey } from '../lib/catalog';
 
 interface Props {
-  mode: ModeKey;
+  mode: TopicModeKey;
   no: number;
   slug: string;
   description: string;
@@ -19,6 +19,8 @@ const unit = units.find((u) => u.no === no)!;
 const siblings = topicsOf(no);
 const topic = siblings.find((t) => t.slug === slug)!;
 const m = modeOf(mode);
+// メニューに出さない学び方（謎解き）のページでは、その学び方も並べる
+const pillModes = TOPIC_MODES.some((x) => x.key === mode) ? TOPIC_MODES : [...TOPIC_MODES, m];
 
 const seq = topicSequence(mode);
 const i = seq.findIndex((t) => t.no === no && t.slug === slug);
@@ -29,6 +31,7 @@ const pageTitle = {
   quiz: `${topic.name}のクイズ`,
   labs: `${topic.name}の教材`,
   nazo: `${topic.name}の謎解き`,
+  exams: `${topic.name}の共通テスト演習`,
 }[mode];
 ---
 
@@ -53,7 +56,7 @@ const pageTitle = {
         <nav class="pills" aria-label="この細かい分野の学び方">
           <span class="pills-h" aria-hidden="true">学び方</span>
           {
-            MODES.map((x) =>
+            pillModes.map((x) =>
               x.key === mode ? (
                 <span class="pill on" aria-current="page">
                   {x.label}

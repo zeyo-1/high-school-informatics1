@@ -62,7 +62,7 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
                   </span>
                   {t.labs.length > 0 && (
                     <p class="rel">
-                      さわって学ぶ：
+                      しくみを学ぶ：
                       {t.labs.map((id, i) => (
                         <>
                           {i > 0 && '、'}
@@ -125,7 +125,7 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
         cv.querySelector<HTMLButtonElement>('.cv-btn')!.hidden = !hidden;
       });
       showNote.hidden = !(hide.term || hide.desc);
-      // 用語を隠しているときは、答えのヒントになる「さわって学ぶ」の教材名も隠す
+      // 用語を隠しているときは、答えのヒントになる「しくみを学ぶ」の教材名も隠す
       root!.querySelector('[data-list]')!.classList.toggle('hide-rel', hide.term);
     }
     showTerm.addEventListener('change', applyMask);

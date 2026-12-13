@@ -6,7 +6,9 @@ export type LearnEvent =
   | { type: 'quiz-end' } // クイズを最後まで解いた（区切り）
   | { type: 'nazo-chapter'; quest: string; chapter: number } // 謎解きの章をクリアした（1から数える）
   | { type: 'nazo-clear'; quest: string } // 謎解きを最後までクリアした
-  | { type: 'lab-mission'; lab: string; mission: string }; // さわって学ぶのミッションをクリアした
+  | { type: 'lab-mission'; lab: string; mission: string } // しくみを学ぶのミッションをクリアした
+  // 共通テスト演習の大問を答え合わせした（かかった秒数と、空欄ごとの正誤・選んだ答え。空欄の ID は「大問#ア」）
+  | { type: 'exam-end'; exam: string; sec: number; answers: { id: string; ok: boolean; answer: string }[] };
 
 export const LEARN_EVENT = 'sawatte:learn';
 

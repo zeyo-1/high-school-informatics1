@@ -1,0 +1,518 @@
+---
+// 共通テスト演習の大問を解く部品
+//   解きはじめる → 問1・問2…の空欄（ア・イ…）を解答群から選ぶ → 最後にまとめて答え合わせ
+//   時間は打ち切らない。目安の時間と、かかった時間を出す
+//   答え合わせのとき、学習の出来事（exam-end）を出す（公開版では聞く人がいない）
+import { type Exam, blankId, patternHref } from '../lib/catalog';
+import { patternOf } from '../lib/patterns';
+import { figHtml } from '../lib/quizfig';
+import { highlight } from '../scripts/proglang';
+
+interface Props {
+  exam: Exam;
+  termLinks: Record<string, string>;
+  back: string;
+  more: { label: string; href: string }[];
+}
+const { exam, termLinks, back, more } = Astro.props;
+
+const NUMS = '⓪①②③④⑤⑥⑦';
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+// 文の中の【ア】を、空欄の枠にする
+const withBlanks = (html: string) => html.replace(/【(.)】/g, (_, m) => `<span class="bx" data-bx="${m}">${m}</span>`);
+const codeHtml = (line: string) => withBlanks(highlight(line, 'jp', esc));
+const total = exam.sections.reduce((n, s) => n + s.blanks.length, 0);
+const data = {
+  id: exam.id,
+  minutes: exam.minutes,
+  sections: exam.sections.map((s) => ({ code: s.code ?? null })),
+  blanks: exam.sections.flatMap((s, si) =>
+    s.blanks.map((b) => ({
+      id: blankId(exam.id, b.mark),
+      mark: b.mark,
+      sec: si,
+      choices: b.choices,
+      answer: b.answer,
+      explain: b.explain,
+      code: b.codeChoices,
+      terms: b.terms.map((t) => ({ t, href: termLinks[t] })),
+      pattern: b.pattern ? { name: patternOf(b.pattern)!.name, href: patternHref(b.pattern) } : null,
+    })),
+  ),
+};
+---
+
+<div class="exam" data-exam-root>
+  <script type="application/json" data-exam-data set:html={JSON.stringify(data).replace(/</g, '\\u003c')} />
+
+  <section class="start" data-start aria-label="はじめる前に">
+    <ul class="facts">
+      <li><span class="k">目安の時間</span><span class="v">{exam.minutes}分</span></li>
+      <li><span class="k">問題</span><span class="v">問1〜問{exam.sections.length}</span></li>
+      <li><span class="k">空欄</span><span class="v">{total}こ</span></li>
+    </ul>
+    <p class="how phrase">
+      場面の説明を読んでから、問ごとに、空欄（<span class="bx">ア</span> など）に入るものを解答群から選びます。最後まで解いてから、まとめて答え合わせをします。時間で打ち切ることはありません。
+    </p>
+    <button type="button" class="btn primary" data-begin>解きはじめる</button>
+  </section>
+
+  <section class="result" data-result hidden aria-labelledby="result-h" tabindex="-1">
+    <h2 id="result-h" class="result-h">答え合わせ</h2>
+    <p class="score"><b data-score>0</b><span class="of">／{total}こ 正解</span></p>
+    <p class="time" data-time></p>
+    <ol class="marks" data-marks></ol>
+    <div class="pats" data-pats hidden></div>
+    <p class="result-note">空欄ごとの正解と解説は、問題の中に出ています。まちがえた空欄は、なぜその答えを選びたくなったのかも考えてみましょう。</p>
+    <div class="result-actions">
+      <button type="button" class="btn" data-retry>もう一度解く</button>
+      <a class="btn" href={back}>大問の一覧へ</a>
+    </div>
+    {
+      more.length > 0 && (
+        <div class="more">
+          <p class="more-h">考え方を確かめる</p>
+          <ul>
+            {more.map((m) => (
+              <li>
+                <a href={m.href}>{m.label}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    }
+  </section>
+
+  <div class="paper" data-paper>
+    <div class="lead">
+      {exam.lead.map((p) => <p set:html={withBlanks(esc(p))} />)}
+    </div>
+    {
+      exam.sections.map((s, si) => (
+        <section class="sec" aria-labelledby={`sec-${si}`} data-sec={si}>
+          <h2 class="sec-h" id={`sec-${si}`}>
+            問{si + 1}
+          </h2>
+          {s.text.map((p) => (
+            <p class="sec-p" set:html={withBlanks(esc(p))} />
+          ))}
+          {s.code && (
+            <div class="code">
+              <div class="code-bar">
+                <span class="code-h">プログラム</span>
+                <span class="nt" role="group" aria-label="プログラムの書き方">
+                  <button type="button" class="nt-b" data-nt="jp" aria-pressed="true">
+                    共通テスト用
+                  </button>
+                  <button type="button" class="nt-b" data-nt="py" aria-pressed="false">
+                    Python
+                  </button>
+                </span>
+              </div>
+              <ol class="lines" data-code={si}>
+                {s.code.map((l, i) => (
+                  <li>
+                    <span class="cno">({String(i + 1).padStart(2, '0')})</span>
+                    <code class="cl" set:html={codeHtml(l)} />
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {s.fig && <div class="qfig" set:html={figHtml(s.fig, `exams/${exam.id}.yaml 問${si + 1}`)} />}
+          {s.note && <p class="note">{s.note}</p>}
+          {s.blanks.map((b) => {
+            const id = blankId(exam.id, b.mark);
+            return (
+              <fieldset class="blank" data-blank={id}>
+                <legend>
+                  <span class="bx">{b.mark}</span>
+                  <span class="legend-t">の解答群</span>
+                </legend>
+                <div class="opts">
+                  {b.choices.map((c, k) => (
+                    <label class="opt">
+                      <input type="radio" name={id} value={c} />
+                      <span class="num">{NUMS[k]}</span>
+                      {b.codeChoices ? <code class="opt-code" data-optcode={c} set:html={highlight(c, 'jp', esc)} /> : <span class="opt-t">{c}</span>}
+                    </label>
+                  ))}
+                </div>
+                <div class="res" data-res hidden />
+              </fieldset>
+            );
+          })}
+        </section>
+      ))
+    }
+  </div>
+
+  <div class="bar" data-bar hidden>
+    <div class="bar-in">
+      <p class="clock"><span class="k">経過</span> <time data-clock>0:00</time> <span class="k">／ 目安 {exam.minutes}:00</span></p>
+      <p class="done"><span class="k">選んだ空欄</span> <b data-done>0</b>／{total}</p>
+      <button type="button" class="btn primary" data-grade>答え合わせ</button>
+    </div>
+    <div class="confirm" data-confirm hidden>
+      <p data-confirm-t></p>
+      <button type="button" class="btn primary" data-grade-anyway>答え合わせをする</button>
+      <button type="button" class="btn" data-cancel>もどって解く</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
+  import { emitLearn } from '../scripts/learn';
+
+  type Blank = {
+    id: string;
+    mark: string;
+    sec: number;
+    choices: string[];
+    answer: string;
+    explain: string;
+    code: boolean;
+    terms: { t: string; href?: string }[];
+  };
+  type Data = { id: string; minutes: number; sections: { code: string[] | null }[]; blanks: Blank[] };
+  const NUMS = '⓪①②③④⑤⑥⑦';
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-exam-root]')) {
+    const D: Data = JSON.parse(root.querySelector('[data-exam-data]')!.textContent!);
+    const $ = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const start = $('[data-start]');
+    const paper = $('[data-paper]');
+    const bar = $('[data-bar]');
+    const result = $('[data-result]');
+    const confirmBox = $('[data-confirm]');
+    let t0 = 0;
+    let timer = 0;
+    let graded = false;
+
+    // はじめる前は、問題を見せない（JavaScript が動かないときは、そのまま全部見える）
+    paper.hidden = true;
+
+    // ---- プログラムの書き方（共通テスト用 / Python） ----
+    let nt: Nt = loadNt();
+    const withBlanks = (html: string) => html.replace(/【(.)】/g, (_, m) => `<span class="bx" data-bx="${m}">${m}</span>`);
+    function drawCode() {
+      D.sections.forEach((s, si) => {
+        if (!s.code) return;
+        const ol = root.querySelector<HTMLOListElement>(`[data-code="${si}"]`)!;
+        ol.classList.toggle('py', nt === 'py');
+        ol.innerHTML = s.code
+          .map((l, i) => {
+            const line = convertLine(l, 'jp', nt);
+            const no = nt === 'jp' ? `(${String(i + 1).padStart(2, '0')})` : String(i + 1);
+            return `<li><span class="cno">${no}</span><code class="cl">${withBlanks(highlight(line, nt, esc))}</code></li>`;
+          })
+          .join('');
+      });
+      root.querySelectorAll<HTMLElement>('[data-optcode]').forEach((c) => {
+        c.innerHTML = highlight(convertLine(c.dataset.optcode!, 'jp', nt), nt, esc);
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-nt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.nt === nt)));
+      if (graded) markBlanksInText();
+    }
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-nt]');
+      if (!b || b.dataset.nt === nt) return;
+      nt = b.dataset.nt as Nt;
+      saveNt(nt);
+      drawCode();
+    });
+
+    // ---- 時間 ----
+    const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    const elapsed = () => Math.round((Date.now() - t0) / 1000);
+    function tick() {
+      $('[data-clock]').textContent = fmt(elapsed());
+    }
+
+    // ---- 選んだ数 ----
+    const chosen = (b: Blank) => root.querySelector<HTMLInputElement>(`input[name="${CSS.escape(b.id)}"]:checked`)?.value ?? null;
+    const countDone = () => D.blanks.filter((b) => chosen(b) !== null).length;
+    root.addEventListener('change', () => {
+      $('[data-done]').textContent = String(countDone());
+      confirmBox.hidden = true;
+    });
+
+    function begin() {
+      graded = false;
+      start.hidden = true;
+      result.hidden = true;
+      paper.hidden = false;
+      bar.hidden = false;
+      confirmBox.hidden = true;
+      root.classList.remove('graded');
+      root.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((i) => {
+        i.checked = false;
+        i.disabled = false;
+      });
+      root.querySelectorAll<HTMLElement>('[data-blank]').forEach((f) => f.classList.remove('ok', 'ng'));
+      root.querySelectorAll<HTMLElement>('.opt').forEach((o) => o.classList.remove('correct', 'wrong'));
+      root.querySelectorAll<HTMLElement>('[data-res]').forEach((r) => {
+        r.hidden = true;
+        r.innerHTML = '';
+      });
+      root.querySelectorAll<HTMLElement>('.bx[data-bx]').forEach((x) => x.classList.remove('ok', 'ng'));
+      $('[data-done]').textContent = '0';
+      t0 = Date.now();
+      tick();
+      clearInterval(timer);
+      timer = window.setInterval(tick, 1000);
+      paper.querySelector<HTMLElement>('.lead')?.scrollIntoView({ block: 'start' });
+    }
+    $('[data-begin]').addEventListener('click', begin);
+    $('[data-retry]').addEventListener('click', begin);
+
+    // ---- 答え合わせ ----
+    function markBlanksInText() {
+      for (const b of D.blanks) {
+        const ok = chosen(b) === b.answer;
+        root.querySelectorAll<HTMLElement>(`[data-sec="${b.sec}"] .bx[data-bx="${b.mark}"]`).forEach((x) => {
+          x.classList.toggle('ok', ok);
+          x.classList.toggle('ng', !ok);
+        });
+      }
+    }
+    function grade() {
+      graded = true;
+      clearInterval(timer);
+      const sec = elapsed();
+      bar.hidden = true;
+      root.classList.add('graded');
+      const answers = D.blanks.map((b) => {
+        const a = chosen(b);
+        return { id: b.id, ok: a === b.answer, answer: a ?? '' };
+      });
+      D.blanks.forEach((b, i) => {
+        const a = answers[i];
+        const f = root.querySelector<HTMLElement>(`[data-blank="${CSS.escape(b.id)}"]`)!;
+        f.classList.add(a.ok ? 'ok' : 'ng');
+        f.querySelectorAll<HTMLInputElement>('input').forEach((x) => {
+          x.disabled = true;
+          const opt = x.closest('.opt')!;
+          opt.classList.toggle('correct', x.value === b.answer);
+          opt.classList.toggle('wrong', x.checked && x.value !== b.answer);
+        });
+        const k = b.choices.indexOf(b.answer);
+        const mine = a.answer ? `${NUMS[b.choices.indexOf(a.answer)]} ${esc(a.answer)}` : '選んでいません';
+        const terms = b.terms.filter((t) => t.href).map((t) => `<a href="${t.href}">${esc(t.t)}</a>`);
+        const res = f.querySelector<HTMLElement>('[data-res]')!;
+        res.innerHTML = `
+          <p class="verdict">${a.ok ? '正解' : '不正解'}</p>
+          ${a.ok ? '' : `<p class="line"><span class="k">あなたの答え</span>${mine}</p>`}
+          <p class="line"><span class="k">正解</span>${NUMS[k]} ${esc(b.answer)}</p>
+          <p class="explain">${esc(b.explain)}</p>
+          ${terms.length ? `<p class="terms">用語：${terms.join('、')}</p>` : ''}
+          ${!a.ok && b.pattern ? `<p class="to-pat"><a href="${b.pattern.href}">パターン「${esc(b.pattern.name)}」を練習する →</a></p>` : ''}`;
+        res.hidden = false;
+      });
+      markBlanksInText();
+      const score = answers.filter((a) => a.ok).length;
+      $('[data-score]').textContent = String(score);
+      const over = sec - D.minutes * 60;
+      $('[data-time]').textContent =
+        `かかった時間 ${fmt(sec)}（目安 ${D.minutes}:00）` + (over > 0 ? `　目安より ${fmt(over)} 長くかかりました` : '　目安の時間内です');
+      $('[data-marks]').innerHTML = D.blanks
+        .map((b, i) => `<li class="${answers[i].ok ? 'ok' : 'ng'}"><a href="#" data-jump="${esc(b.id)}"><span class="bx">${b.mark}</span><span class="sym">${answers[i].ok ? '○' : '×'}</span></a></li>`)
+        .join('');
+      // まちがえた空欄に関係するパターン（次に何をするか）
+      const pats = new Map<string, { name: string; href: string; marks: string[] }>();
+      D.blanks.forEach((b, i) => {
+        if (answers[i].ok || !b.pattern) return;
+        const x = pats.get(b.pattern.href) ?? { ...b.pattern, marks: [] };
+        x.marks.push(b.mark);
+        pats.set(b.pattern.href, x);
+      });
+      const patsEl = $('[data-pats]');
+      patsEl.innerHTML = [...pats.values()]
+        .map((x) => `<a class="pat-go" href="${x.href}"><span class="pat-k">${x.marks.map((m) => `<span class="bx">${m}</span>`).join('')} をまちがえたら</span><span class="pat-n">パターン「${esc(x.name)}」を練習する →</span></a>`)
+        .join('');
+      patsEl.hidden = pats.size === 0;
+      result.hidden = false;
+      result.focus();
+      result.scrollIntoView({ block: 'start' });
+      emitLearn({ type: 'exam-end', exam: D.id, sec, answers });
+    }
+    root.addEventListener('click', (e) => {
+      const j = (e.target as HTMLElement).closest<HTMLElement>('[data-jump]');
+      if (!j) return;
+      e.preventDefault();
+      const f = root.querySelector<HTMLElement>(`[data-blank="${CSS.escape(j.dataset.jump!)}"]`);
+      f?.scrollIntoView({ block: 'center' });
+    });
+    $('[data-grade]').addEventListener('click', () => {
+      const rest = D.blanks.length - countDone();
+      if (rest > 0) {
+        $('[data-confirm-t]').textContent = `まだ選んでいない空欄が ${rest}こ あります。このまま答え合わせをしますか？`;
+        confirmBox.hidden = false;
+        return;
+      }
+      grade();
+    });
+    $('[data-grade-anyway]').addEventListener('click', grade);
+    $('[data-cancel]').addEventListener('click', () => (confirmBox.hidden = true));
+
+    drawCode();
+  }
+</script>
+
+<style>
+  .exam { padding: 24px 0 0; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 2px solid var(--ink);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* はじめる前 */
+  .start { max-width: 46em; padding: 20px 22px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg-alt); }
+  .facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .facts .k { display: block; font-size: 12px; color: var(--muted); }
+  .facts .v { font-size: 20px; font-weight: 700; }
+  .how { margin: 0 0 16px; }
+  .start[hidden], .paper[hidden], .result[hidden], .bar[hidden], .confirm[hidden] { display: none; }
+
+  /* 空欄の枠 */
+  .exam :global(.bx) {
+    display: inline-grid;
+    place-items: center;
+    min-width: 2.1em;
+    padding: 0 0.3em;
+    margin: 0 0.15em;
+    border: 2px solid var(--ink);
+    border-radius: 3px;
+    background: #fff;
+    color: var(--ink);
+    font-weight: 700;
+    font-family: var(--font, inherit);
+    line-height: 1.5;
+  }
+  .exam :global(.bx.ok) { border-color: var(--ok); background: var(--ok-tint, #e8f5ee); }
+  .exam :global(.bx.ng) { border-color: var(--ng); background: var(--ng-tint, #fdecec); }
+  .exam :global(.lines .bx) { color: #0f1a2a; }
+
+  /* 問題 */
+  .paper { max-width: 52em; }
+  .lead { padding: 18px 20px; border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .lead p { margin: 0; }
+  .lead p + p { margin-top: 10px; }
+  .sec { margin-top: 32px; }
+  .sec-h { margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: 20px; }
+  .sec-p { margin: 0 0 10px; line-height: 1.9; }
+  .note { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+
+  .code { margin: 14px 0 0; }
+  .code-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .code-h { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .nt { display: inline-flex; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
+  .nt-b { padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .nt-b[aria-pressed='true'] { background: var(--ink); color: #fff; }
+  .lines { margin: 0; padding: 6px 0; list-style: none; border-radius: var(--r); background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; overflow-x: auto; }
+  .lines :global(li) { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px 0 6px; }
+  .lines :global(.cno) { flex: none; width: 3.2em; color: #7d8ca3; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+  .lines:global(.py) :global(.cno) { width: 1.8em; }
+  .lines :global(code.cl) { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font-size: inherit; white-space: pre-wrap; }
+  .exam :global(.c-fn) { color: #9cc8f0; }
+  .exam :global(.c-str) { color: #ffc994; }
+  .exam :global(.c-var) { color: #ffe08a; }
+  .exam :global(.c-num) { color: #b8f0c8; }
+  .exam :global(.c-op) { color: #f0b8e0; }
+  .exam :global(.c-kw) { color: #c4a7ff; }
+  .exam :global(.c-blk) { color: #5d6b82; }
+  .exam :global(.c-com) { color: #8a97ab; }
+
+  .qfig { margin: 14px 0 0; }
+  .qfig :global(.fig) { margin: 0; }
+  .qfig :global(.fig-title) { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+  .qfig :global(.fig-svg) { display: block; width: 100%; max-width: 480px; height: auto; }
+  .qfig :global(.fig-scroll) { overflow-x: auto; }
+  .qfig :global(.fig-table) { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .qfig :global(.fig-table th), .qfig :global(.fig-table td) { padding: 6px 12px; border: 1px solid var(--line-strong); text-align: left; }
+  .qfig :global(.fig-table td), .qfig :global(.fig-table tbody th) { white-space: nowrap; }
+  .qfig :global(.fig-table thead th) { background: var(--bg-alt); font-weight: 700; }
+  .qfig :global(.fig-table td.n) { text-align: right; }
+
+  /* 解答群 */
+  .blank { margin: 16px 0 0; padding: 12px 14px 14px; border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .blank legend { display: flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 14px; font-weight: 700; }
+  .legend-t { color: var(--muted); }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: 6px 10px; }
+  .opt { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; line-height: 1.5; }
+  .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
+  .opt:has(input:disabled) { cursor: default; }
+  .opt input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+  .num { flex: none; font-weight: 700; color: var(--muted); }
+  .opt-code { padding: 1px 6px; border-radius: 4px; background: #0f1a2a; color: #f2f5fa; font-size: 14px; }
+  .opt.correct { border-color: var(--ok); background: var(--ok-tint); }
+  .opt.wrong { border-color: var(--ng); background: var(--ng-tint); }
+  .blank.ok { border-color: var(--ok); }
+  .blank.ng { border-color: var(--ng); }
+  .res { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+  .res[hidden] { display: none; }
+  .res :global(.verdict) { margin: 0 0 4px; font-weight: 700; }
+  .blank.ok .res :global(.verdict) { color: var(--ok); }
+  .blank.ng .res :global(.verdict) { color: var(--ng); }
+  .res :global(.line) { margin: 0; font-size: 15px; }
+  .res :global(.line .k) { display: inline-block; min-width: 7em; color: var(--muted); font-size: 13px; }
+  .res :global(.explain) { margin: 8px 0 0; }
+  .res :global(.terms) { margin: 6px 0 0; font-size: 14px; }
+
+  /* 下の帯 */
+  .bar { position: sticky; bottom: 0; z-index: 5; margin-top: 32px; border-top: 2px solid var(--ink); background: var(--bg); }
+  .bar-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 0; }
+  .clock, .done { margin: 0; font-variant-numeric: tabular-nums; }
+  .clock time { font-size: 20px; font-weight: 700; }
+  .bar .k { font-size: 13px; color: var(--muted); }
+  .bar [data-grade] { margin-left: auto; }
+  .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 0 12px; }
+  .confirm p { margin: 0; flex-basis: 100%; font-weight: 700; color: var(--ng); }
+
+  /* 答え合わせの結果 */
+  .result { max-width: 46em; margin: 0 0 8px; padding: 20px 22px; border: 2px solid var(--ink); border-radius: var(--r); }
+  .result:focus { outline: none; }
+  .result-h { margin: 0; font-size: 20px; }
+  .score { margin: 8px 0 0; }
+  .score b { font-size: 40px; line-height: 1; }
+  .of { margin-left: 4px; color: var(--muted); }
+  .time { margin: 4px 0 0; }
+  .marks { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+  .marks :global(a) { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: inherit; text-decoration: none; }
+  .marks :global(li.ok .sym) { color: var(--ok); font-weight: 700; }
+  .marks :global(li.ng .sym) { color: var(--ng); font-weight: 700; }
+  .result-note { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+  .result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .pats { display: grid; gap: 8px; margin: 14px 0 0; }
+  .pats :global(.pat-go) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 12px 16px; border: 2px solid var(--accent); border-radius: var(--r); background: var(--accent-tint); color: var(--ink); text-decoration: none; }
+  .pats :global(.pat-go:hover) { background: #dce8f3; }
+  .pats :global(.pat-k) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 14px; color: var(--ink-2); }
+  .pats :global(.pat-n) { font-weight: 700; color: var(--accent); }
+  .exam :global(.to-pat) { margin: 8px 0 0; font-size: 14px; font-weight: 700; }
+  .more { margin-top: 16px; }
+  .more-h { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .more ul { margin: 0; padding-left: 1.2em; }
+
+  @media (max-width: 640px) {
+    .lead { padding: 14px; }
+    .lines { font-size: 14px; }
+    .bar-in { gap: 4px 14px; }
+    .bar [data-grade] { width: 100%; margin-left: 0; }
+  }
+</style>

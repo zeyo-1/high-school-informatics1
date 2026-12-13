@@ -3,7 +3,7 @@
 #   reading / en … 読み方 / 英語（なくてもよい）
 #   topic … units.yaml の topics のどれか
 #   desc  … 説明
-#   labs  … 関係する「さわって学ぶ」教材のフォルダ名（なくてもよい）
+#   labs  … 関係する「しくみを学ぶ」教材のフォルダ名（なくてもよい）
 unit: 2
 terms:
   - term: アナログ

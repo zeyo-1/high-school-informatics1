@@ -4,7 +4,7 @@
 //  - 送れなかった記録は端末に残して、次の機会に送る。画面には「送れていない記録」の数を出す
 //  - ほかの端末が先に書いていたら、両方の記録を合わせてから書き直す（どちらの記録も消さない）
 //  - ログアウトすると、この端末に残した記録を消す（共用の端末で、次の人に見えないように）
-import { addAttempt, addChapter, addClear, addMission, emptyItem, isItem, itemKey, mergeItems, type Item, type ItemOf, type Kind, type User, type ValidIds } from './core';
+import { addAttempt, addChapter, addClear, addExam, addMission, emptyItem, isItem, itemKey, mergeItems, type Item, type ItemOf, type Kind, type User, type ValidIds } from './core';
 import { OfflineError, type Store } from './ports';
 
 const LOCAL_PREFIX = 'sawatte.rec.v1.';
@@ -106,10 +106,24 @@ export class Recorder {
     this.mutate('nazo', quest, (it) => addClear(it, new Date().toISOString()));
     return true;
   }
-  /** さわって学ぶのミッションをクリアした */
+  /** しくみを学ぶのミッションをクリアした */
   labMission(lab: string, mission: string) {
     if (!this.valid.lab[lab]?.includes(mission)) return false;
     this.mutate('lab', lab, (it) => addMission(it, mission, new Date().toISOString()));
+    return true;
+  }
+  /** 共通テスト演習の大問を答え合わせした（空欄の ID は「大問#ア」） */
+  exam(exam: string, sec: number, answers: { id: string; ok: boolean; answer: string }[]) {
+    const marks = this.valid.exam?.[exam];
+    if (!marks || !Number.isFinite(sec) || sec < 0) return false;
+    const ans: Record<string, { ok: boolean; a: string }> = {};
+    for (const x of answers) {
+      const m = x.id.startsWith(`${exam}#`) ? x.id.slice(exam.length + 1) : '';
+      if (!marks.includes(m) || typeof x.ok !== 'boolean' || typeof x.answer !== 'string') return false;
+      ans[m] = { ok: x.ok, a: x.answer.slice(0, 500) };
+    }
+    if (Object.keys(ans).length !== marks.length) return false;
+    this.mutate('exam', exam, (it) => addExam(it, { at: new Date().toISOString(), sec: Math.round(sec), ans }));
     return true;
   }
 

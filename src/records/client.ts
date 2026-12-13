@@ -19,7 +19,7 @@ function validIds(): ValidIds {
   try {
     return JSON.parse(document.querySelector('[data-rec-valid]')?.textContent || '');
   } catch {
-    return { quiz: {}, nazo: {}, lab: {} };
+    return { quiz: {}, nazo: {}, lab: {}, exam: {} };
   }
 }
 
@@ -59,7 +59,7 @@ function listen() {
         markRecorded('lab', e.lab, e.mission);
         rec.flush();
       }
-    }
+    } else if (e.type === 'exam-end') rec.exam(e.exam, e.sec, e.answers) && rec.flush();
   });
   // ページを離れるとき・つながったときにも、送れていない記録を送る
   const flush = () => session().then((s) => s?.rec.flush());
@@ -188,7 +188,7 @@ function account(root: HTMLElement) {
         const li = document.createElement('li');
         const k = document.createElement('span');
         k.className = 'c-k';
-        k.textContent = c.kind === 'lab' ? 'さわって学ぶ' : '謎解き';
+        k.textContent = c.kind === 'lab' ? 'しくみを学ぶ' : '謎解き';
         const t = document.createElement('span');
         t.className = 'c-t';
         t.textContent = names[c.kind]?.[c.ref] ?? c.ref;

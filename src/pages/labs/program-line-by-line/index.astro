@@ -1,23 +1,22 @@
 ---
-// さわって学ぶ「プログラムを1行ずつ動かす」（分野 (3)「プログラミングの基本」）
+// しくみを学ぶ「プログラムを1行ずつ動かす」（分野 (3)「プログラミングの基本」）
 //   開発環境（IDE）のような1画面：左に STEP・お題・ミッション、右にエディタ・コンソール・変数。
 //   動きは src/scripts/codelab.ts、プログラムを読んで動かすしくみは src/scripts/proglang.ts
 import Base from '../../../layouts/Base.astro';
-import { getCatalog, href, modeHref, topicHref, questHref } from '../../../lib/catalog';
+import { getCatalog, href, modeHref, topicHref, patternHref } from '../../../lib/catalog';
 
 const { labById, topicsOf } = await getCatalog();
 const lab = labById('program-line-by-line')!;
 const topic = topicsOf(lab.unit).find((t) => t.name === lab.topic)!;
-const quests = topic.quests ?? [];
 ---
 
-<Base title={`${lab.title}（さわって学ぶ）`} description={lab.catch} current="labs">
+<Base title={`${lab.title}（しくみを学ぶ）`} description={lab.catch} current="labs">
   <main id="main" class="lab" data-codelab>
     <div class="wrap head">
       <h1 class="lab-title">{lab.title}</h1>
       <ol class="crumb">
         <li><a href={href()}>トップ</a></li>
-        <li><a href={modeHref('labs')}>さわって学ぶ</a></li>
+        <li><a href={modeHref('labs')}>しくみを学ぶ</a></li>
         <li><a href={topicHref('labs', lab.unit, topic.slug)}>({lab.unit}) {topic.name}</a></li>
       </ol>
     </div>
@@ -161,9 +160,9 @@ const quests = topic.quests ?? [];
       <aside class="more">
         <p class="more-h">「{topic.name}」をほかの学び方で</p>
         <ul>
-          {quests.map((q) => <li><a href={questHref(q.id)}>謎解き『{q.title}』</a></li>)}
           {topic.questions.length > 0 && <li><a href={topicHref('quiz', lab.unit, topic.slug)}>クイズ（{topic.questions.length}問）</a></li>}
           {topic.terms.length > 0 && <li><a href={topicHref('terms', lab.unit, topic.slug)}>用語（{topic.terms.length}語）</a></li>}
+          <li><a href={patternHref('trace')}>パターン「処理を順番に追う」</a></li>
         </ul>
         <p class="more-p">書いたプログラムとミッションの記録は、この端末のブラウザの中だけに保存します。どこにも送りません。</p>
       </aside>

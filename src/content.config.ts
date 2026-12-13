@@ -27,7 +27,7 @@ const units = defineCollection({
   }),
 });
 
-// さわって学ぶ教材（src/content/labs/*.yaml。ファイル名がそのまま URL になる）
+// しくみを学ぶ教材（src/content/labs/*.yaml。ファイル名がそのまま URL になる）
 //   例：tcp-and-udp.yaml → /labs/tcp-and-udp/（中身は public/labs/tcp-and-udp/）
 const labs = defineCollection({
   loader: glob({ pattern: '*.yaml', base: './src/content/labs' }),
@@ -303,7 +303,7 @@ const quests = defineCollection({
     summary: z.string(), // 一覧に出す紹介
     learn: z.array(z.string()).min(1), // このクエストでわかること
     password: z.string(), // クリアの合言葉（先生が確かめる）
-    labs: z.array(z.string()).default([]), // 関係する「さわって学ぶ」教材
+    labs: z.array(z.string()).default([]), // 関係する「しくみを学ぶ」教材
     cast: z.record(
       z.string(),
       z.object({
@@ -354,4 +354,71 @@ const quests = defineCollection({
   }),
 });
 
-export const collections = { units, labs, terms, quizzes, quests };
+// 共通テスト演習（src/content/exams/*.yaml。ファイル名がそのまま URL になる：/exams/play/<ファイル名>/）
+//   1ファイルが1つの大問。lead（場面の説明）のあとに、問1・問2…（sections）が続く
+//   文やプログラムの中の空欄は【ア】のように書き、その問の blanks に、空欄ごとの解答群・正解・解説を書く
+//   空欄の記録用の ID は「ファイル名#ア」。空欄の記号は、あとから付けかえない
+//   書き方は exams/ranking-program.yaml（第3問の形）と exams/sleep-and-smartphone.yaml（第4問の形）を参照
+const MARKS = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ';
+const exams = defineCollection({
+  loader: glob({ pattern: '*.yaml', base: './src/content/exams' }),
+  schema: z
+    .object({
+      title: z.string(),
+      part: z.number().int().min(1).max(4), // 共通テストの第何問の形か
+      unit: z.number().int().min(1).max(4),
+      topic: z.string(), // units.yaml の細かい分野の名前
+      minutes: z.number().int().positive(), // 目安の時間
+      summary: z.string(),
+      learn: z.array(z.string()).min(1),
+      lead: z.array(z.string()).min(1), // 場面の説明（段落ごと）
+      sections: z
+        .array(
+          z
+            .object({
+              text: z.array(z.string()).min(1), // 問の本文（段落ごと）。空欄は【ア】
+              code: z.array(z.string()).optional(), // プログラム（共通テスト用プログラム表記。行番号つきで出す）
+              fig: quizFig.optional(),
+              note: z.string().optional(), // 図やプログラムのあとの補足
+              blanks: z
+                .array(
+                  z
+                    .object({
+                      mark: z.string().regex(new RegExp(`^[${MARKS}]$`)),
+                      choices: z.array(z.string()).min(2).max(8), // 解答群（⓪①②…の順に表示）
+                      answer: z.string(),
+                      explain: z.string(),
+                      terms: z.array(z.string()).default([]),
+                      codeChoices: z.boolean().default(false), // 解答群をプログラムとして見せる（書き方の切りかえで変わる）
+                      pattern: z.string().optional(), // この空欄で使うパターン（src/lib/patterns.ts の id）。まちがえたとき「このパターンを練習する」を出す
+                    })
+                    .strict()
+                    .refine((b) => b.choices.includes(b.answer), { message: 'answer が choices の中にありません' }),
+                )
+                .min(1),
+            })
+            .strict(),
+        )
+        .min(1),
+    })
+    .strict()
+    .superRefine((e, ctx) => {
+      const marks = e.sections.flatMap((s) => s.blanks.map((b) => b.mark));
+      // 空欄の記号は、ア・イ・ウ…の順に、重ならずに使う
+      marks.forEach((m, i) => {
+        if (m !== MARKS[i]) ctx.addIssue({ code: 'custom', message: `空欄の記号は ア から順に使ってください（${i + 1}つ目が「${m}」）` });
+      });
+      // 文・プログラムの中の【ア】と、blanks の記号が合っているか（前の問の空欄を、本文で引き合いに出すのはよい）
+      e.sections.forEach((s, i) => {
+        const inText = [...[...s.text, ...(s.code ?? [])].join('\n').matchAll(/【(.)】/g)].map((m) => m[1]);
+        const want = s.blanks.map((b) => b.mark);
+        const before = new Set(e.sections.slice(0, i).flatMap((x) => x.blanks.map((b) => b.mark)));
+        const missing = want.filter((m) => !inText.includes(m));
+        const extra = inText.filter((m) => !want.includes(m) && !before.has(m));
+        if (missing.length || extra.length)
+          ctx.addIssue({ code: 'custom', message: `問${i + 1}：本文の空欄と blanks が合いません（本文にない：${missing.join('・') || 'なし'}、blanks にない：${extra.join('・') || 'なし'}）` });
+      });
+    }),
+});
+
+export const collections = { units, labs, terms, quizzes, quests, exams };

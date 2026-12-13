@@ -1,0 +1,43 @@
+---
+// パターンを学ぶ：1つのパターンを練習するページ（例：/patterns/trace/）
+import Base from '../../layouts/Base.astro';
+import PatternPlayer from '../../components/PatternPlayer.astro';
+import { examHref, getCatalog, href, modeHref, modeOf } from '../../lib/catalog';
+import { PATTERNS, SET_SIZE, type PatternId } from '../../lib/patterns';
+
+export function getStaticPaths() {
+  return PATTERNS.map((p) => ({ params: { id: p.id } }));
+}
+const p = PATTERNS.find((x) => x.id === Astro.params.id)!;
+const m = modeOf('patterns');
+const { exams } = await getCatalog();
+const using = exams.filter((e) => e.sections.some((s) => s.blanks.some((b) => b.pattern === p.id))).map((e) => ({ title: e.title, part: e.part, href: examHref(e.id) }));
+---
+
+<Base title={`${p.name}（${m.label}）`} description={`${m.label}「${p.name}」：${p.lead}${SET_SIZE}問を解くたびに、数値やプログラムが変わります。`} current="patterns">
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li><a href={modeHref('patterns')}>{m.label}</a></li>
+        <li aria-current="page">{p.name}</li>
+      </ol>
+      <div class="title-row">
+        <span class="mark" aria-hidden="true">{m.mark}</span>
+        <div>
+          <h1 class="page-title">{p.name}</h1>
+          <p class="page-lead">{p.lead}</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap section">
+    <PatternPlayer id={p.id as PatternId} back={modeHref('patterns')} exams={using} />
+  </div>
+</Base>
+
+<style>
+  .title-row { display: flex; gap: 18px; align-items: flex-start; }
+  .title-row .mark { font-size: 20px; margin-top: 4px; }
+</style>

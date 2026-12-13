@@ -1,6 +1,6 @@
 // 学習記録の画面で共通に使う、小さな道具
 import type { RecCatalog } from './catalog';
-import { attemptsByQuestion, quizSummary, type Item } from './core';
+import { attemptsByQuestion, examScore, quizSummary, type Item } from './core';
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -65,11 +65,34 @@ export function summarize(cat: RecCatalog, items: Item[]) {
       lab: labs.length ? { done: labs.reduce((a, l) => a + missionsOf(l.id), 0), total: labs.reduce((a, l) => a + l.missions.length, 0) } : null,
     };
   });
-  const times = items.flatMap((it) =>
-    it.kind === 'quiz' ? Object.values(it.data.q).flatMap((l) => l.map((a) => a.at)) : it.kind === 'nazo' ? Object.values(it.data.ch) : Object.values(it.data.m),
+  // 共通テスト演習：大問ごとの回数・最高・最後
+  const exams = cat.exams.map((e) => {
+    const it = items.find((x) => x.kind === 'exam' && x.ref === e.id);
+    const t = it && it.kind === 'exam' ? it.data.t : [];
+    const scores = t.map(examScore);
+    return {
+      id: e.id,
+      title: e.title,
+      part: e.part,
+      href: e.href,
+      minutes: e.minutes,
+      total: e.blanks.length,
+      tries: t.length,
+      best: scores.length ? Math.max(...scores) : null,
+      last: t.length ? { score: scores[scores.length - 1], sec: t[t.length - 1].sec, at: t[t.length - 1].at } : null,
+    };
+  });
+  const times: string[] = items.flatMap((it) =>
+    it.kind === 'quiz'
+      ? Object.values(it.data.q).flatMap((l) => l.map((a) => a.at))
+      : it.kind === 'nazo'
+        ? Object.values(it.data.ch)
+        : it.kind === 'exam'
+          ? it.data.t.map((x) => x.at)
+          : Object.values(it.data.m),
   );
   const last = times.sort().at(-1) ?? null;
-  return { byQ, quiz, nazo, lab, units, chaptersOf, missionsOf, last };
+  return { byQ, quiz, nazo, lab, units, exams, chaptersOf, missionsOf, last };
 }
 
 /** 最近の学習（新しい順）。クイズは日と細かい分野ごとにまとめる */
@@ -96,6 +119,10 @@ export function recent(cat: RecCatalog, items: Item[], max = 10) {
       if (!q) continue;
       for (const [c, at] of Object.entries(it.data.ch)) out.push({ at, kind: '謎解き', title: q.title, href: q.href, what: `第${c}章クリア` });
       if (it.data.clear) out.push({ at: it.data.clear, kind: '謎解き', title: q.title, href: q.href, what: '最後までクリア' });
+    } else if (it.kind === 'exam') {
+      const e = cat.exams.find((x) => x.id === it.ref);
+      if (!e) continue;
+      for (const t of it.data.t) out.push({ at: t.at, kind: '共通テスト演習', title: e.title, href: e.href, what: `${examScore(t)}／${e.blanks.length} 正解` });
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
@@ -106,14 +133,14 @@ export function recent(cat: RecCatalog, items: Item[], max = 10) {
         d.n++;
         byDay.set(dayOf(at), d);
       }
-      for (const d of byDay.values()) out.push({ at: d.at, kind: 'さわって学ぶ', title: l.title, href: l.href, what: `ミッション ${d.n}つクリア` });
+      for (const d of byDay.values()) out.push({ at: d.at, kind: 'しくみを学ぶ', title: l.title, href: l.href, what: `ミッション ${d.n}つクリア` });
     }
   }
   for (const g of groups.values()) out.push({ at: g.at, kind: 'クイズ', title: g.topic, href: g.href, what: `${g.n}問 解いて ${g.ok}問 正解` });
   return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, max);
 }
 
-/** 分野ごとの進み具合（クイズの解いた問題と正答率・謎解きの章・さわって学ぶのミッション）。自分の記録と教員の一覧で使う */
+/** 分野ごとの進み具合（クイズの解いた問題と正答率・謎解きの章・しくみを学ぶのミッション）。自分の記録と教員の一覧で使う */
 export function unitsHtml(cat: RecCatalog, S: ReturnType<typeof summarize>) {
   const row = (label: string, done: number, total: number, unit: string, extra = '') =>
     `<div class="u-row"><p class="u-l"><span class="u-k">${label}</span><span class="u-n">${done}／${total}${unit}${extra ? `<span class="u-x">${extra}</span>` : ''}</span></p>${bar(done, total, `${label} ${done}／${total}${unit}`)}</div>`;
@@ -125,7 +152,7 @@ export function unitsHtml(cat: RecCatalog, S: ReturnType<typeof summarize>) {
         <p class="u-h">${esc(unitName(cat, u.no))}</p>
         ${u.quiz ? row('クイズ', u.quiz.answered, u.quiz.total, '問', `正答率 ${pct(u.quiz.rate)}`) : ''}
         ${u.nazo ? row('謎解き', u.nazo.done, u.nazo.total, '章') : ''}
-        ${u.lab ? row('さわって学ぶ', u.lab.done, u.lab.total, '') : ''}
+        ${u.lab ? row('しくみを学ぶ', u.lab.done, u.lab.total, '') : ''}
       </li>`,
     )
     .join('');
@@ -133,6 +160,19 @@ export function unitsHtml(cat: RecCatalog, S: ReturnType<typeof summarize>) {
 }
 
 /** 最近の学習の一覧（新しい順）。記録がないときは empty を出す */
+/** 共通テスト演習の大問ごとの結果（解いたものがなければ空） */
+export function examsHtml(S: ReturnType<typeof summarize>) {
+  const done = S.exams.filter((e) => e.tries > 0);
+  if (!done.length) return '';
+  const mmss = (sec: number) => `${Math.floor(sec / 60)}分${String(sec % 60).padStart(2, '0')}秒`;
+  return `<table class="r-exams"><thead><tr><th scope="col">大問</th><th scope="col">回数</th><th scope="col">いちばんよかった回</th><th scope="col">最後の回</th></tr></thead><tbody>${done
+    .map(
+      (e) =>
+        `<tr><th scope="row"><span class="r-ex-part">第${e.part}問の形</span><a href="${esc(e.href)}">${esc(e.title)}</a></th><td>${e.tries}回</td><td>${e.best}／${e.total}</td><td>${e.last!.score}／${e.total}<span class="r-ex-sub">${mmss(e.last!.sec)}（目安${e.minutes}分）・${esc(fmtTime(e.last!.at, false))}</span></td></tr>`,
+    )
+    .join('')}</tbody></table>`;
+}
+
 export function recentHtml(cat: RecCatalog, items: Item[], empty: string) {
   const ev = recent(cat, items);
   if (!ev.length) return empty;
@@ -169,7 +209,7 @@ export function tilesHtml(S: ReturnType<typeof summarize>, reviewHref?: string) 
       <li class="r-tile"><p class="t-h">正答率</p><p class="t-v"><b>${q.rate === null ? '—' : Math.round(q.rate * 100)}</b>${q.rate === null ? '' : '%'}</p>${meter(q.correct, q.tries, `正答率 ${pct(q.rate)}`)}<p class="t-s"><span class="nw">正解 ${q.correct}回</span> ／ <span class="nw">解いた ${q.tries}回</span></p></li>
       <li>${reviewHref ? `<a class="r-tile${q.pending ? ' warn' : ''}" href="${reviewHref}">${wrong}</a>` : `<div class="r-tile${q.pending ? ' warn' : ''}">${wrong}</div>`}</li>
       <li class="r-tile"><p class="t-h">謎解き</p><p class="t-v"><b>${S.nazo.done}</b>／${S.nazo.total}章</p>${meter(S.nazo.done, S.nazo.total, `クリアした章 ${S.nazo.done}／${S.nazo.total}`)}<p class="t-s">クリアした章</p></li>
-      <li class="r-tile"><p class="t-h">さわって学ぶ</p><p class="t-v"><b>${S.lab.done}</b>／${S.lab.total}</p>${meter(S.lab.done, S.lab.total, `クリアしたミッション ${S.lab.done}／${S.lab.total}`)}<p class="t-s">クリアしたミッション</p></li>
+      <li class="r-tile"><p class="t-h">しくみを学ぶ</p><p class="t-v"><b>${S.lab.done}</b>／${S.lab.total}</p>${meter(S.lab.done, S.lab.total, `クリアしたミッション ${S.lab.done}／${S.lab.total}`)}<p class="t-s">クリアしたミッション</p></li>
     </ul>`;
 }
 
@@ -196,6 +236,10 @@ export function activity(cat: RecCatalog, items: Item[], days = 28, now = new Da
       const q = cat.quests.find((x) => x.id === it.ref);
       if (!q) continue;
       for (const [c, at] of Object.entries(it.data.ch)) byKey.get(dayOf(at))?.other.push(`謎解き「${q.title}」第${c}章クリア`);
+    } else if (it.kind === 'exam') {
+      const e = cat.exams.find((x) => x.id === it.ref);
+      if (!e) continue;
+      for (const t of it.data.t) byKey.get(dayOf(t.at))?.other.push(`共通テスト演習「${e.title}」${examScore(t)}／${e.blanks.length} 正解`);
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
@@ -236,7 +280,7 @@ export function activityHtml(cat: RecCatalog, items: Item[], days = 28) {
   return `
     <figure class="r-chart">
       <p class="r-sum">学習した日 <b>${active}</b>日　解いた <b>${all}</b>問　正答率 <b>${pct(all ? ok / all : null)}</b></p>
-      <p class="r-legend">${swatch('ok')}正解　${swatch('ng')}まちがい　<i class="sw dot" aria-hidden="true"></i>謎解き・さわって学ぶ</p>
+      <p class="r-legend">${swatch('ok')}正解　${swatch('ng')}まちがい　<i class="sw dot" aria-hidden="true"></i>謎解き・しくみを学ぶ</p>
       <div class="ac" tabindex="0" role="group" aria-label="この${days / 7}週間に、クイズを解いた数（左右のキーで日を選ぶ。表で見ることもできます）">
         <div class="ac-y" aria-hidden="true">${ticks.map((v) => `<span style="bottom:${h(v)}">${v}</span>`).join('')}</div>
         <div class="ac-plot">
@@ -247,7 +291,7 @@ export function activityHtml(cat: RecCatalog, items: Item[], days = 28) {
       </div>
       <details class="r-table"><summary>表で見る</summary>${
         rows
-          ? `<table><thead><tr><th scope="col">日</th><th scope="col">正解</th><th scope="col">まちがい</th><th scope="col">謎解き・さわって学ぶ</th></tr></thead><tbody>${rows}</tbody></table>`
+          ? `<table><thead><tr><th scope="col">日</th><th scope="col">正解</th><th scope="col">まちがい</th><th scope="col">謎解き・しくみを学ぶ</th></tr></thead><tbody>${rows}</tbody></table>`
           : '<p class="r-note">この期間の記録はありません。</p>'
       }</details>
     </figure>`;
@@ -372,7 +416,7 @@ if (typeof document !== 'undefined') {
 }
 
 // ================ 書き出し（教員の一覧と、年度替わりの処理で使う） ================
-/** 記録を1行に1つの形にする（クイズは1回の解答、謎解きは1つの章、さわって学ぶは1つのミッション） */
+/** 記録を1行に1つの形にする（クイズは1回の解答、謎解きは1つの章、しくみを学ぶは1つのミッション） */
 export function recordRows(cat: RecCatalog, items: Item[]) {
   const rows: { kind: string; unit: number; title: string; id: string; content: string; answer: string; result: string; at: string }[] = [];
   for (const it of items) {
@@ -387,11 +431,19 @@ export function recordRows(cat: RecCatalog, items: Item[]) {
       if (!q) continue;
       for (const [c, at] of Object.entries(it.data.ch)) rows.push({ kind: '謎解き', unit: q.unit, title: q.title, id: `第${c}章`, content: q.chapters[Number(c) - 1] ?? '', answer: '', result: 'クリア', at });
       if (it.data.clear) rows.push({ kind: '謎解き', unit: q.unit, title: q.title, id: '最後まで', content: '', answer: '', result: 'クリア', at: it.data.clear });
+    } else if (it.kind === 'exam') {
+      const e = cat.exams.find((x) => x.id === it.ref);
+      if (!e) continue;
+      for (const t of it.data.t)
+        for (const b of e.blanks) {
+          const v = t.ans[b.mark];
+          if (v) rows.push({ kind: '共通テスト演習', unit: e.unit, title: e.title, id: `${e.id}#${b.mark}`, content: `問${b.sec} 空欄${b.mark}（${t.sec}秒）`, answer: v.a, result: v.ok ? '正解' : '不正解', at: t.at });
+        }
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
       for (const [mid, at] of Object.entries(it.data.m))
-        rows.push({ kind: 'さわって学ぶ', unit: l.unit, title: l.title, id: mid, content: l.missions.find((m) => m.id === mid)?.text ?? '', answer: '', result: 'クリア', at });
+        rows.push({ kind: 'しくみを学ぶ', unit: l.unit, title: l.title, id: mid, content: l.missions.find((m) => m.id === mid)?.text ?? '', answer: '', result: 'クリア', at });
     }
   }
   return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));

@@ -13,7 +13,7 @@ import RecordsLayout from '../RecordsLayout.astro';
   import { store } from '../adapters';
   import { devResetAll, devSeed } from '../dev';
   import { NEED_STREAK, questionState, userLabel, type Item, type User } from '../core';
-  import { activityHtml, bar, copyWithFeedback, downloadText, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, recordRows, summarize, tilesHtml, toCsv, topicRatesHtml, toTsv, unitsHtml } from '../view';
+  import { activityHtml, bar, examsHtml, copyWithFeedback, downloadText, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, recordRows, summarize, tilesHtml, toCsv, topicRatesHtml, toTsv, unitsHtml } from '../view';
 
   const root = document.querySelector<HTMLElement>('[data-tl]')!;
   const cat = readCatalog();
@@ -76,7 +76,7 @@ import RecordsLayout from '../RecordsLayout.astro';
           <span class="dev">開発用 <button type="button" class="mini" data-seed>見本の記録を入れる</button><button type="button" class="mini" data-reset>テスト用の記録をすべて消す</button></span>
         </div>
         <div class="tl-wrap"><table class="tl">
-          <thead><tr><th scope="col">番号</th><th scope="col">名前</th><th scope="col">クイズ（解いた問題）</th><th scope="col">正答率</th><th scope="col">間違えた問題</th><th scope="col">謎解き（章）</th><th scope="col">さわって学ぶ</th><th scope="col">最後の学習</th></tr></thead>
+          <thead><tr><th scope="col">番号</th><th scope="col">名前</th><th scope="col">クイズ（解いた問題）</th><th scope="col">正答率</th><th scope="col">間違えた問題</th><th scope="col">謎解き（章）</th><th scope="col">しくみを学ぶ</th><th scope="col">最後の学習</th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>
         <p class="r-note">正答率は、正解した回数 ÷ 解いた回数です。名前を押すと、その生徒の記録が出ます。</p>
@@ -178,13 +178,14 @@ import RecordsLayout from '../RecordsLayout.astro';
         ${topicRatesHtml(cat, S)}
         <h3>分野ごとの進み具合</h3>
         ${unitsHtml(cat, S)}
+        ${examsHtml(S) ? `<h3>共通テスト演習</h3>${examsHtml(S)}` : ''}
         <h3>最近の学習</h3>
         ${recentHtml(cat, itemsOf(u), '<p class="r-note">まだ記録がありません。</p>')}
         <h3>クイズ（問題ごと）</h3>
         ${qrows ? `<div class="tl-wrap"><table class="tl qd"><thead><tr><th scope="col">分野</th><th scope="col">問題</th><th scope="col">解いた</th><th scope="col">正解</th><th scope="col">はじめ</th><th scope="col">最後の答え</th><th scope="col">間違えた問題</th></tr></thead><tbody>${qrows}</tbody></table></div>` : '<p class="r-note">まだ解いていません。</p>'}
         <h3>謎解き</h3>
         <ul class="qs">${quests}</ul>
-        <h3>さわって学ぶ</h3>
+        <h3>しくみを学ぶ</h3>
         <ul class="ls">${labs}</ul>
         <div class="erase">
           <p>本人や保護者から申し出があったときは、この生徒の記録をすべて消せます。元には戻せません。</p>

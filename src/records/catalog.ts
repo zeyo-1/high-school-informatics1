@@ -1,9 +1,9 @@
 // 学習記録の画面で使う、教材の一覧（ビルドのときに教材のデータから作り、ページに JSON で埋めこむ）
-import { getCatalog, href, labHref, questHref, topicHref } from '../lib/catalog';
+import { getCatalog, href, labHref, questHref, topicHref, examHref } from '../lib/catalog';
 import { MISSIONS } from '../scripts/codelab';
 import type { ValidIds } from './core';
 
-// ミッションのある「さわって学ぶ」教材（教材のフォルダ名 → ミッション）
+// ミッションのある「しくみを学ぶ」教材（教材のフォルダ名 → ミッション）
 const LAB_MISSIONS: Record<string, { id: string; text: string; task: string }[]> = {
   'program-line-by-line': MISSIONS.map((m) => ({ id: m.id, text: m.text, task: `${m.step}：${m.task}` })),
 };
@@ -21,14 +21,24 @@ export async function recCatalog() {
     const lab = c.labById(id)!;
     return { id, title: lab.title, unit: lab.unit, href: labHref(id), missions };
   });
+  const exams = c.exams.map((e) => ({
+    id: e.id,
+    title: e.title,
+    part: e.part,
+    unit: e.unit,
+    minutes: e.minutes,
+    href: examHref(e.id),
+    blanks: e.sections.flatMap((s, si) => s.blanks.map((b) => ({ mark: b.mark, sec: si + 1, answer: b.answer }))),
+  }));
   const valid: ValidIds = {
     quiz: Object.fromEntries(questions.map((q) => [q.id, q.unit])),
     nazo: Object.fromEntries(quests.map((q) => [q.id, q.chapters.length])),
     lab: Object.fromEntries(labs.map((l) => [l.id, l.missions.map((m) => m.id)])),
+    exam: Object.fromEntries(exams.map((e) => [e.id, e.blanks.map((b) => b.mark)])),
   };
   // 画面の中で作るリンク（試作ページでは、ここも試作ページのファイルにおきかわる）
-  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/') };
-  return { units, questions, quests, labs, valid, links };
+  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/'), exams: href('exams/') };
+  return { units, questions, quests, labs, exams, valid, links };
 }
 export type RecCatalog = Awaited<ReturnType<typeof recCatalog>>;
 
