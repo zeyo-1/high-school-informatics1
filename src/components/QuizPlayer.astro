@@ -5,6 +5,7 @@
 // review：間違えた問題の出題（学習記録の開発版）。はじめは何も出さず、出題する問題を
 //         sawatte:quiz-start イベント（detail.ids に問題の ID）で受け取ってから始める
 import { labHref, type Question, type Lab } from '../lib/catalog';
+import { figHtml } from '../lib/quizfig';
 import { runProgram } from '../scripts/proglang';
 
 interface Props {
@@ -39,6 +40,7 @@ const data = questions.map((q, n) => {
     q: q.q,
     type: q.type,
     code: q.code ?? null,
+    fig: figHtml(q.fig, `クイズ ${q.id}`), // 図・表の HTML（ビルドのときに作る）
     explain: q.explain,
     terms: q.terms.map((t) => ({ term: t, href: termHrefOf(q.unit, t) })),
     lab: q.lab ? { title: labById(q.lab)?.title ?? q.lab, href: labHref(q.lab) } : null,
@@ -62,6 +64,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
         data.map((d) => (
           <li>
             <p class="qtext">{d.q}</p>
+            {d.fig && <div class="qfig" set:html={d.fig} />}
             {d.code && <pre class="static-code">{d.code.join('\n')}</pre>}
             {d.lines && <pre class="static-code">{d.start.map((k) => d.lines![k]).join('\n')}</pre>}
             <ol class="static-choices">
@@ -100,6 +103,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
     <fieldset class="q">
       <legend class="qtext phrase" data-text></legend>
+      <div class="qfig" data-fig hidden></div>
       <ol class="qcode" data-code hidden aria-label="プログラム"></ol>
       <div class="choices" data-choices></div>
       <div class="order" data-order hidden>
@@ -151,6 +155,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     q: string;
     type: 'choice' | 'order';
     code: string[] | null;
+    fig: string | null;
     codeChoices: boolean;
     choices: string[];
     answer: number;
@@ -169,6 +174,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     const end = $('[data-end]');
     const choicesBox = $('[data-choices]');
     const codeBox = $('[data-code]');
+    const figBox = $('[data-fig]');
     const orderBox = $('[data-order]');
     const olines = $('[data-olines]');
     const err = $('[data-err]');
@@ -233,6 +239,9 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       $('[data-total]').textContent = String(order.length);
       $('[data-bar]').style.width = `${(step / order.length) * 100}%`;
       $('[data-text]').textContent = it.q;
+      // 図・表（ビルドのときに作った HTML）
+      figBox.innerHTML = it.fig ?? '';
+      figBox.hidden = !it.fig;
       drawCode(it);
       const isOrder = it.type === 'order';
       choicesBox.hidden = isOrder;
@@ -472,6 +481,20 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
   .err { margin: 12px 0 0; color: var(--ng); font-size: 14px; font-weight: 700; }
 
+  /* 問題にそえる図・表（src/lib/quizfig.ts） */
+  .qfig { margin: 16px 0 0; }
+  .qfig[hidden] { display: none; }
+  .qfig :global(.fig) { margin: 0; }
+  .qfig :global(.fig-title) { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+  .qfig :global(.fig-svg) { display: block; width: 100%; max-width: 480px; height: auto; }
+  .qfig :global(.fig-scroll) { overflow-x: auto; }
+  .qfig :global(.fig-table) { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .qfig :global(.fig-table th), .qfig :global(.fig-table td) { padding: 6px 14px; border: 1px solid var(--line-strong); text-align: left; }
+  .qfig :global(.fig-table td), .qfig :global(.fig-table tbody th) { white-space: nowrap; }
+  .qfig :global(.fig-table thead th) { background: var(--bg-alt); font-weight: 700; }
+  .qfig :global(.fig-table tbody th) { font-weight: 700; }
+  .qfig :global(.fig-table td.n) { text-align: right; }
+
   /* プログラム（問題にそえるもの・並べかえ・選択肢） */
   .qhead .nt { display: inline-flex; flex: none; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
   .qhead .nt-b { padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -487,6 +510,8 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   .quiz :global(.qcode .c-var), .olines :global(.c-var) { color: #ffe08a; }
   .quiz :global(.qcode .c-num), .olines :global(.c-num) { color: #b8f0c8; }
   .quiz :global(.qcode .c-op), .olines :global(.c-op) { color: #f0b8e0; }
+  .quiz :global(.qcode .c-kw), .olines :global(.c-kw) { color: #c4a7ff; }
+  .quiz :global(.qcode .c-blk) { color: #5d6b82; }
   .choices :global(.ctext code.cl) { padding: 2px 8px; border-radius: 4px; background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
   .choices :global(.ctext .c-var) { color: #ffe08a; }
   .choices :global(.ctext .c-num) { color: #b8f0c8; }
@@ -535,6 +560,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
   @media (max-width: 600px) {
     .qtext { font-size: 18px; }
+    .qfig :global(.fig-table th), .qfig :global(.fig-table td) { padding: 6px 10px; }
     .qhead { gap: 12px; }
   }
 </style>

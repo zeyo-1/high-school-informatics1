@@ -93,14 +93,75 @@ export function commentPart(line: string, nt: Nt) {
 }
 
 // ---- 書き方の変換（共通テスト用 ⇔ Python） ----
+// 条件分岐・繰り返し・配列の関数は、見せるための変換だけ（実行はしない。クイズでプログラムを見せるときに使う）
+//   もし 条件 ならば:            ⇔ if 条件:
+//   そうでなくもし 条件 ならば:  ⇔ elif 条件:
+//   そうでなければ:              ⇔ else:
+//   条件 の間繰り返す:           ⇔ while 条件:
+//   i を a から b まで 1 ずつ増やしながら繰り返す:  ⇔ for i in range(a, b + 1):
+//   要素数(Data) ⇔ len(Data)　　整数(x) ⇔ int(x)　　最大値( ⇔ max(　　最小値( ⇔ min(
+//   行の頭の ｜ と ⎿（ブロックの印）は、Python では字下げ（4文字）にする
+const BLOCK_MARK = /[｜│⎿└]/g;
+const FN_JP_PY: [string, string][] = [
+  ['要素数', 'len'],
+  ['整数', 'int'],
+  ['最大値', 'max'],
+  ['最小値', 'min'],
+];
+const plusOne = (e: string) => (/^-?\d+$/.test(e) ? String(Number(e) + 1) : /^(.+?)\s*-\s*1$/.exec(e)?.[1] ?? `${e} + 1`);
+const minusOne = (e: string) => (/^-?\d+$/.test(e) ? String(Number(e) - 1) : /^(.+?)\s*\+\s*1$/.exec(e)?.[1] ?? `${e} - 1`);
+function controlJpToPy(body: string): string {
+  let m: RegExpExecArray | null;
+  if ((m = /^そうでなくもし\s*(.+?)\s*ならば\s*[:：]\s*$/.exec(body))) return `elif ${m[1]}:`;
+  if ((m = /^もし\s*(.+?)\s*ならば\s*[:：]\s*$/.exec(body))) return `if ${m[1]}:`;
+  if (/^そうでなければ\s*[:：]\s*$/.test(body)) return 'else:';
+  if ((m = /^([A-Za-z_]\w*)\s*を\s*(.+?)\s*から\s*(.+?)\s*まで\s*(.+?)\s*ずつ(増やし|減らし)ながら繰り返す\s*[:：]\s*$/.exec(body))) {
+    const [, v, a, b, step, dir] = m;
+    if (dir === '増やし') return `for ${v} in range(${a}, ${plusOne(b)}${step === '1' ? '' : `, ${step}`}):`;
+    return `for ${v} in range(${a}, ${minusOne(b)}, -${step}):`;
+  }
+  if ((m = /^(.+?)\s*の間繰り返す\s*[:：]\s*$/.exec(body))) return `while ${m[1]}:`;
+  return body;
+}
+function controlPyToJp(body: string): string {
+  let m: RegExpExecArray | null;
+  if ((m = /^elif\s+(.+?)\s*:\s*$/.exec(body))) return `そうでなくもし ${m[1]} ならば:`;
+  if ((m = /^if\s+(.+?)\s*:\s*$/.exec(body))) return `もし ${m[1]} ならば:`;
+  if (/^else\s*:\s*$/.test(body)) return 'そうでなければ:';
+  if ((m = /^while\s+(.+?)\s*:\s*$/.exec(body))) return `${m[1]} の間繰り返す:`;
+  if ((m = /^for\s+([A-Za-z_]\w*)\s+in\s+range\((.+?),\s*(.+?)(?:,\s*(-?\d+))?\)\s*:\s*$/.exec(body))) {
+    const [, v, a, b, st] = m;
+    const step = Number(st ?? 1);
+    return step > 0 ? `${v} を ${a} から ${minusOne(b)} まで ${step} ずつ増やしながら繰り返す:` : `${v} を ${a} から ${plusOne(b)} まで ${-step} ずつ減らしながら繰り返す:`;
+  }
+  return body;
+}
 export function convertLine(line: string, from: Nt, to: Nt): string {
   if (from === to) return line;
+  // 行の頭のブロックの印・字下げ
+  if (from === 'jp') {
+    const m = /^((?:[｜│⎿└][ \t　]*)*)(.*)$/.exec(line)!;
+    const depth = (m[1].match(BLOCK_MARK) || []).length;
+    if (depth || /^(もし|そうでなく|そうでなければ)|(の間|ながら)繰り返す\s*[:：]\s*$/.test(m[2])) line = '    '.repeat(depth) + controlJpToPy(m[2]);
+  } else {
+    const m = /^( *)(.*)$/.exec(line)!;
+    const depth = Math.floor(m[1].length / 4);
+    const body = controlPyToJp(m[2]);
+    if (depth || body !== m[2]) line = '｜'.repeat(depth) + body;
+  }
   const code = codePart(line, from);
   const rest = line.slice(code.length);
   const conv = pieces(code, from)
     .map((p) => {
       if (p.str) return to === 'jp' && p.s.startsWith("'") && !p.s.includes('"') ? `"${p.s.slice(1, -1)}"` : p.s;
-      return to === 'py' ? p.s.replace(/表示する/g, 'print').replace(/÷/g, '//') : p.s.replace(/\bprint\b/g, '表示する').replace(/\/\//g, '÷');
+      if (to === 'py') {
+        let t = p.s.replace(/表示する/g, 'print').replace(/÷/g, '//');
+        for (const [jp, py] of FN_JP_PY) t = t.split(`${jp}(`).join(`${py}(`);
+        return t;
+      }
+      let t = p.s.replace(/\bprint\b/g, '表示する').replace(/\/\//g, '÷');
+      for (const [jp, py] of FN_JP_PY) t = t.replace(new RegExp(`\\b${py}\\(`, 'g'), `${jp}(`);
+      return t;
     })
     .join('');
   return conv + rest;
@@ -594,7 +655,25 @@ export function highlight(line: string, nt: Nt, esc: (s: string) => string): str
     let i = 0;
     while (i < s.length) {
       const rest = s.slice(i);
-      const word = /^(表示する|[A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      // 条件分岐・繰り返しのことば、ブロックの印
+      const kw = /^(そうでなくもし|そうでなければ|もし|ならば|の間繰り返す|ずつ増やしながら繰り返す|ずつ減らしながら繰り返す|から|まで)/.exec(rest);
+      if (kw) {
+        html += span('c-kw', kw[0]);
+        i += kw[0].length;
+        continue;
+      }
+      const blk = /^[｜│⎿└]/.exec(rest);
+      if (blk) {
+        html += span('c-blk', blk[0]);
+        i += 1;
+        continue;
+      }
+      const word = /^(表示する|要素数|整数|最大値|最小値|[A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+      if (word && /^(if|elif|else|while|for|in|and|or|not)$/.test(word[0])) {
+        html += span('c-kw', word[0]);
+        i += word[0].length;
+        continue;
+      }
       if (word) {
         const isFn = /^\s*\(/.test(rest.slice(word[0].length));
         html += span(isFn ? 'c-fn' : 'c-var', word[0]);

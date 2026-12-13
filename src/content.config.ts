@@ -73,6 +73,30 @@ const terms = defineCollection({
   }),
 });
 
+// クイズの問題にそえる図・表（データの分析など）。図は、ビルドのときに元のデータから計算して描く（src/lib/quizfig.ts）
+//   table：表（head が見出しの行、rows が1行ずつ。各行の最初のマスは行の見出し）
+//   box：箱ひげ図（groups ごとの元のデータ data から、最小値・四分位数・中央値・最大値を求める）
+//   scatter：散布図（points は [横の値, 縦の値]。line: true で回帰直線も描く）
+//   軸（axis・x・y）：name が軸の名前、min〜max の範囲に step ごとに目盛り
+const figAxis = z.object({ name: z.string(), min: z.number(), max: z.number(), step: z.number().positive() }).strict();
+const quizFig = z.union([
+  z.object({ table: z.object({ title: z.string().optional(), head: z.array(z.string()).min(2), rows: z.array(z.array(z.union([z.string(), z.number()]))).min(1) }).strict() }).strict(),
+  z
+    .object({
+      box: z
+        .object({ title: z.string().optional(), axis: figAxis, groups: z.array(z.object({ name: z.string(), data: z.array(z.number()).min(4) }).strict()).min(1).max(4) })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      scatter: z
+        .object({ title: z.string().optional(), x: figAxis, y: figAxis, points: z.array(z.tuple([z.number(), z.number()])).min(3), line: z.boolean().default(false) })
+        .strict(),
+    })
+    .strict(),
+]);
+
 // クイズ（src/content/quizzes/<分野の番号>.yaml。1分野1ファイル）
 const quizzes = defineCollection({
   loader: glob({ pattern: '*.yaml', base: './src/content/quizzes' }),
@@ -91,6 +115,7 @@ const quizzes = defineCollection({
             // 問題にそえるプログラム（共通テスト用プログラム表記で書く。Python の書き方は自動で作る）
             code: z.array(z.string()).optional(),
             codeChoices: z.boolean().default(false), // 選択肢もプログラムとして見せる（書き方の切りかえで変わる）
+            fig: quizFig.optional(), // 問題にそえる図・表（上の quizFig）
             choices: z.array(z.string()).min(2).max(6).optional(),
             answer: z.string().optional(),
             // 並べかえ（type: order）：正しい順のプログラム。並べた順に実行して、表示が expect（省略すると lines の順で実行した表示）と同じなら正解

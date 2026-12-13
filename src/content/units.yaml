@@ -9,15 +9,29 @@
   no: 1
   name: 情報社会の問題解決
   plain: 情報とどうつきあうか、情報技術で問題をどう解決するか
-  topics: []
+  topics:
+    - name: 情報と問題解決
+      slug: problem-solving
+    - name: 知的財産権
+      slug: intellectual-property
+    - name: 個人情報と情報モラル
+      slug: privacy-and-ethics
+    - name: 情報技術と社会
+      slug: society
 
 - id: "2"
   no: 2
   name: コミュニケーションと情報デザイン
-  plain: 情報をデジタルにするしくみと、伝わるデザイン
+  plain: メディアとコミュニケーション、情報をデジタルにするしくみ、伝わるデザイン
   topics:
+    - name: メディアとコミュニケーション
+      slug: media
     - name: デジタル化のしくみ
       slug: digitization
+    - name: 画像とデータの圧縮
+      slug: images-and-compression
+    - name: 情報デザイン
+      slug: information-design
 
 - id: "3"
   no: 3
@@ -30,6 +44,8 @@
       slug: computation
     - name: プログラミングの基本
       slug: programming
+    - name: アルゴリズム
+      slug: algorithm
     - name: モデル化とシミュレーション
       slug: simulation
 
@@ -42,5 +58,9 @@
       slug: network
     - name: 情報セキュリティ
       slug: security
+    - name: 情報システム
+      slug: information-systems
     - name: データベース
       slug: database
+    - name: データの分析
+      slug: data-analysis

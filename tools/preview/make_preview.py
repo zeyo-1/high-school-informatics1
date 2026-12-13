@@ -48,6 +48,8 @@ if RECORDS:
         'records/yearend/': 'yearend.html',
         'quiz/': 'quiz.html',
         **{f'quiz/{d.parent.name}/{d.name}/': f'quiz-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'quiz').glob('*/*')) if d.is_dir()},
+        # クイズの解説からリンクする用語のページ
+        **{f'terms/{d.parent.name}/{d.name}/': f'terms-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'terms').glob('*/*')) if d.is_dir()},
         'nazo/': 'nazo.html',
         **{f'nazo/play/{d.name}/': f'play-{d.name}.html' for d in sorted((DIST / 'nazo' / 'play').glob('*')) if d.is_dir()},
         'labs/program-line-by-line/': 'lab-program-line-by-line.html',
