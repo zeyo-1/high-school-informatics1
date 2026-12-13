@@ -119,11 +119,19 @@ export class Recorder {
     try {
       const remote = await this.store.mine(this.user);
       const L = this.read();
+      const keys = new Set(remote.map((r) => r.key));
       for (const r of remote) {
         if (r.user !== this.user.id) continue;
         const local = L.items[r.key];
         L.items[r.key] = local && L.dirty.includes(r.key) ? mergeItems(local, r) : r;
       }
+      // 保存先で消された項目（卒業・申し出による削除）は、端末からも消す。
+      // 一度送った項目（版がある）だけが対象で、まだ一度も送っていない新しい項目は残して送る
+      for (const [k, it] of Object.entries(L.items))
+        if (!keys.has(k) && (it.etag || !L.dirty.includes(k))) {
+          delete L.items[k];
+          L.dirty = L.dirty.filter((d) => d !== k);
+        }
       this.write(L);
       this.lastError = null;
     } catch (e) {
@@ -166,6 +174,13 @@ export class Recorder {
           // 送っているあいだに記録が増えていたら、送る予定に残す（版は新しくする）
           if (now) now.etag = res.etag;
           if (!now || JSON.stringify({ ...now, etag: sent.etag }) === snap) L.dirty = L.dirty.filter((k) => k !== key);
+          this.write(L);
+          break;
+        }
+        // 保存先で消されていた：端末からも消す（消した記録を送り直して、よみがえらせない）
+        if ('gone' in res) {
+          delete L.items[key];
+          L.dirty = L.dirty.filter((k) => k !== key);
           this.write(L);
           break;
         }

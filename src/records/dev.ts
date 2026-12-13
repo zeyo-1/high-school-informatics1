@@ -10,8 +10,12 @@ export const TEST_USERS: User[] = [
   { id: 'test-s1', name: 'テスト生徒1', role: 'student', grade: 1, cls: 1, num: 1 },
   { id: 'test-s2', name: 'テスト生徒2', role: 'student', grade: 1, cls: 1, num: 2 },
   { id: 'test-s3', name: 'テスト生徒3', role: 'student', grade: 1, cls: 2, num: 1 },
+  // 年度替わりの処理（卒業）を試すための3年生
+  { id: 'test-s4', name: 'テスト生徒4', role: 'student', grade: 3, cls: 1, num: 1 },
+  { id: 'test-s5', name: 'テスト生徒5', role: 'student', grade: 3, cls: 2, num: 1 },
   { id: 'test-t1', name: 'テスト教員', role: 'teacher' },
 ];
+const DEFAULT_ROSTER = TEST_USERS.filter((u) => u.role === 'student');
 
 const SESSION = 'sawatte.devauth.v1';
 const SERVER = 'sawatte.devserver.v1';
@@ -50,7 +54,8 @@ export const devAuth: Auth = {
 };
 
 // ---------------- 保存先（このブラウザの中の「仮のサーバー」） ----------------
-type Server = { seq: number; items: Record<string, Record<string, Item>> }; // 利用者の ID → 項目の key → 項目
+// 利用者の ID → 項目の key → 項目。名簿（roster）は、卒業や進級を試せるように、ここに持つ（なければテスト用の生徒全員）
+type Server = { seq: number; items: Record<string, Record<string, Item>>; roster?: User[] };
 function readServer(): Server {
   try {
     const s = JSON.parse(get(SERVER) ?? '');
@@ -83,7 +88,7 @@ export const devStore: Store = {
     const mine = (s.items[user.id] ??= {});
     const cur = mine[item.key];
     if (cur && cur.etag !== item.etag) return { ok: false, current: cur };
-    if (!cur && item.etag) return { ok: false, current: { ...emptyItem(item.kind, item.ref, user.id) } };
+    if (!cur && item.etag) return { ok: false, gone: true }; // 一度保存した項目が、保存先で消されている
     const etag = String(++s.seq);
     mine[item.key] = { ...structuredClone(item), etag };
     writeServer(s);
@@ -97,9 +102,32 @@ export const devStore: Store = {
   async roster(user) {
     await reach();
     if (!isTeacher(user)) throw new Error('名簿を見られるのは教員だけです');
-    return TEST_USERS.filter((u) => u.role === 'student');
+    return structuredClone(readServer().roster ?? DEFAULT_ROSTER);
+  },
+  async removeRecords(user, studentId) {
+    await reach();
+    if (!isTeacher(user)) throw new Error('記録を消せるのは管理者だけです');
+    const s = readServer();
+    const n = Object.keys(s.items[studentId] ?? {}).length;
+    delete s.items[studentId];
+    writeServer(s);
+    return n;
+  },
+  async removeFromRoster(user, studentIds) {
+    await reach();
+    if (!isTeacher(user)) throw new Error('名簿を変えられるのは管理者だけです');
+    const s = readServer();
+    s.roster = (s.roster ?? DEFAULT_ROSTER).filter((u) => !studentIds.includes(u.id));
+    writeServer(s);
   },
 };
+
+/** 名簿の生徒を1学年上げる（開発用：進級しても前の学年の記録が見られることを確かめる） */
+export function devPromote() {
+  const s = readServer();
+  s.roster = (s.roster ?? DEFAULT_ROSTER).map((u) => ({ ...u, grade: (u.grade ?? 0) + 1 }));
+  writeServer(s);
+}
 
 // ---------------- 開発用の道具（教員の一覧の画面から使う） ----------------
 /** このブラウザの仮のサーバーと、端末に残した記録を、すべて消す（記録の扱いを見せたか・取り込んだかの印も消す） */
@@ -112,7 +140,7 @@ export function devResetAll() {
   } catch {}
 }
 
-/** 見本の記録を入れる（テスト生徒2・3に、ここ数週間の記録をつくる。テスト生徒1は自分で試す用に空けておく） */
+/** 見本の記録を入れる（テスト生徒2〜5に、ここ数週間の記録をつくる。テスト生徒1は自分で試す用に空けておく） */
 export function devSeed(valid: ValidIds) {
   let x = 7;
   const rnd = () => (x = (x * 9301 + 49297) % 233280) / 233280;
@@ -123,6 +151,8 @@ export function devSeed(valid: ValidIds) {
   for (const [uid, from, to, days, often] of [
     ['test-s2', 0.6, 0.9, 25, 0.6],
     ['test-s3', 0.4, 0.6, 18, 0.35],
+    ['test-s4', 0.7, 0.85, 27, 0.5],
+    ['test-s5', 0.5, 0.7, 20, 0.4],
   ] as const) {
     const mine: Record<string, Item> = {};
     const item = <K extends Item['kind']>(kind: K, ref: string) => (mine[`${kind}:${ref}`] ??= emptyItem(kind, ref, uid)) as Extract<Item, { kind: K }>;
@@ -148,12 +178,12 @@ export function devSeed(valid: ValidIds) {
     const quests = Object.entries(valid.nazo);
     if (quests.length && studyDays.length) {
       const [qid, chapters] = quests[0];
-      const done = uid === 'test-s2' ? chapters : 1;
+      const done = uid === 'test-s2' || uid === 'test-s4' ? chapters : 1;
       for (let c = 1; c <= done; c++) addChapter(item('nazo', qid), c, at(c * 2));
       if (done === chapters) addClear(item('nazo', qid), at(done * 2));
     }
     for (const [lab, ms] of Object.entries(valid.lab))
-      ms.slice(0, uid === 'test-s2' ? ms.length - 2 : 3).forEach((m, i) => addMission(item('lab', lab), m, at(3 + Math.floor(i / 4))));
+      ms.slice(0, uid === 'test-s2' || uid === 'test-s4' ? ms.length - 2 : 3).forEach((m, i) => addMission(item('lab', lab), m, at(3 + Math.floor(i / 4))));
     for (const it of Object.values(mine)) it.etag = String(++s.seq);
     s.items[uid] = mine;
   }

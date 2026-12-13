@@ -1,0 +1,304 @@
+---
+// 年度替わりの処理（管理者。学習記録の開発版）：卒業する生徒を選ぶ → 共通テストの結果を合わせる（任意）
+//   → 名前のわからない形で書き出す → アプリから消す
+import RecordsLayout from '../RecordsLayout.astro';
+---
+
+<RecordsLayout title="年度替わりの処理" description="卒業生の記録を、名前のわからない形にして書き出し、アプリから消す（開発版・管理者用）">
+  <p slot="lead" class="page-lead">卒業する生徒の記録を、名前のわからない形にして書き出してから、アプリから消します。</p>
+  <div data-ye><p class="r-load">読みこみ中…</p></div>
+</RecordsLayout>
+
+<script>
+  import { openLogin, session } from '../client';
+  import { store } from '../adapters';
+  import { devPromote } from '../dev';
+  import { userLabel, type Item, type User } from '../core';
+  import { copyWithFeedback, downloadText, esc, fmtTime, readCatalog, readCsvFile, summarize, toCsv, toTsv } from '../view';
+  import { buildExport, matchTests, schoolYear, type TestMatch } from '../yearend';
+
+  const root = document.querySelector<HTMLElement>('[data-ye]')!;
+  const cat = readCatalog();
+
+  session().then(async (s) => {
+    if (!s) {
+      root.innerHTML = `<div class="r-empty"><p>管理者としてログインすると、年度替わりの処理ができます。</p><button type="button" class="btn" data-go>ログイン</button></div>`;
+      root.querySelector('[data-go]')!.addEventListener('click', openLogin);
+      return;
+    }
+    document.querySelector('[data-r-user]')!.textContent = `${s.user.name}　${userLabel(s.user)}`;
+    if (s.user.role !== 'teacher') {
+      root.innerHTML = `<div class="r-empty"><p>この画面は管理者だけが使えます。</p><a class="btn sub" href="${cat.links.me}">自分の記録を見る</a></div>`;
+      return;
+    }
+    const me = s.user;
+
+    // ---- 状態 ----
+    let roster: User[] = [];
+    let items: Item[] = [];
+    let year = schoolYear();
+    let grade = 0;
+    const picked = new Set<string>();
+    let testFile = '';
+    let tests: TestMatch | undefined;
+    let testRaw: { head: string[]; rows: Record<string, string>[] } | undefined;
+    let exported: ReturnType<typeof buildExport> | null = null;
+    let saved = false;
+    let armed = false;
+    let done = '';
+
+    async function load() {
+      try {
+        [roster, items] = await Promise.all([store.roster(me), store.all(me)]);
+      } catch (e) {
+        root.innerHTML = `<div class="r-empty"><p>記録を読みこめませんでした（${esc((e as Error).message)}）。</p></div>`;
+        return;
+      }
+      const grades = [...new Set(roster.map((u) => u.grade ?? 0))].sort((a, b) => a - b);
+      if (!grades.includes(grade)) {
+        grade = grades.at(-1) ?? 0;
+        pickAll();
+      }
+      draw();
+    }
+    const inGrade = () =>
+      roster.filter((u) => u.grade === grade).sort((a, b) => (a.cls ?? 0) - (b.cls ?? 0) || (a.num ?? 0) - (b.num ?? 0));
+    const chosen = () => inGrade().filter((u) => picked.has(u.id));
+    function pickAll() {
+      picked.clear();
+      inGrade().forEach((u) => picked.add(u.id));
+    }
+    /** 選び直したら、書き出しからやり直す */
+    function reset() {
+      exported = null;
+      saved = false;
+      armed = false;
+      if (testRaw) tests = matchTests(chosen(), testRaw);
+    }
+    const fileBase = () => `卒業生の学習記録_${year}年度`;
+
+    function draw() {
+      const grades = [...new Set(roster.map((u) => u.grade ?? 0))].sort((a, b) => a - b);
+      const list = inGrade();
+      const n = chosen().length;
+      const step1 = `
+        <section class="ye-step">
+          <h2><span class="no">1</span>卒業する生徒を選ぶ</h2>
+          <div class="r-tools">
+            <label class="sel"><input type="number" data-year value="${year}" min="2000" max="2100" />年度の卒業</label>
+            <label class="sel">学年 <select data-grade>${grades.map((g) => `<option value="${g}"${g === grade ? ' selected' : ''}>${g}年</option>`).join('')}</select></label>
+            <span class="r-note">${list.length}人中 ${n}人を選んでいます</span>
+          </div>
+          ${
+            list.length
+              ? `<div class="tl-wrap"><table class="ye-table"><thead><tr><th scope="col"><input type="checkbox" data-all aria-label="全員を選ぶ"${n === list.length ? ' checked' : ''} /></th><th scope="col">番号</th><th scope="col">名前</th><th scope="col">記録</th><th scope="col">最後の学習</th></tr></thead><tbody>${list
+                  .map((u) => {
+                    const mine = items.filter((x) => x.user === u.id);
+                    const S = summarize(cat, mine);
+                    return `<tr><td><input type="checkbox" data-pick="${esc(u.id)}" aria-label="${esc(u.name)}を選ぶ"${picked.has(u.id) ? ' checked' : ''} /></td><td class="num">${u.grade}-${u.cls}-${u.num}</td><td>${esc(u.name)}</td><td class="num">クイズ ${S.quiz.tries}回・謎解き ${S.nazo.done}章・ミッション ${S.lab.done}</td><td class="r-time">${S.last ? fmtTime(S.last) : '—'}</td></tr>`;
+                  })
+                  .join('')}</tbody></table></div>`
+              : '<p class="r-note">この学年の生徒は、名簿にいません。</p>'
+          }
+        </section>`;
+
+      const t = tests;
+      const step2 = `
+        <section class="ye-step">
+          <h2><span class="no">2</span>共通テストの結果を合わせる<span class="opt">任意</span></h2>
+          <p class="r-note">1行目に「学年」「組」「番号」の列がある CSV を選びます。名前など本人がわかる列は書き出しません。ファイルはこのブラウザの中で読むだけで、どこにも送りません。</p>
+          <div class="r-tools">
+            <label class="btn sub file">CSV を選ぶ<input type="file" accept=".csv,text/csv" data-file hidden /></label>
+            ${testFile ? `<span>${esc(testFile)}</span><button type="button" class="mini" data-unfile>外す</button>` : '<span class="r-note">選んでいません（合わせずに進めます）</span>'}
+          </div>
+          ${
+            t
+              ? t.missingKeys
+                ? '<p class="ye-warn">「学年」「組」「番号」の列が見つかりません。1行目の見出しを確かめてください。</p>'
+                : `<ul class="ye-facts">
+                    <li>合った生徒 <b>${t.byStudent.size}</b>人${t.unmatched ? `・合わない行 <b>${t.unmatched}</b>行` : ''}</li>
+                    <li>書き出す列：${t.keep.length ? t.keep.map(esc).join('、') : 'なし'}</li>
+                    ${t.dropped.length ? `<li>書き出さない列（本人がわかるため）：${t.dropped.map(esc).join('、')}</li>` : ''}
+                  </ul>`
+              : ''
+          }
+        </section>`;
+
+      const ex = exported;
+      const step3 = `
+        <section class="ye-step${n ? '' : ' off'}">
+          <h2><span class="no">3</span>名前のわからない形で書き出す</h2>
+          <p class="r-note">名前・アカウント・学年・組・番号は書き出さず、生徒ごとに規則性のない仮の ID をつけます。仮の ID と生徒の対応表は作りません。</p>
+          <button type="button" class="btn" data-export${n ? '' : ' disabled'}>${n}人の記録を書き出す</button>
+          ${
+            ex
+              ? `<ul class="ye-facts"><li>生徒ごとの表 <b>${ex.students.length - 1}</b>行・記録の表 <b>${ex.records.length - 1}</b>行</li></ul>
+                <div class="r-tools">
+                  <button type="button" class="btn sub" data-dl="students">生徒ごとの表（CSV）</button>
+                  <button type="button" class="btn sub" data-dl="records">記録の表（CSV）</button>
+                  <button type="button" class="mini" data-cp="students">生徒ごとの表をコピー</button>
+                  <button type="button" class="mini" data-cp="records">記録の表をコピー</button>
+                </div>
+                <div class="tl-wrap ye-preview"><table><thead><tr>${ex.students[0]
+                  .slice(0, 8)
+                  .map((h) => `<th scope="col">${esc(h)}</th>`)
+                  .join('')}<th scope="col">…</th></tr></thead><tbody>${ex.students
+                  .slice(1, 4)
+                  .map((r) => `<tr>${r.slice(0, 8).map((v) => `<td>${esc(v)}</td>`).join('')}<td>…</td></tr>`)
+                  .join('')}</tbody></table></div>
+                <label class="ye-check"><input type="checkbox" data-saved${saved ? ' checked' : ''} />書き出したファイルを、学校の保管場所（見られる人を限った場所）に保存した</label>`
+              : ''
+          }
+        </section>`;
+
+      const step4 = `
+        <section class="ye-step${ex && saved ? '' : ' off'}">
+          <h2><span class="no">4</span>アプリから消す</h2>
+          <p class="r-note">選んだ生徒の記録をすべて消し、名簿から外します。元には戻せません。消したあとに、その生徒の端末から記録が送り直されることもありません。</p>
+          <button type="button" class="btn danger" data-remove${ex && saved ? '' : ' disabled'}>${armed ? 'もう一度押すと消します（元に戻せません）' : `${n}人の記録を消す`}</button>
+          ${done ? `<p class="ye-done" role="status">${esc(done)}</p>` : ''}
+        </section>`;
+
+      const dev = `
+        <section class="ye-dev">
+          <p><b>開発用</b>　進級しても、記録は生徒ごとに残るので、前の学年の記録も見られます。</p>
+          <button type="button" class="mini" data-promote>名簿の生徒を1学年上げる</button>
+          <a class="mini" href="${cat.links.teacher}">記録の一覧へ</a>
+        </section>`;
+
+      root.innerHTML = step1 + step2 + step3 + step4 + dev;
+      wire();
+    }
+
+    function wire() {
+      const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel);
+      q<HTMLInputElement>('[data-year]')?.addEventListener('change', (e) => {
+        year = Number((e.target as HTMLInputElement).value) || schoolYear();
+        reset();
+        draw();
+      });
+      q<HTMLSelectElement>('[data-grade]')?.addEventListener('change', (e) => {
+        grade = Number((e.target as HTMLSelectElement).value);
+        pickAll();
+        reset();
+        draw();
+      });
+      q<HTMLInputElement>('[data-all]')?.addEventListener('change', (e) => {
+        if ((e.target as HTMLInputElement).checked) pickAll();
+        else picked.clear();
+        reset();
+        draw();
+      });
+      root.querySelectorAll<HTMLInputElement>('[data-pick]').forEach((c) =>
+        c.addEventListener('change', () => {
+          c.checked ? picked.add(c.dataset.pick!) : picked.delete(c.dataset.pick!);
+          reset();
+          draw();
+        }),
+      );
+      q<HTMLInputElement>('[data-file]')?.addEventListener('change', async (e) => {
+        const f = (e.target as HTMLInputElement).files?.[0];
+        if (!f) return;
+        testRaw = await readCsvFile(f);
+        testFile = f.name;
+        reset();
+        draw();
+      });
+      q('[data-unfile]')?.addEventListener('click', () => {
+        testRaw = undefined;
+        tests = undefined;
+        testFile = '';
+        reset();
+        draw();
+      });
+      q('[data-export]')?.addEventListener('click', () => {
+        exported = buildExport(cat, year, chosen(), items, tests);
+        saved = false;
+        armed = false;
+        done = '';
+        draw();
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-dl]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const which = b.dataset.dl as 'students' | 'records';
+          downloadText(`${fileBase()}_${which === 'students' ? '生徒ごと' : '記録'}.csv`, toCsv(exported![which]));
+        }),
+      );
+      root.querySelectorAll<HTMLButtonElement>('[data-cp]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const which = b.dataset.cp as 'students' | 'records';
+          copyWithFeedback(b, toTsv(exported![which]), `コピーしました（${exported![which].length - 1}行）`);
+        }),
+      );
+      q<HTMLInputElement>('[data-saved]')?.addEventListener('change', (e) => {
+        saved = (e.target as HTMLInputElement).checked;
+        armed = false;
+        draw();
+      });
+      q('[data-remove]')?.addEventListener('click', async () => {
+        if (!armed) {
+          armed = true;
+          draw();
+          return;
+        }
+        const list = chosen();
+        let n = 0;
+        try {
+          for (const u of list) n += await store.removeRecords(me, u.id);
+          await store.removeFromRoster(
+            me,
+            list.map((u) => u.id),
+          );
+          done = `${list.length}人の記録（${n}項目）を消し、名簿から外しました。`;
+        } catch (e) {
+          done = `途中で止まりました（${(e as Error).message}）。もう一度読みこんで、残りを確かめてください。`;
+        }
+        exported = null;
+        saved = false;
+        armed = false;
+        await load();
+      });
+      q('[data-promote]')?.addEventListener('click', async () => {
+        devPromote();
+        done = '';
+        await load();
+      });
+    }
+
+    await load();
+  });
+</script>
+
+<style>
+  [data-ye] :global(.ye-step) { margin-bottom: 20px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r); }
+  [data-ye] :global(.ye-step.off) { opacity: 0.55; }
+  [data-ye] :global(.ye-step h2) { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 17px; }
+  [data-ye] :global(.no) { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 14px; }
+  [data-ye] :global(.opt) { padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 400; }
+  [data-ye] :global(.ye-step .r-note) { margin: 0 0 12px; }
+  [data-ye] :global(.ye-step .r-tools) { margin-bottom: 12px; }
+  [data-ye] :global(.sel) { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  [data-ye] :global(.sel input), [data-ye] :global(.sel select) { min-height: 40px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); font: inherit; font-weight: 400; }
+  [data-ye] :global(.sel input) { width: 6em; }
+  [data-ye] :global(.tl-wrap) { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  [data-ye] :global(table) { width: 100%; border-collapse: collapse; font-size: 14px; }
+  [data-ye] :global(th), [data-ye] :global(td) { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  [data-ye] :global(thead th) { background: var(--bg-alt); color: var(--muted); font-size: 12px; }
+  [data-ye] :global(tbody tr:last-child > *) { border-bottom: 0; }
+  [data-ye] :global(.num) { font-variant-numeric: tabular-nums; }
+  [data-ye] :global(input[type='checkbox']) { width: 18px; height: 18px; accent-color: var(--accent); }
+  [data-ye] :global(.file) { cursor: pointer; }
+  [data-ye] :global(.ye-facts) { margin: 0 0 12px; padding-left: 1.2em; font-size: 14px; }
+  [data-ye] :global(.btn + .ye-facts) { margin-top: 14px; }
+  [data-ye] :global(.ye-warn) { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--ng-tint); color: var(--ng); font-size: 13px; font-weight: 700; }
+  [data-ye] :global(.ye-preview) { margin-bottom: 12px; }
+  [data-ye] :global(.ye-preview td), [data-ye] :global(.ye-preview th) { font-size: 12px; padding: 6px 10px; }
+  [data-ye] :global(.ye-check) { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; cursor: pointer; }
+  [data-ye] :global(.btn.danger) { border-color: var(--ng); background: var(--ng); color: #fff; }
+  [data-ye] :global(.btn:disabled) { opacity: 0.5; cursor: not-allowed; }
+  [data-ye] :global(.ye-done) { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--ok-tint); color: var(--ok); font-size: 14px; font-weight: 700; }
+  [data-ye] :global(.ye-dev) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border: 1px dashed var(--lamp); border-radius: var(--r-sm); color: #8a5a10; font-size: 13px; }
+  [data-ye] :global(.ye-dev p) { margin: 0; }
+  [data-ye] :global(.mini) { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); color: var(--ink-2); font: inherit; font-size: 12px; text-decoration: none; cursor: pointer; }
+  [data-ye] :global(.mini:hover) { border-color: var(--accent); color: var(--accent); }
+</style>

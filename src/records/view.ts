@@ -370,3 +370,104 @@ if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', (e) => !(e.target as Element).closest?.('[data-tip]') && hideTip());
   addEventListener('scroll', hideTip, { passive: true });
 }
+
+// ================ 書き出し（教員の一覧と、年度替わりの処理で使う） ================
+/** 記録を1行に1つの形にする（クイズは1回の解答、謎解きは1つの章、さわって学ぶは1つのミッション） */
+export function recordRows(cat: RecCatalog, items: Item[]) {
+  const rows: { kind: string; unit: number; title: string; id: string; content: string; answer: string; result: string; at: string }[] = [];
+  for (const it of items) {
+    if (it.kind === 'quiz')
+      for (const [qid, list] of Object.entries(it.data.q)) {
+        const q = cat.questions.find((x) => x.id === qid);
+        if (!q) continue;
+        for (const a of list) rows.push({ kind: 'クイズ', unit: q.unit, title: q.topic, id: qid, content: q.q, answer: a.a, result: a.ok ? '正解' : '不正解', at: a.at });
+      }
+    else if (it.kind === 'nazo') {
+      const q = cat.quests.find((x) => x.id === it.ref);
+      if (!q) continue;
+      for (const [c, at] of Object.entries(it.data.ch)) rows.push({ kind: '謎解き', unit: q.unit, title: q.title, id: `第${c}章`, content: q.chapters[Number(c) - 1] ?? '', answer: '', result: 'クリア', at });
+      if (it.data.clear) rows.push({ kind: '謎解き', unit: q.unit, title: q.title, id: '最後まで', content: '', answer: '', result: 'クリア', at: it.data.clear });
+    } else {
+      const l = cat.labs.find((x) => x.id === it.ref);
+      if (!l) continue;
+      for (const [mid, at] of Object.entries(it.data.m))
+        rows.push({ kind: 'さわって学ぶ', unit: l.unit, title: l.title, id: mid, content: l.missions.find((m) => m.id === mid)?.text ?? '', answer: '', result: 'クリア', at });
+    }
+  }
+  return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+}
+
+/** 表の文字が、Excel で式として読まれないようにする（先頭が = + - @ のとき ' をつける） */
+const safeCell = (v: unknown) => {
+  const t = String(v ?? '');
+  return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+};
+/** CSV（UTF-8・BOM つき。Excel でそのまま開ける）。1行目は見出しとして、そのまま書く */
+export function toCsv(rows: unknown[][]) {
+  const cell = (v: unknown) => {
+    const t = String(v ?? '');
+    return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return '﻿' + rows.map((r, i) => r.map((v) => cell(i ? safeCell(v) : v)).join(',')).join('\r\n') + '\r\n';
+}
+/** タブ区切り（コピーして Excel に貼りつける） */
+export const toTsv = (rows: unknown[][]) => rows.map((r, i) => r.map((v) => String(i ? safeCell(v) : (v ?? '')).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
+
+/** 文字をファイルとして保存する（その端末に保存するだけで、どこにも送らない） */
+export function downloadText(name: string, text: string, type = 'text/csv') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+/** ボタンを押したときにコピーし、ボタンの文字で結果を知らせる */
+export async function copyWithFeedback(btn: HTMLButtonElement, text: string, done: string) {
+  const label = btn.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = done;
+  } catch {
+    btn.textContent = 'コピーできませんでした';
+  }
+  setTimeout(() => (btn.textContent = label), 2500);
+}
+
+/** CSV を読む（Excel で保存した Shift_JIS のファイルも読める）。1行目を見出しにする */
+export async function readCsvFile(file: File) {
+  const buf = await file.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(buf);
+  if (text.includes('�')) text = new TextDecoder('shift_jis').decode(buf);
+  text = text.replace(/^﻿/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  const body = rows.filter((r) => r.some((c) => c.trim() !== ''));
+  const head = (body.shift() ?? []).map((h) => h.trim());
+  return { head, rows: body.map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()]))) };
+}

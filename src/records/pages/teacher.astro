@@ -13,7 +13,7 @@ import RecordsLayout from '../RecordsLayout.astro';
   import { store } from '../adapters';
   import { devResetAll, devSeed } from '../dev';
   import { NEED_STREAK, questionState, userLabel, type Item, type User } from '../core';
-  import { activityHtml, bar, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, summarize, tilesHtml, topicRatesHtml, unitsHtml } from '../view';
+  import { activityHtml, bar, copyWithFeedback, downloadText, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, recordRows, summarize, tilesHtml, toCsv, topicRatesHtml, toTsv, unitsHtml } from '../view';
 
   const root = document.querySelector<HTMLElement>('[data-tl]')!;
   const cat = readCatalog();
@@ -72,6 +72,7 @@ import RecordsLayout from '../RecordsLayout.astro';
             .join('')}</select></label>
           <button type="button" class="btn sub" data-csv>Excel 用に書き出す（CSV）</button>
           <button type="button" class="btn sub" data-copy>コピー（Excel に貼りつけ）</button>
+          <a class="btn sub" href="${cat.links.yearend}">年度替わりの処理</a>
           <span class="dev">開発用 <button type="button" class="mini" data-seed>見本の記録を入れる</button><button type="button" class="mini" data-reset>テスト用の記録をすべて消す</button></span>
         </div>
         <div class="tl-wrap"><table class="tl">
@@ -82,6 +83,23 @@ import RecordsLayout from '../RecordsLayout.astro';
         <section class="detail" data-detail aria-live="polite">${pick ? detail(roster.find((u) => u.id === pick)) : ''}</section>`;
 
       mountCharts(root);
+      // 申し出による削除（2回押して消す）
+      const erase = root.querySelector<HTMLButtonElement>('[data-erase]');
+      erase?.addEventListener('click', async () => {
+        if (erase.dataset.armed !== '1') {
+          erase.dataset.armed = '1';
+          erase.textContent = 'もう一度押すと消します（元に戻せません）';
+          return;
+        }
+        erase.disabled = true;
+        try {
+          await store.removeRecords(me, erase.dataset.erase!);
+        } catch (e) {
+          erase.textContent = `消せませんでした（${(e as Error).message}）`;
+          return;
+        }
+        await load();
+      });
       root.querySelector<HTMLSelectElement>('[data-cls]')!.addEventListener('change', (e) => {
         cls = (e.target as HTMLSelectElement).value;
         draw();
@@ -96,16 +114,9 @@ import RecordsLayout from '../RecordsLayout.astro';
       root.querySelector('[data-csv]')!.addEventListener('click', csv);
       // ダウンロードできない環境（試作ページなど）でも使えるように、タブ区切りでコピーする
       const copyBtn = root.querySelector<HTMLButtonElement>('[data-copy]')!;
-      copyBtn.addEventListener('click', async () => {
+      copyBtn.addEventListener('click', () => {
         const rows = table();
-        const tsv = rows.map((r) => r.map((v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
-        try {
-          await navigator.clipboard.writeText(tsv);
-          copyBtn.textContent = `コピーしました（${rows.length - 1}行）`;
-        } catch {
-          copyBtn.textContent = 'コピーできませんでした';
-        }
-        setTimeout(() => (copyBtn.textContent = 'コピー（Excel に貼りつけ）'), 2500);
+        copyWithFeedback(copyBtn, toTsv(rows), `コピーしました（${rows.length - 1}行）`);
       });
       root.querySelector('[data-seed]')!.addEventListener('click', () => {
         devSeed(cat.valid);
@@ -174,52 +185,24 @@ import RecordsLayout from '../RecordsLayout.astro';
         <h3>謎解き</h3>
         <ul class="qs">${quests}</ul>
         <h3>さわって学ぶ</h3>
-        <ul class="ls">${labs}</ul>`;
+        <ul class="ls">${labs}</ul>
+        <div class="erase">
+          <p>本人や保護者から申し出があったときは、この生徒の記録をすべて消せます。元には戻せません。</p>
+          <button type="button" class="mini danger" data-erase="${esc(u.id)}">${esc(u.name)}の記録を消す</button>
+        </div>`;
     }
 
     // ---- Excel 用に書き出す（1行に1つの記録。文字は UTF-8、Excel で開けるように BOM をつける） ----
-    // 書き出す表（1行に1つの記録）。文字の先頭が = + - @ のときは、式として読まれないように ' をつける
+    // 書き出す表（1行に1つの記録）
     function table() {
-      const safe = (v: unknown) => {
-        const t = String(v ?? '');
-        return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
-      };
       const rows: unknown[][] = [['学年', '組', '番号', '名前', '種類', '分野', '教材', '項目ID', '内容', '答え', '正誤', '日時']];
-      for (const u of shown()) {
-        const who = [u.grade, u.cls, u.num, u.name];
-        for (const it of itemsOf(u)) {
-          if (it.kind === 'quiz')
-            for (const [qid, list] of Object.entries(it.data.q)) {
-              const q = cat.questions.find((x) => x.id === qid);
-              if (!q) continue;
-              for (const a of list) rows.push([...who, 'クイズ', q.unit, q.topic, qid, q.q, a.a, a.ok ? '正解' : '不正解', fmtStamp(a.at)]);
-            }
-          else if (it.kind === 'nazo') {
-            const q = cat.quests.find((x) => x.id === it.ref);
-            if (!q) continue;
-            for (const [c, at] of Object.entries(it.data.ch)) rows.push([...who, '謎解き', q.unit, q.title, `第${c}章`, q.chapters[Number(c) - 1] ?? '', '', 'クリア', fmtStamp(at)]);
-            if (it.data.clear) rows.push([...who, '謎解き', q.unit, q.title, '最後まで', '', '', 'クリア', fmtStamp(it.data.clear)]);
-          } else {
-            const l = cat.labs.find((x) => x.id === it.ref);
-            if (!l) continue;
-            for (const [mid, at] of Object.entries(it.data.m)) rows.push([...who, 'さわって学ぶ', l.unit, l.title, mid, l.missions.find((m) => m.id === mid)?.text ?? '', '', 'クリア', fmtStamp(at)]);
-          }
-        }
-      }
-      return rows.map((r, i) => (i ? r.map(safe) : r));
+      for (const u of shown())
+        for (const r of recordRows(cat, itemsOf(u))) rows.push([u.grade, u.cls, u.num, u.name, r.kind, r.unit, r.title, r.id, r.content, r.answer, r.result, fmtStamp(r.at)]);
+      return rows;
     }
     function csv() {
-      const cell = (v: unknown) => {
-        const t = String(v ?? '');
-        return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-      };
-      const text = '\ufeff' + table().map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
       const d = fmtStamp(new Date().toISOString()).slice(0, 10).replace(/-/g, '');
-      a.download = `学習記録_${cls ? cls.replace('-', '年') + '組_' : ''}${d}.csv`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      downloadText(`学習記録_${cls ? cls.replace('-', '年') + '組_' : ''}${d}.csv`, toCsv(table()));
     }
 
     load();
@@ -263,6 +246,10 @@ import RecordsLayout from '../RecordsLayout.astro';
   [data-tl] :global(.ms li.on) { color: var(--ink); }
   [data-tl] :global(.ck) { flex: none; width: 16px; height: 16px; margin-top: 3px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--ok); font-size: 12px; font-weight: 700; line-height: 14px; text-align: center; }
   [data-tl] :global(.ms li.on .ck) { border-color: var(--ok); background: var(--ok-tint); }
+  [data-tl] :global(.erase) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 28px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg-alt); font-size: 13px; }
+  [data-tl] :global(.erase p) { margin: 0; color: var(--muted); }
+  [data-tl] :global(.mini.danger) { border-color: var(--ng); color: var(--ng); }
+  [data-tl] :global(.mini.danger:hover) { background: var(--ng); color: #fff; }
   @media (max-width: 600px) {
     [data-tl] :global(.dev) { margin-left: 0; }
   }

@@ -25,6 +25,7 @@ const records = {
         ['/records', 'me'],
         ['/records/review', 'review'],
         ['/records/teacher', 'teacher'],
+        ['/records/yearend', 'yearend'],
       ])
         injectRoute({ pattern, entrypoint: `./src/records/pages/${file}.astro` });
     },

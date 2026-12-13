@@ -11,8 +11,9 @@ export interface Auth {
   signOut(): Promise<void>;
 }
 
-/** 書いた結果。保存先の版が変わっていたら（ほかの端末が先に書いていたら）、保存先の項目を返す */
-export type PutResult = { ok: true; etag: string } | { ok: false; current: Item };
+/** 書いた結果。保存先の版が変わっていたら（ほかの端末が先に書いていたら）、保存先の項目を返す。
+ *  保存先で消されていたら（卒業・申し出による削除）gone を返す。そのときは書き直さない */
+export type PutResult = { ok: true; etag: string } | { ok: false; current: Item } | { ok: false; gone: true };
 
 export interface Store {
   /** 自分の記録をすべて読む */
@@ -23,6 +24,10 @@ export interface Store {
   all(user: User): Promise<Item[]>;
   /** 教員：名簿（学年・組・番号） */
   roster(user: User): Promise<User[]>;
+  /** 管理者：その生徒の記録をすべて消す（卒業したとき、本人や保護者から申し出があったとき）。消した項目の数を返す */
+  removeRecords(user: User, studentId: string): Promise<number>;
+  /** 管理者：名簿から外す（卒業したとき） */
+  removeFromRoster(user: User, studentIds: string[]): Promise<void>;
 }
 
 /** 保存先につながらないとき（記録は端末に残して、あとで送る） */

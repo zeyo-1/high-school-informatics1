@@ -27,7 +27,7 @@ export async function recCatalog() {
     lab: Object.fromEntries(labs.map((l) => [l.id, l.missions.map((m) => m.id)])),
   };
   // 画面の中で作るリンク（試作ページでは、ここも試作ページのファイルにおきかわる）
-  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/') };
+  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/') };
   return { units, questions, quests, labs, valid, links };
 }
 export type RecCatalog = Awaited<ReturnType<typeof recCatalog>>;

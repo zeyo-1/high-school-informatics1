@@ -45,6 +45,7 @@ if RECORDS:
         'records/': 'index.html',
         'records/review/': 'review.html',
         'records/teacher/': 'teacher.html',
+        'records/yearend/': 'yearend.html',
         'quiz/': 'quiz.html',
         **{f'quiz/{d.parent.name}/{d.name}/': f'quiz-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'quiz').glob('*/*')) if d.is_dir()},
         'nazo/': 'nazo.html',
