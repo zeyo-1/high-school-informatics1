@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-records/
 .astro/
 .DS_Store
 tools/redirect/out/

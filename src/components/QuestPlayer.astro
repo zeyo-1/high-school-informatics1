@@ -161,6 +161,7 @@ const data = {
 <script>
   import { createEscape, type EscapeData } from '../scripts/escape';
   import { createBattle, type BattleData } from '../scripts/battle';
+  import { emitLearn } from '../scripts/learn';
   type Opt = { text: string; ok: boolean; reply: string };
   type Step =
     | { who?: string; text: string }
@@ -708,6 +709,7 @@ const data = {
       if (S.i >= chapter.steps.length) {
         S.ch++;
         S.i = 0;
+        emitLearn({ type: 'nazo-chapter', quest: D.id, chapter: S.ch });
         return S.ch < D.chapters.length ? chapterScreen() : finish();
       }
       const st = chapter.steps[S.i] as any;
@@ -963,6 +965,7 @@ const data = {
       leaveBattle();
       closePanel();
       store.clear();
+      emitLearn({ type: 'nazo-clear', quest: D.id });
       const m = Math.floor(S.elapsed / 60);
       const sec = S.elapsed % 60;
       // クエストに出てくる用語をすべて（途中の章から始めても全部）

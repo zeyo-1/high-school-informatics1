@@ -1,0 +1,36 @@
+// 学習記録の画面で使う、教材の一覧（ビルドのときに教材のデータから作り、ページに JSON で埋めこむ）
+import { getCatalog, href, labHref, questHref, topicHref } from '../lib/catalog';
+import { MISSIONS } from '../scripts/codelab';
+import type { ValidIds } from './core';
+
+// ミッションのある「さわって学ぶ」教材（教材のフォルダ名 → ミッション）
+const LAB_MISSIONS: Record<string, { id: string; text: string; task: string }[]> = {
+  'program-line-by-line': MISSIONS.map((m) => ({ id: m.id, text: m.text, task: `${m.step}：${m.task}` })),
+};
+
+export async function recCatalog() {
+  const c = await getCatalog();
+  const slugOf = (no: number, topic: string) => c.units.find((u) => u.no === no)?.topics.find((t) => t.name === topic)?.slug ?? '';
+  // 細かい分野は、units.yaml の順（クイズの問題があるものだけ）
+  const units = c.units.map((u) => ({ no: u.no, name: u.name, topics: u.topics.map((t) => t.name).filter((t) => c.questionsOf(u.no).some((q) => q.topic === t)) }));
+  const questions = c.units.flatMap((u) =>
+    c.questionsOf(u.no).map((q) => ({ id: q.id, unit: u.no, topic: q.topic, q: q.q, href: topicHref('quiz', u.no, slugOf(u.no, q.topic)) })),
+  );
+  const quests = c.quests.map((q) => ({ id: q.id, title: q.title, unit: q.unit, chapters: q.chapters.map((ch) => ch.title), href: questHref(q.id) }));
+  const labs = Object.entries(LAB_MISSIONS).map(([id, missions]) => {
+    const lab = c.labById(id)!;
+    return { id, title: lab.title, unit: lab.unit, href: labHref(id), missions };
+  });
+  const valid: ValidIds = {
+    quiz: Object.fromEntries(questions.map((q) => [q.id, q.unit])),
+    nazo: Object.fromEntries(quests.map((q) => [q.id, q.chapters.length])),
+    lab: Object.fromEntries(labs.map((l) => [l.id, l.missions.map((m) => m.id)])),
+  };
+  // 画面の中で作るリンク（試作ページでは、ここも試作ページのファイルにおきかわる）
+  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/') };
+  return { units, questions, quests, labs, valid, links };
+}
+export type RecCatalog = Awaited<ReturnType<typeof recCatalog>>;
+
+/** ページに JSON を埋めこむときの文字（</script> で切れないように） */
+export const jsonForHtml = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c');

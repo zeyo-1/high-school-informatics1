@@ -5,6 +5,7 @@
 //   右の解説には、実行する前は「各行がすること」、実行したあとは「各行で起きたこと・表示したもの」を出す。
 //   お題ごとのミッションは、最後まで実行した結果で自動的に判定する。
 import { Program, convertLine, highlight, loadNt, parseLine, saveNt, showVal, type Expr, type Nt, type Stmt, type StepResult, type Val } from './proglang';
+import { emitLearn } from './learn';
 
 // ---------------- STEP・お題・ミッション ----------------
 type Run = { out: string[]; vars: Map<string, Val>; jp: string[]; stepped: boolean };
@@ -246,8 +247,12 @@ const STEPS: Step[] = [
   },
 ];
 
+/** すべてのミッション（学習記録で、進み具合を出すのに使う） */
+export const MISSIONS = STEPS.flatMap((s) => s.tasks.flatMap((t) => t.missions.map((m) => ({ id: m.id, text: m.text, step: s.tab, task: t.title }))));
+
 // ---------------- 保存（この端末のブラウザの中だけ） ----------------
-const KEY = 'sawatte.lab.program-line-by-line';
+const LAB_ID = 'program-line-by-line';
+const KEY = `sawatte.lab.${LAB_ID}`;
 const THEME_KEY = 'sawatte.editor.theme';
 export const THEMES: [string, string][] = [
   ['dark', 'ダーク'],
@@ -817,6 +822,7 @@ export function startCodeLab(root: HTMLElement) {
       if (c === true) {
         saved.done.push(m.id);
         newly.push(m.id);
+        emitLearn({ type: 'lab-mission', lab: LAB_ID, mission: m.id });
       } else if (typeof c === 'string') msgs.push(c);
     }
     if (msgs.length) note = msgs[0];

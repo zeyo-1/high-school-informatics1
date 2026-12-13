@@ -11,7 +11,7 @@ export type Unit = CollectionEntry<'units'>['data'];
 export type UnitNo = Unit['no'];
 export type Lab = CollectionEntry<'labs'>['data'] & { id: string };
 export type Term = CollectionEntry<'terms'>['data']['terms'][number] & { unit: UnitNo };
-export type Question = CollectionEntry<'quizzes'>['data']['questions'][number];
+export type Question = CollectionEntry<'quizzes'>['data']['questions'][number] & { unit: UnitNo };
 export type Quest = CollectionEntry<'quests'>['data'] & { id: string };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -121,10 +121,15 @@ export async function getCatalog() {
     }
   }
 
+  const questionIds = new Map<string, string>();
   for (const f of quizFiles) {
     if (quizFiles.filter((g) => g.unit === f.unit).length > 1)
       problems.push(`quizzes/: 分野 ${f.unit} のクイズのファイルが2つ以上あります（1分野1ファイルにしてください）`);
     f.questions.forEach((q, i) => {
+      // 学習記録は問題の id で残すので、ほかの問題と同じ id は使えない
+      const dup = questionIds.get(q.id);
+      if (dup) problems.push(`quizzes/${f.unit}.yaml: ${i + 1}問目の id「${q.id}」は、${dup} と同じです（ほかの問題と重ならない id にしてください）`);
+      else questionIds.set(q.id, `quizzes/${f.unit}.yaml の ${i + 1}問目`);
       if (!topicNames(f.unit).includes(q.topic)) problems.push(`quizzes/${f.unit}.yaml: ${i + 1}問目の ${badTopic(f.unit, q.topic)}`);
       for (const t of q.terms)
         if (!terms.some((x) => x.unit === f.unit && x.term === t))
@@ -256,7 +261,10 @@ export async function getCatalog() {
 
   const labsOf = (no: number) => labs.filter((l) => l.unit === no);
   const termsOf = (no: number) => terms.filter((t) => t.unit === no);
-  const questionsOf = (no: number) => quizFiles.find((f) => f.unit === no)?.questions ?? [];
+  const questionsOf = (no: number): Question[] => {
+    const f = quizFiles.find((x) => x.unit === no);
+    return f ? f.questions.map((q) => ({ ...q, unit: f.unit })) : [];
+  };
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
   const questsOf = (no: number) => quests.filter((q) => q.unit === no);
 

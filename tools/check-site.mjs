@@ -2,12 +2,16 @@
 //  - サイトの中のリンク先が、ちゃんとあるか（リンク切れ）
 //  - 外部のサイトからファイルを読み込んでいないか（学校のネットワークでも動くように）
 //  - public/labs/ の教材すべてに、紹介の YAML があるか
+//  - 公開用のビルドに、学習記録の開発版（テスト用のログイン・記録の画面）が入っていないか
 // 問題があれば一覧を出して止まる（GitHub Actions では赤い×になり、公開されない）
+//   node tools/check-site.mjs            … 公開用（dist/）
+//   node tools/check-site.mjs --records  … 学習記録の開発版（dist-records/）
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+const RECORDS = process.argv.includes('--records');
 const BASE = '/high-school-informatics1/';
-const dist = new URL('../dist/', import.meta.url).pathname;
+const dist = new URL(RECORDS ? '../dist-records/' : '../dist/', import.meta.url).pathname;
 const root = new URL('../', import.meta.url).pathname;
 const problems = [];
 
@@ -63,8 +67,18 @@ const yamls = readdirSync(join(root, 'src/content/labs'))
 for (const d of labDirs)
   if (!yamls.includes(d)) problems.push(`public/labs/${d}/ に対応する src/content/labs/${d}.yaml がありません`);
 
+// 公開用のビルドに、学習記録の開発版のものが入っていないか（テスト用のログインは、公開中のページに出さない）
+if (!RECORDS) {
+  if (existsSync(join(dist, 'records'))) problems.push('records/: 学習記録の開発版の画面が、公開用のビルドに入っています');
+  for (const file of walk(dist).filter((f) => /\.(html|js)$/.test(f))) {
+    const text = readFileSync(file, 'utf8');
+    for (const w of ['sawatte.devserver', 'data-records', 'テスト生徒'])
+      if (text.includes(w)) problems.push(`${relative(dist, file)}: 学習記録の開発版のもの（${w}）が、公開用のビルドに入っています`);
+  }
+}
+
 if (problems.length) {
   console.error(`\nサイトの点検で ${problems.length} 件の問題が見つかりました:\n- ` + problems.join('\n- '));
   process.exit(1);
 }
-console.log(`サイトの点検 OK（${htmlFiles.length} ページ、教材 ${yamls.length} 本）`);
+console.log(`サイトの点検 OK（${RECORDS ? '学習記録の開発版、' : ''}${htmlFiles.length} ページ、教材 ${yamls.length} 本）`);

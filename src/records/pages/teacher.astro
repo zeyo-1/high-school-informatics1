@@ -1,0 +1,269 @@
+---
+// 記録の一覧（教員。学習記録の開発版）：組で絞って全員の進み具合を見る・1人の記録を見る・Excel 用に書き出す
+//   開発版では、この端末にあるテスト用の利用者の記録を出す
+import RecordsLayout from '../RecordsLayout.astro';
+---
+
+<RecordsLayout title="記録の一覧" description="生徒の学習の記録の一覧（開発版・教員用）">
+  <div data-tl><p class="r-load">読みこみ中…</p></div>
+</RecordsLayout>
+
+<script>
+  import { openLogin, session } from '../client';
+  import { store } from '../adapters';
+  import { devResetAll, devSeed } from '../dev';
+  import { NEED_STREAK, questionState, userLabel, type Item, type User } from '../core';
+  import { activityHtml, bar, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, summarize, tilesHtml, topicRatesHtml, unitsHtml } from '../view';
+
+  const root = document.querySelector<HTMLElement>('[data-tl]')!;
+  const cat = readCatalog();
+  let cls = ''; // 絞りこむ組（"1-2" のように学年-組。空はすべて）
+  let pick = ''; // 記録を見ている生徒
+
+  session().then(async (s) => {
+    if (!s) {
+      root.innerHTML = `<div class="r-empty"><p>教員としてログインすると、生徒の記録の一覧を見られます。</p><button type="button" class="btn" data-go>ログイン</button></div>`;
+      root.querySelector('[data-go]')!.addEventListener('click', openLogin);
+      return;
+    }
+    document.querySelector('[data-r-user]')!.textContent = `${s.user.name}　${userLabel(s.user)}`;
+    if (s.user.role !== 'teacher') {
+      root.innerHTML = `<div class="r-empty"><p>この画面は教員だけが見られます。</p><a class="btn sub" href="${cat.links.me}">自分の記録を見る</a></div>`;
+      return;
+    }
+    const me = s.user;
+    let roster: User[] = [];
+    let items: Item[] = [];
+    async function load() {
+      try {
+        [roster, items] = await Promise.all([store.roster(me), store.all(me)]);
+        draw();
+      } catch (e) {
+        root.innerHTML = `<div class="r-empty"><p>記録を読みこめませんでした（${esc((e as Error).message)}）。</p><button type="button" class="btn sub" data-retry>もう一度読みこむ</button></div>`;
+        root.querySelector('[data-retry]')!.addEventListener('click', load);
+      }
+    }
+    const clsOf = (u: User) => `${u.grade}-${u.cls}`;
+    const sorted = () => [...roster].sort((a, b) => (a.grade ?? 0) - (b.grade ?? 0) || (a.cls ?? 0) - (b.cls ?? 0) || (a.num ?? 0) - (b.num ?? 0));
+    const shown = () => sorted().filter((u) => !cls || clsOf(u) === cls);
+    const itemsOf = (u: User) => items.filter((x) => x.user === u.id);
+
+    function draw() {
+      const classes = [...new Set(sorted().map(clsOf))];
+      const rows = shown()
+        .map((u) => {
+          const S = summarize(cat, itemsOf(u));
+          return `<tr${pick === u.id ? ' class="on"' : ''}>
+            <td class="num">${u.grade}-${u.cls}-${u.num}</td>
+            <th scope="row"><button type="button" class="nm" data-pick="${esc(u.id)}" aria-pressed="${pick === u.id}">${esc(u.name)}</button></th>
+            <td><div class="cell-bar">${bar(S.quiz.answered, S.quiz.total, `解いた問題 ${S.quiz.answered}／${S.quiz.total}問`)}<span>${S.quiz.answered}／${S.quiz.total}</span></div></td>
+            <td class="num">${pct(S.quiz.rate)}</td>
+            <td class="num${S.quiz.pending ? ' ng' : ''}">${S.quiz.pending}</td>
+            <td><div class="cell-bar">${bar(S.nazo.done, S.nazo.total, `クリアした章 ${S.nazo.done}／${S.nazo.total}`)}<span>${S.nazo.done}／${S.nazo.total}</span></div></td>
+            <td><div class="cell-bar">${bar(S.lab.done, S.lab.total, `クリアしたミッション ${S.lab.done}／${S.lab.total}`)}<span>${S.lab.done}／${S.lab.total}</span></div></td>
+            <td class="r-time">${S.last ? fmtTime(S.last) : '—'}</td>
+          </tr>`;
+        })
+        .join('');
+      root.innerHTML = `
+        <div class="r-tools tl-tools">
+          <label class="sel">組 <select data-cls><option value="">すべて</option>${classes
+            .map((c) => `<option value="${c}"${c === cls ? ' selected' : ''}>${c.replace('-', '年')}組</option>`)
+            .join('')}</select></label>
+          <button type="button" class="btn sub" data-csv>Excel 用に書き出す（CSV）</button>
+          <button type="button" class="btn sub" data-copy>コピー（Excel に貼りつけ）</button>
+          <span class="dev">開発用 <button type="button" class="mini" data-seed>見本の記録を入れる</button><button type="button" class="mini" data-reset>テスト用の記録をすべて消す</button></span>
+        </div>
+        <div class="tl-wrap"><table class="tl">
+          <thead><tr><th scope="col">番号</th><th scope="col">名前</th><th scope="col">クイズ（解いた問題）</th><th scope="col">正答率</th><th scope="col">間違えた問題</th><th scope="col">謎解き（章）</th><th scope="col">さわって学ぶ</th><th scope="col">最後の学習</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>
+        <p class="r-note">正答率は、正解した回数 ÷ 解いた回数です。名前を押すと、その生徒の記録が出ます。</p>
+        <section class="detail" data-detail aria-live="polite">${pick ? detail(roster.find((u) => u.id === pick)) : ''}</section>`;
+
+      mountCharts(root);
+      root.querySelector<HTMLSelectElement>('[data-cls]')!.addEventListener('change', (e) => {
+        cls = (e.target as HTMLSelectElement).value;
+        draw();
+      });
+      root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) =>
+        b.addEventListener('click', () => {
+          pick = pick === b.dataset.pick ? '' : b.dataset.pick!;
+          draw();
+          if (pick) root.querySelector('[data-detail]')!.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }),
+      );
+      root.querySelector('[data-csv]')!.addEventListener('click', csv);
+      // ダウンロードできない環境（試作ページなど）でも使えるように、タブ区切りでコピーする
+      const copyBtn = root.querySelector<HTMLButtonElement>('[data-copy]')!;
+      copyBtn.addEventListener('click', async () => {
+        const rows = table();
+        const tsv = rows.map((r) => r.map((v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\r\n');
+        try {
+          await navigator.clipboard.writeText(tsv);
+          copyBtn.textContent = `コピーしました（${rows.length - 1}行）`;
+        } catch {
+          copyBtn.textContent = 'コピーできませんでした';
+        }
+        setTimeout(() => (copyBtn.textContent = 'コピー（Excel に貼りつけ）'), 2500);
+      });
+      root.querySelector('[data-seed]')!.addEventListener('click', () => {
+        devSeed(cat.valid);
+        load();
+      });
+      const reset = root.querySelector<HTMLButtonElement>('[data-reset]')!;
+      reset.addEventListener('click', () => {
+        if (reset.dataset.armed !== '1') {
+          reset.dataset.armed = '1';
+          reset.textContent = 'もう一度押すと消します';
+          return;
+        }
+        devResetAll();
+        pick = '';
+        load();
+      });
+    }
+
+    // ---- 1人の生徒の記録 ----
+    function detail(u?: User) {
+      if (!u) return '';
+      const S = summarize(cat, itemsOf(u));
+      const qrows = cat.questions
+        .map((q) => {
+          const list = S.byQ.get(q.id) ?? [];
+          const st = questionState(list);
+          if (!st.tries) return '';
+          const state = st.pending
+            ? `<span class="ng">残っている</span> <span class="r-streak" role="img" aria-label="続けて正解 ${st.streak}／${NEED_STREAK}回">${Array.from({ length: NEED_STREAK }, (_, i) => `<i class="${i < st.streak ? 'on' : ''}"></i>`).join('')}</span>`
+            : '';
+          return `<tr><td><span class="r-unit">(${q.unit})</span></td><td class="qt"><span class="rv-t">${esc(q.topic)}</span>${esc(q.q)}</td><td class="num">${st.tries}</td><td class="num">${st.correct}</td><td class="num">${st.first ? '○' : '×'}</td><td class="ans">${esc(st.last!.a)}</td><td>${state}</td></tr>`;
+        })
+        .join('');
+      const quests = cat.quests
+        .map((q) => {
+          const it = itemsOf(u).find((x) => x.kind === 'nazo' && x.ref === q.id);
+          const ch = it && it.kind === 'nazo' ? it.data.ch : {};
+          const clear = it && it.kind === 'nazo' ? it.data.clear : undefined;
+          return `<li><span class="qn">${esc(q.title)}</span><span class="chs" role="img" aria-label="${Object.keys(ch).length}／${q.chapters.length}章クリア">${q.chapters
+            .map((t, i) => `<i class="${ch[String(i + 1)] ? 'on' : ''}" title="第${i + 1}章 ${esc(t)}"></i>`)
+            .join('')}</span><span class="r-time">${clear ? `${fmtTime(clear)} クリア` : ''}</span></li>`;
+        })
+        .join('');
+      const labs = cat.labs
+        .map((l) => {
+          const it = itemsOf(u).find((x) => x.kind === 'lab' && x.ref === l.id);
+          const m = it && it.kind === 'lab' ? it.data.m : {};
+          return `<li><p class="qn">${esc(l.title)}　<span class="r-note">${S.missionsOf(l.id)}／${l.missions.length}</span></p><ol class="ms">${l.missions
+            .map((x) => `<li class="${m[x.id] ? 'on' : ''}"><span class="ck" aria-label="${m[x.id] ? 'クリア' : 'まだ'}">${m[x.id] ? '✓' : ''}</span>${esc(x.text)}</li>`)
+            .join('')}</ol></li>`;
+        })
+        .join('');
+      return `
+        <h2>${esc(u.name)}　<span class="sub">${esc(userLabel(u))}</span></h2>
+        ${tilesHtml(S)}
+        <h3>この4週間の学習</h3>
+        ${activityHtml(cat, itemsOf(u))}
+        <h3>細かい分野ごとの正答率</h3>
+        ${topicRatesHtml(cat, S)}
+        <h3>分野ごとの進み具合</h3>
+        ${unitsHtml(cat, S)}
+        <h3>最近の学習</h3>
+        ${recentHtml(cat, itemsOf(u), '<p class="r-note">まだ記録がありません。</p>')}
+        <h3>クイズ（問題ごと）</h3>
+        ${qrows ? `<div class="tl-wrap"><table class="tl qd"><thead><tr><th scope="col">分野</th><th scope="col">問題</th><th scope="col">解いた</th><th scope="col">正解</th><th scope="col">はじめ</th><th scope="col">最後の答え</th><th scope="col">間違えた問題</th></tr></thead><tbody>${qrows}</tbody></table></div>` : '<p class="r-note">まだ解いていません。</p>'}
+        <h3>謎解き</h3>
+        <ul class="qs">${quests}</ul>
+        <h3>さわって学ぶ</h3>
+        <ul class="ls">${labs}</ul>`;
+    }
+
+    // ---- Excel 用に書き出す（1行に1つの記録。文字は UTF-8、Excel で開けるように BOM をつける） ----
+    // 書き出す表（1行に1つの記録）。文字の先頭が = + - @ のときは、式として読まれないように ' をつける
+    function table() {
+      const safe = (v: unknown) => {
+        const t = String(v ?? '');
+        return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t;
+      };
+      const rows: unknown[][] = [['学年', '組', '番号', '名前', '種類', '分野', '教材', '項目ID', '内容', '答え', '正誤', '日時']];
+      for (const u of shown()) {
+        const who = [u.grade, u.cls, u.num, u.name];
+        for (const it of itemsOf(u)) {
+          if (it.kind === 'quiz')
+            for (const [qid, list] of Object.entries(it.data.q)) {
+              const q = cat.questions.find((x) => x.id === qid);
+              if (!q) continue;
+              for (const a of list) rows.push([...who, 'クイズ', q.unit, q.topic, qid, q.q, a.a, a.ok ? '正解' : '不正解', fmtStamp(a.at)]);
+            }
+          else if (it.kind === 'nazo') {
+            const q = cat.quests.find((x) => x.id === it.ref);
+            if (!q) continue;
+            for (const [c, at] of Object.entries(it.data.ch)) rows.push([...who, '謎解き', q.unit, q.title, `第${c}章`, q.chapters[Number(c) - 1] ?? '', '', 'クリア', fmtStamp(at)]);
+            if (it.data.clear) rows.push([...who, '謎解き', q.unit, q.title, '最後まで', '', '', 'クリア', fmtStamp(it.data.clear)]);
+          } else {
+            const l = cat.labs.find((x) => x.id === it.ref);
+            if (!l) continue;
+            for (const [mid, at] of Object.entries(it.data.m)) rows.push([...who, 'さわって学ぶ', l.unit, l.title, mid, l.missions.find((m) => m.id === mid)?.text ?? '', '', 'クリア', fmtStamp(at)]);
+          }
+        }
+      }
+      return rows.map((r, i) => (i ? r.map(safe) : r));
+    }
+    function csv() {
+      const cell = (v: unknown) => {
+        const t = String(v ?? '');
+        return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+      };
+      const text = '\ufeff' + table().map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+      const d = fmtStamp(new Date().toISOString()).slice(0, 10).replace(/-/g, '');
+      a.download = `学習記録_${cls ? cls.replace('-', '年') + '組_' : ''}${d}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    load();
+  });
+</script>
+
+<style>
+  [data-tl] :global(.tl-tools) { margin-bottom: 14px; }
+  [data-tl] :global(.sel) { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  [data-tl] :global(.sel select) { min-height: 40px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); font: inherit; font-weight: 400; }
+  [data-tl] :global(.dev) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; padding: 4px 8px; border: 1px dashed var(--lamp); border-radius: var(--r-sm); color: #8a5a10; font-size: 12px; font-weight: 700; }
+  [data-tl] :global(.mini) { padding: 3px 10px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
+  [data-tl] :global(.mini:hover) { border-color: var(--accent); color: var(--accent); }
+
+  [data-tl] :global(.tl-wrap) { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); }
+  [data-tl] :global(.tl) { width: 100%; border-collapse: collapse; font-size: 14px; }
+  [data-tl] :global(.tl th), [data-tl] :global(.tl td) { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+  [data-tl] :global(.tl thead th) { background: var(--bg-alt); color: var(--muted); font-size: 12px; font-weight: 700; }
+  [data-tl] :global(.tl tbody tr:last-child > *) { border-bottom: 0; }
+  [data-tl] :global(.tl tr.on > *) { background: var(--accent-tint); }
+  [data-tl] :global(.tl .num) { font-variant-numeric: tabular-nums; text-align: right; }
+  [data-tl] :global(.tl .ng), [data-tl] :global(.detail .ng) { color: var(--ng); font-weight: 700; }
+  [data-tl] :global(.nm) { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.22em; cursor: pointer; }
+  [data-tl] :global(.cell-bar) { display: grid; grid-template-columns: 72px auto; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  [data-tl] :global(.detail .r-tiles) { margin-top: 8px; }
+
+  [data-tl] :global(.detail h2) { margin-top: 40px; padding-top: 24px; border-top: 2px solid var(--ink); }
+  [data-tl] :global(.detail h2 .sub) { color: var(--muted); font-size: 14px; font-weight: 400; }
+  [data-tl] :global(.detail h3) { margin: 24px 0 10px; font-size: 15px; }
+  [data-tl] :global(.qd .qt) { white-space: normal; min-width: 18em; }
+  [data-tl] :global(.qd .ans) { white-space: normal; max-width: 14em; color: var(--ink-2); font-size: 13px; }
+  [data-tl] :global(.rv-t) { display: block; color: var(--muted); font-size: 12px; font-weight: 700; }
+  [data-tl] :global(.qs), [data-tl] :global(.ls) { margin: 0; padding: 0; list-style: none; }
+  [data-tl] :global(.qs li) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  [data-tl] :global(.qn) { margin: 0; font-weight: 700; }
+  [data-tl] :global(.chs) { display: inline-flex; gap: 4px; }
+  [data-tl] :global(.chs i) { width: 22px; height: 10px; border-radius: 3px; background: var(--line); }
+  [data-tl] :global(.chs i.on) { background: var(--accent); }
+  [data-tl] :global(.ms) { margin: 6px 0 0; padding: 0; list-style: none; columns: 2 22em; column-gap: 28px; font-size: 13px; }
+  [data-tl] :global(.ms li) { display: flex; gap: 8px; padding: 3px 0; break-inside: avoid; color: var(--muted); }
+  [data-tl] :global(.ms li.on) { color: var(--ink); }
+  [data-tl] :global(.ck) { flex: none; width: 16px; height: 16px; margin-top: 3px; border: 1px solid var(--line-strong); border-radius: 3px; color: var(--ok); font-size: 12px; font-weight: 700; line-height: 14px; text-align: center; }
+  [data-tl] :global(.ms li.on .ck) { border-color: var(--ok); background: var(--ok-tint); }
+  @media (max-width: 600px) {
+    [data-tl] :global(.dev) { margin-left: 0; }
+  }
+</style>

@@ -82,6 +82,8 @@ const quizzes = defineCollection({
       .array(
         z
           .object({
+            // 問題の ID（学習記録で使う）。問題文や選択肢を直しても変えない。サイト全体で重ならないようにする（例：q3-05）
+            id: z.string().regex(/^[a-z0-9-]+$/, 'クイズの id は英小文字・数字・ハイフンだけで書いてください（例：q3-05）'),
             q: z.string(),
             topic: z.string(), // units.yaml の topics の name のどれか（細かい分野）
             // choice：選択肢から選ぶ（ふつう）　order：プログラムの行を並べかえる

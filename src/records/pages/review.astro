@@ -1,0 +1,129 @@
+---
+// 間違えた問題（学習記録の開発版）：間違えた問題だけを出題する。2回続けて正解すると外れる。分野で絞れる
+import RecordsLayout from '../RecordsLayout.astro';
+import QuizPlayer from '../../components/QuizPlayer.astro';
+import { getCatalog } from '../../lib/catalog';
+
+const { units, topicsOf, labById, termHrefOf } = await getCatalog();
+// すべての問題（並べかえの問題のはじめの並びは、クイズのページと同じにする）
+const list = units.flatMap((u) => topicsOf(u.no).flatMap((t) => t.questions.map((q, i) => ({ q, seed: i + 1 }))));
+---
+
+<RecordsLayout title="間違えた問題" description="間違えた問題を解き直す（開発版）">
+  <p slot="lead" class="page-lead">2回続けて正解すると、ここから消えます。</p>
+  <div class="rv-quiz" data-rv-quiz hidden>
+    <QuizPlayer review questions={list.map((x) => x.q)} seeds={list.map((x) => x.seed)} labById={labById} termHrefOf={termHrefOf} more={[]} />
+  </div>
+  <div data-rv><p class="r-load">読みこみ中…</p></div>
+</RecordsLayout>
+
+<script>
+  import { openLogin, session } from '../client';
+  import { esc, readCatalog, fmtTime } from '../view';
+  import { NEED_STREAK, pendingQuestions, userLabel } from '../core';
+  import { LEARN_EVENT, type LearnEvent } from '../../scripts/learn';
+
+  const root = document.querySelector<HTMLElement>('[data-rv]')!;
+  const quizBox = document.querySelector<HTMLElement>('[data-rv-quiz]')!;
+  const quiz = quizBox.querySelector<HTMLElement>('[data-quiz]')!;
+  const cat = readCatalog();
+  const unitNos = [...new Set(cat.questions.map((q) => q.unit))].sort();
+  let unit = 0; // 0：すべての分野
+  let ran = false; // 一度解いたか
+
+  session().then(async (s) => {
+    if (!s) {
+      root.innerHTML = `<div class="r-empty"><p>ログインすると、間違えた問題を解き直せます。</p><button type="button" class="btn" data-go>ログイン</button></div>`;
+      root.querySelector('[data-go]')!.addEventListener('click', openLogin);
+      return;
+    }
+    document.querySelector('[data-r-user]')!.textContent = `${s.user.name}　${userLabel(s.user)}`;
+    await s.rec.ready;
+
+    const draw = () => {
+      const all = pendingQuestions(s.rec.items(), s.valid)
+        .map((p) => ({ ...p, q: cat.questions.find((x) => x.id === p.id)! }))
+        .sort((a, b) => cat.questions.indexOf(a.q) - cat.questions.indexOf(b.q));
+      const shown = all.filter((p) => !unit || p.q.unit === unit);
+      const chip = (no: number, label: string, n: number) =>
+        `<button type="button" class="chip" data-unit="${no}" aria-pressed="${unit === no}"${n || no === 0 ? '' : ' disabled'}>${label}<span class="n">${n}</span></button>`;
+      const chips = `<div class="chips" role="group" aria-label="分野で絞る">${chip(0, 'すべて', all.length)}${unitNos
+        .map((no) => chip(no, `(${no})`, all.filter((p) => p.q.unit === no).length))
+        .join('')}</div>`;
+      if (!all.length) {
+        root.innerHTML = `${ran ? '<h2>残りの間違えた問題</h2>' : ''}<div class="r-empty"><p>間違えた問題はありません。</p><a class="btn sub" href="${cat.links.quiz}">クイズを解く</a></div>`;
+        return;
+      }
+      const dots = (n: number) =>
+        `<span class="r-streak" role="img" aria-label="続けて正解 ${n}／${NEED_STREAK}回">${Array.from({ length: NEED_STREAK }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+      root.innerHTML = `
+        ${ran ? '<h2>残りの間違えた問題</h2>' : ''}
+        <div class="rv-top">${chips}<button type="button" class="btn" data-go>${shown.length}問を解く</button></div>
+        <ol class="rv-list">${shown
+          .map(
+            (p) =>
+              `<li><span class="r-unit">(${p.q.unit})</span><span class="rv-q"><span class="rv-t">${esc(p.q.topic)}</span>${esc(p.q.q)}</span>${dots(p.streak)}<span class="r-time">${fmtTime(p.last, false)}</span></li>`,
+          )
+          .join('')}</ol>
+        <p class="rv-legend"><span class="r-streak" aria-hidden="true"><i class="on"></i><i></i></span> 続けて正解した回数</p>`;
+      root.querySelectorAll<HTMLButtonElement>('[data-unit]').forEach((b) =>
+        b.addEventListener('click', () => {
+          unit = Number(b.dataset.unit);
+          draw();
+        }),
+      );
+      root.querySelector('[data-go]')!.addEventListener('click', () => {
+        quizBox.hidden = false;
+        root.hidden = true;
+        quiz.dispatchEvent(new CustomEvent('sawatte:quiz-start', { detail: { ids: shown.map((p) => p.id) } }));
+        quizBox.scrollIntoView({ block: 'start' });
+      });
+    };
+    draw();
+    // 解き終わったら、残りの間違えた問題を下に出す
+    document.addEventListener(LEARN_EVENT, async (ev) => {
+      if ((ev as CustomEvent<LearnEvent>).detail.type !== 'quiz-end') return;
+      await s.rec.flush();
+      ran = true;
+      root.hidden = false;
+      draw();
+    });
+  });
+</script>
+
+<style>
+  [data-rv][hidden], .rv-quiz[hidden] { display: none; }
+  .rv-quiz:not([hidden]) + [data-rv] { margin-top: 44px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .rv-quiz:not([hidden]) + [data-rv] :global(h2) { margin-top: 24px; }
+  [data-rv] :global(.rv-top) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  [data-rv] :global(.chips) { display: flex; flex-wrap: wrap; gap: 6px; }
+  [data-rv] :global(.chip) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  [data-rv] :global(.chip .n) { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  [data-rv] :global(.chip[aria-pressed='true']) { border-color: var(--accent); background: var(--accent); color: #fff; }
+  [data-rv] :global(.chip[aria-pressed='true'] .n) { color: #fff; }
+  [data-rv] :global(.chip:disabled) { opacity: 0.45; cursor: default; }
+  [data-rv] :global(.rv-list) { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  [data-rv] :global(.rv-list li) { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  [data-rv] :global(.rv-q) { min-width: 0; }
+  [data-rv] :global(.rv-t) { display: block; color: var(--muted); font-size: 12px; font-weight: 700; }
+  [data-rv] :global(.rv-legend) { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+  @media (max-width: 600px) {
+    [data-rv] :global(.rv-top .btn) { width: 100%; }
+    [data-rv] :global(.rv-list li) { grid-template-columns: auto 1fr auto; }
+    [data-rv] :global(.rv-list .r-time) { display: none; }
+  }
+</style>

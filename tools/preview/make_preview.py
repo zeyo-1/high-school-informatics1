@@ -4,6 +4,11 @@
 #   npm run build
 #   python3 tools/preview/make_preview.py [出力先のフォルダ]   # 省略すると /tmp/sawatte-preview
 #
+#   学習記録の開発版（テスト用のログインつき）の試作ページ：
+#   npm run build:records
+#   python3 tools/preview/make_preview.py --records [出力先のフォルダ]   # 省略すると /tmp/sawatte-preview-records
+#   → アーティファクト「【試作】学習記録（開発版）」に載せる
+#
 # - 各ページの CSS と JS をページの中に入れる。ページの中で読みこむ部品（./proglang.xxx.js など）は js/ に置く
 #   （アーティファクトでは「_」で始まるパス（_astro/）が使えないため）
 # - PAGES にないページへのリンクは、公開中のサイトへ向ける
@@ -15,8 +20,10 @@ import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-DIST = ROOT / 'dist'
-OUT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/sawatte-preview')
+RECORDS = '--records' in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != '--records']
+DIST = ROOT / ('dist-records' if RECORDS else 'dist')
+OUT = pathlib.Path(ARGS[0] if ARGS else '/tmp/sawatte-preview' + ('-records' if RECORDS else ''))
 BASE = '/high-school-informatics1/'
 LIVE = 'https://zeyo-1.github.io/high-school-informatics1/'
 PAGES = {
@@ -32,6 +39,27 @@ PAGES = {
     'quiz/3/programming/': 'quiz-programming.html',
     'terms/3/programming/': 'terms-programming.html',
 }
+# 学習記録の開発版：記録の画面と、記録ができる教材（クイズ全部・謎解き・プログラムを1行ずつ動かす）
+if RECORDS:
+    PAGES = {
+        'records/': 'index.html',
+        'records/review/': 'review.html',
+        'records/teacher/': 'teacher.html',
+        'quiz/': 'quiz.html',
+        **{f'quiz/{d.parent.name}/{d.name}/': f'quiz-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'quiz').glob('*/*')) if d.is_dir()},
+        'nazo/': 'nazo.html',
+        **{f'nazo/play/{d.name}/': f'play-{d.name}.html' for d in sorted((DIST / 'nazo' / 'play').glob('*')) if d.is_dir()},
+        'labs/program-line-by-line/': 'lab-program-line-by-line.html',
+    }
+
+SEARCH = (
+    '高校「情報Ⅰ」の動くデジタル教材サイト「さわってナットク！」の、学習記録機能の開発版の試作ページです。'
+    'テスト用の利用者を選んでログインし、クイズや謎解きの記録、自分の記録、間違えた問題の解き直し、教員向けの記録の一覧を試せます。'
+    '記録はこのブラウザの中にだけ保存されます。'
+    if RECORDS
+    else '高校「情報Ⅰ」の動くデジタル教材サイト「さわってナットク！」の試作ページです。'
+    '謎解きのゲーム、クイズ、用語集、プログラムを1行ずつ動かす教材を試せます。'
+)
 
 
 def mapurl(m):
@@ -53,17 +81,25 @@ def main():
         h = (DIST / src / 'index.html').read_text()
         h = re.sub(r'<link rel="stylesheet" href="' + BASE + r'([^"]+)">', lambda m: '<style>' + (DIST / m.group(1)).read_text() + '</style>', h)
 
+        def copy_deps(js):
+            # 部品が読みこむ部品も、たどって js/ に置く
+            for dep in re.findall(r'from\s*"\./([^"]+\.js)"', js):
+                if not (OUT / 'js' / dep).exists():
+                    (OUT / 'js').mkdir(exist_ok=True)
+                    shutil.copy(DIST / '_astro' / dep, OUT / 'js' / dep)
+                    copy_deps((DIST / '_astro' / dep).read_text())
+
         def inl(m):
             js = (DIST / m.group(1)).read_text()
-            for dep in re.findall(r'from\s*"\./([^"]+\.js)"', js):
-                (OUT / 'js').mkdir(exist_ok=True)
-                shutil.copy(DIST / '_astro' / dep, OUT / 'js' / dep)
+            copy_deps(js)
             js = re.sub(r'(from\s*")\./', r'\1./js/', js)
             return '<script type="module">' + js.replace('</script', '<\\/script') + '</script>'
 
         h = re.sub(r'<script type="module" src="' + BASE + r'([^"]+)"></script>', inl, h)
         h = re.sub(r'(?<=["\'(])' + BASE + r'([^"\'\s)<>]*)', mapurl, h)
-        h = h.replace('<title>', '<title>【試作】', 1)
+        h = h.replace('<title>', '<title>【試作・開発版】' if RECORDS else '<title>【試作】', 1)
+        # アーティファクトの検索用の説明（どのページにも同じものをつける）
+        h = h.replace('</title>', '</title>\n<meta name="claude:search" content="' + SEARCH + '">', 1)
         # 試作ページでは、いつもデバッグ用の「章を選んではじめる」を出す
         h = h.replace('<html ', '<html data-debug="1" ', 1)
         assert BASE + '_astro' not in h, out

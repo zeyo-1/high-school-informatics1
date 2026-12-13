@@ -1,0 +1,66 @@
+---
+// 自分の記録（学習記録の開発版）：分野ごとの進み具合・クイズの正答率・最近の学習
+import RecordsLayout from '../RecordsLayout.astro';
+---
+
+<RecordsLayout title="自分の記録" description="自分の学習の記録（開発版）">
+  <div data-me><p class="r-load">読みこみ中…</p></div>
+</RecordsLayout>
+
+<script>
+  import { openLogin, session } from '../client';
+  import { activityHtml, mountCharts, readCatalog, recentHtml, summarize, tilesHtml, topicRatesHtml, unitsHtml } from '../view';
+  import { userLabel } from '../core';
+
+  const root = document.querySelector<HTMLElement>('[data-me]')!;
+  const cat = readCatalog();
+
+  session().then(async (s) => {
+    if (!s) {
+      root.innerHTML = `<div class="r-empty"><p>ログインすると、ここに自分の記録が出ます。</p><button type="button" class="btn" data-go>ログイン</button></div>`;
+      root.querySelector('[data-go]')!.addEventListener('click', openLogin);
+      return;
+    }
+    document.querySelector('[data-r-user]')!.textContent = `${s.user.name}　${userLabel(s.user)}`;
+    await s.rec.ready;
+    const draw = () => {
+      root.innerHTML = view(s.rec.items());
+      mountCharts(root);
+    };
+    s.rec.onChange(draw);
+    draw();
+  });
+
+  function view(items: Parameters<typeof summarize>[1]) {
+    const S = summarize(cat, items);
+    return `
+      ${tilesHtml(S, cat.links.review)}
+      <h2>この4週間の学習</h2>
+      ${activityHtml(cat, items)}
+      <h2>細かい分野ごとの正答率</h2>
+      ${topicRatesHtml(cat, S)}
+      <h2>分野ごとの進み具合</h2>
+      ${unitsHtml(cat, S)}
+      <h2>最近の学習</h2>
+      ${recentHtml(cat, items, `<p class="r-empty">まだ記録がありません。<a href="${cat.links.quiz}">クイズ</a>や<a href="${cat.links.nazo}">謎解き</a>をやってみよう。</p>`)}
+      <details class="about">
+        <summary>記録の扱い</summary>
+        <dl>
+          <div><dt>記録すること</dt><dd>クイズの答えと正誤・解いた日時、謎解きのクリアした章、さわって学ぶのクリアしたミッション。書いたプログラムや文は記録しません</dd></div>
+          <div><dt>見られる人</dt><dd>本人と教員</dd></div>
+          <div><dt>使い道</dt><dd>自分の学習のふり返りと、授業や教材の改善。成績（評定）には使いません</dd></div>
+          <div><dt>保存先</dt><dd>開発版では、このブラウザの中だけ（外には送りません）</dd></div>
+        </dl>
+      </details>`;
+  }
+</script>
+
+<style>
+  [data-me] :global(.about) { margin-top: 36px; padding: 12px 16px; border-radius: var(--r); background: var(--bg-alt); font-size: 13px; }
+  [data-me] :global(.about summary) { font-weight: 700; cursor: pointer; }
+  [data-me] :global(.about dl) { margin: 10px 0 0; }
+  [data-me] :global(.about dl div) { display: grid; grid-template-columns: 7em 1fr; gap: 12px; padding: 4px 0; }
+  [data-me] :global(.about dt) { color: var(--muted); font-weight: 700; }
+  [data-me] :global(.about dd) { margin: 0; }
+
+</style>
