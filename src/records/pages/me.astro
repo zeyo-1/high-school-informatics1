@@ -1,10 +1,15 @@
 ---
 // 自分の記録（学習記録の開発版）：分野ごとの進み具合・クイズの正答率・最近の学習
 import RecordsLayout from '../RecordsLayout.astro';
+import RecordsNotice from '../RecordsNotice.astro';
 ---
 
 <RecordsLayout title="自分の記録" description="自分の学習の記録（開発版）">
   <div data-me><p class="r-load">読みこみ中…</p></div>
+  <details class="about" id="about">
+    <summary>記録の扱い</summary>
+    <RecordsNotice />
+  </details>
 </RecordsLayout>
 
 <script>
@@ -43,24 +48,13 @@ import RecordsLayout from '../RecordsLayout.astro';
       ${unitsHtml(cat, S)}
       <h2>最近の学習</h2>
       ${recentHtml(cat, items, `<p class="r-empty">まだ記録がありません。<a href="${cat.links.quiz}">クイズ</a>や<a href="${cat.links.nazo}">謎解き</a>をやってみよう。</p>`)}
-      <details class="about">
-        <summary>記録の扱い</summary>
-        <dl>
-          <div><dt>記録すること</dt><dd>クイズの答えと正誤・解いた日時、謎解きのクリアした章、さわって学ぶのクリアしたミッション。書いたプログラムや文は記録しません</dd></div>
-          <div><dt>見られる人</dt><dd>本人と教員</dd></div>
-          <div><dt>使い道</dt><dd>自分の学習のふり返りと、授業や教材の改善。成績（評定）には使いません</dd></div>
-          <div><dt>保存先</dt><dd>開発版では、このブラウザの中だけ（外には送りません）</dd></div>
-        </dl>
-      </details>`;
+`;
   }
 </script>
 
 <style>
-  [data-me] :global(.about) { margin-top: 36px; padding: 12px 16px; border-radius: var(--r); background: var(--bg-alt); font-size: 13px; }
-  [data-me] :global(.about summary) { font-weight: 700; cursor: pointer; }
-  [data-me] :global(.about dl) { margin: 10px 0 0; }
-  [data-me] :global(.about dl div) { display: grid; grid-template-columns: 7em 1fr; gap: 12px; padding: 4px 0; }
-  [data-me] :global(.about dt) { color: var(--muted); font-weight: 700; }
-  [data-me] :global(.about dd) { margin: 0; }
+  .about { margin-top: 36px; padding: 12px 16px; border-radius: var(--r); background: var(--bg-alt); }
+  .about summary { font-size: 14px; font-weight: 700; cursor: pointer; }
+  .about :global(.r-notice) { margin-top: 10px; }
 
 </style>

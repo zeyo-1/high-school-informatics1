@@ -3,11 +3,14 @@
 //   ログインしていない：「ログイン」ボタン → テスト用の利用者を選ぶ
 //   ログイン中：名前のボタン → 自分の記録・間違えた問題・教員の一覧・ログアウト
 import { href } from '../lib/catalog';
+import RecordsNotice from './RecordsNotice.astro';
 import { recCatalog, jsonForHtml } from './catalog';
 import { TEST_USERS } from './dev';
 import { userLabel } from './core';
 
-const { valid } = await recCatalog();
+const { valid, quests, labs } = await recCatalog();
+// 端末の進み具合を取り込むときに見せる、教材の名前
+const names = { lab: Object.fromEntries(labs.map((l) => [l.id, l.title])), nazo: Object.fromEntries(quests.map((q) => [q.id, q.title])) };
 ---
 
 <div class="acct" data-acct data-records="dev">
@@ -26,6 +29,7 @@ const { valid } = await recCatalog();
         <li><a href={href('records/')}>自分の記録</a></li>
         <li><a href={href('records/review/')}>間違えた問題<span class="m-cnt" data-acct-review hidden></span></a></li>
         <li data-teacher-only hidden><a href={href('records/teacher/')}>記録の一覧（教員）</a></li>
+        <li><button type="button" data-acct-notice>記録の扱い</button></li>
       </ul>
       <label class="m-off"><input type="checkbox" data-acct-offline /><span>通信できない状態にする（試験用）</span></label>
       <p class="m-warn" data-acct-warn hidden role="alert"></p>
@@ -48,16 +52,38 @@ const { valid } = await recCatalog();
           ))
         }
       </ul>
-      <dl class="what">
-        <div><dt>記録すること</dt><dd>クイズの答えと正誤・謎解きのクリアした章・さわって学ぶのクリアしたミッション</dd></div>
-        <div><dt>見られる人</dt><dd>本人と教員</dd></div>
-        <div><dt>保存先</dt><dd>このブラウザの中だけ（開発版）</dd></div>
-      </dl>
+      <p class="note">開発版です。実在の人の情報は使いません。</p>
       <button type="submit" value="" class="btn sub cancel">やめる</button>
     </form>
   </dialog>
 
+  <!-- 記録の扱い（初めてログインしたとき・メニューから） -->
+  <dialog class="info" data-notice aria-labelledby="notice-h">
+    <form method="dialog">
+      <h2 id="notice-h">学習の記録について</h2>
+      <p class="lead" data-notice-first>ログインしているあいだ、学習の結果を記録します。</p>
+      <RecordsNotice />
+      <p class="note">名前のメニューの「記録の扱い」から、いつでも見られます。</p>
+      <button type="submit" value="ok" class="btn ok-btn">わかった</button>
+    </form>
+  </dialog>
+
+  <!-- 端末の進み具合の取り込み -->
+  <dialog class="info" data-carry aria-labelledby="carry-h">
+    <form method="dialog">
+      <h2 id="carry-h">この端末の進み具合を、自分の記録に入れますか？</h2>
+      <p class="lead">ログインする前に、この端末で進めた分です。</p>
+      <ul class="carry" data-carry-list></ul>
+      <p class="warn">ほかの人も使う端末で、自分が進めたものでないときは、入れないでください。</p>
+      <div class="acts">
+        <button type="submit" value="yes" class="btn">入れる</button>
+        <button type="submit" value="no" class="btn sub">入れない</button>
+      </div>
+    </form>
+  </dialog>
+
   <script is:inline type="application/json" data-rec-valid set:html={jsonForHtml(valid)} />
+  <script is:inline type="application/json" data-rec-names set:html={jsonForHtml(names)} />
 </div>
 
 <script>
@@ -120,8 +146,8 @@ const { valid } = await recCatalog();
   .m-sub { color: var(--muted); font-size: 12px; font-weight: 400; }
   .m-links { margin: 0; padding: 6px 0; list-style: none; border-bottom: 1px solid var(--line); }
   .m-links li[hidden] { display: none; }
-  .m-links a { display: flex; align-items: center; justify-content: space-between; padding: 7px 16px; color: var(--ink); text-decoration: none; }
-  .m-links a:hover { background: var(--accent-tint); color: var(--accent-strong); }
+  .m-links a, .m-links button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 7px 16px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .m-links a:hover, .m-links button:hover { background: var(--accent-tint); color: var(--accent-strong); }
   .m-cnt { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--ng); color: #fff; font-size: 12px; text-align: center; line-height: 1.6; }
   .m-cnt[hidden] { display: none; }
   .m-off { display: flex; gap: 8px; align-items: flex-start; padding: 10px 16px 4px; color: var(--muted); font-size: 12px; line-height: 1.5; cursor: pointer; }
@@ -131,10 +157,24 @@ const { valid } = await recCatalog();
   .m-out { display: block; width: calc(100% - 32px); margin: 8px 16px 6px; padding: 6px 0; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
   .m-out:hover { border-color: var(--ng); color: var(--ng); }
 
-  .login { width: min(420px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--r); box-shadow: 0 20px 50px rgba(15, 26, 42, 0.3); color: var(--ink); }
-  .login::backdrop { background: rgba(15, 26, 42, 0.45); }
-  .login form { padding: 22px 22px 18px; }
-  .login h2 { font-size: 18px; margin-bottom: 14px; }
+  .login, .info { width: min(420px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--r); box-shadow: 0 20px 50px rgba(15, 26, 42, 0.3); color: var(--ink); }
+  .info { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+  .login::backdrop, .info::backdrop { background: rgba(15, 26, 42, 0.45); }
+  .login form, .info form { padding: 22px 22px 18px; }
+  .login h2, .info h2 { font-size: 18px; margin-bottom: 14px; line-height: 1.5; }
+  .info .lead { margin: -6px 0 12px; font-size: 14px; }
+  .info .lead[hidden] { display: none; }
+  .note { margin: 14px 0 0; color: var(--muted); font-size: 12px; }
+  .ok-btn { width: 100%; margin-top: 16px; }
+  .carry { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  /* 一覧の行は、あとから作るので :global にする */
+  .carry :global(li) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .carry :global(.c-k) { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .carry :global(.c-t) { font-weight: 700; }
+  .carry :global(.c-n) { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+  .warn { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--ng-tint); color: var(--ng); font-size: 12px; font-weight: 700; line-height: 1.6; }
+  .acts { display: flex; gap: 10px; margin-top: 16px; }
+  .acts .btn { flex: 1; }
   .users { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
   .u {
     display: flex;
@@ -156,11 +196,6 @@ const { valid } = await recCatalog();
   .u.teacher { border-style: dashed; }
   .u-nm { font-weight: 700; }
   .u-sub { color: var(--muted); font-size: 13px; }
-  .what { margin: 16px 0 0; padding: 10px 14px; border-radius: var(--r-sm); background: var(--bg-alt); font-size: 12px; line-height: 1.6; }
-  .what div { display: grid; grid-template-columns: 6.5em 1fr; gap: 8px; }
-  .what div + div { margin-top: 4px; }
-  .what dt { color: var(--muted); font-weight: 700; }
-  .what dd { margin: 0; }
   .cancel { margin-top: 14px; min-height: 38px; }
 
   @media (max-width: 720px) {

@@ -1,0 +1,24 @@
+---
+// 記録の扱い（要件 S6）。初めてログインしたときの案内と、「自分の記録」の画面の両方で、この中身を出す
+// 本番（学校の Microsoft 365 につないだあと）は「保存先」を書きかえる。中身を変えたら、carry.ts の NOTICE の版を上げて、もう一度見せる
+---
+
+<dl class="r-notice">
+  <div><dt>記録すること</dt><dd>クイズの答えと正誤・解いた日時、謎解きのクリアした章、さわって学ぶのクリアしたミッション</dd></div>
+  <div><dt>記録しないこと</dt><dd>自分で書いたプログラムや文章、操作のくわしい様子、端末や場所の情報</dd></div>
+  <div><dt>見られる人</dt><dd>自分と、記録を管理する先生</dd></div>
+  <div><dt>使い道</dt><dd>自分の学習のふり返りと、授業や教材をよくするため。成績（評定）には使いません。卒業したあとは、名前がわからないようにして、教材をよくするための分析に使います</dd></div>
+  <div><dt>保存先</dt><dd>開発版では、このブラウザの中だけ（外には送りません）</dd></div>
+  <div><dt>ログアウト</dt><dd>この端末に残った記録を消します</dd></div>
+</dl>
+
+<style is:global>
+  .r-notice { margin: 0; font-size: 13px; line-height: 1.6; }
+  .r-notice div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 12px; padding: 5px 0; }
+  .r-notice div + div { border-top: 1px solid var(--line); }
+  .r-notice dt { color: var(--muted); font-weight: 700; }
+  .r-notice dd { margin: 0; }
+  @media (max-width: 480px) {
+    .r-notice div { grid-template-columns: 1fr; gap: 0; }
+  }
+</style>

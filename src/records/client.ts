@@ -6,6 +6,7 @@ import type { ValidIds, User } from './core';
 import { pendingQuestions, userLabel } from './core';
 import { Recorder } from './recorder';
 import { isOffline, setOffline, TEST_USERS } from './dev';
+import { carryCandidates, markNoticeSeen, markRecorded, noticeSeen, settleCarry } from './carry';
 import { LEARN_EVENT, type LearnEvent } from '../scripts/learn';
 
 export interface Session {
@@ -47,9 +48,18 @@ function listen() {
     const { rec } = s;
     if (e.type === 'quiz-answer') rec.quiz(e.id, e.ok, e.answer);
     else if (e.type === 'quiz-end') rec.flush();
-    else if (e.type === 'nazo-chapter') rec.nazoChapter(e.quest, e.chapter) && rec.flush();
-    else if (e.type === 'nazo-clear') rec.nazoClear(e.quest) && rec.flush();
-    else if (e.type === 'lab-mission') rec.labMission(e.lab, e.mission) && rec.flush();
+    else if (e.type === 'nazo-chapter') {
+      if (rec.nazoChapter(e.quest, e.chapter)) {
+        markRecorded('nazo', e.quest, String(e.chapter));
+        rec.flush();
+      }
+    } else if (e.type === 'nazo-clear') rec.nazoClear(e.quest) && rec.flush();
+    else if (e.type === 'lab-mission') {
+      if (rec.labMission(e.lab, e.mission)) {
+        markRecorded('lab', e.lab, e.mission);
+        rec.flush();
+      }
+    }
   });
   // ページを離れるとき・つながったときにも、送れていない記録を送る
   const flush = () => session().then((s) => s?.rec.flush());
@@ -145,7 +155,57 @@ function account(root: HTMLElement) {
       setOffline(offline.checked);
       if (!offline.checked) rec.flush();
     });
+
+    // ---- 記録の扱い（初めてログインしたとき・メニューから）と、端末の進み具合の取り込み ----
+    const notice = $<HTMLDialogElement>('[data-notice]');
+    $('[data-acct-notice]').addEventListener('click', () => {
+      open(false);
+      $('[data-notice-first]').hidden = true;
+      notice.showModal();
+    });
+    if (user.role === 'student')
+      welcome(s).catch(() => {
+        /* 案内が出せなくても、教材と記録は使える */
+      });
   });
+
+  /** 初めてログインした生徒に、記録の扱いを見せる。そのあと、この端末の進み具合があれば、取り込むかをたずねる */
+  async function welcome({ user, rec, valid }: Session) {
+    const notice = $<HTMLDialogElement>('[data-notice]');
+    if (!noticeSeen(user.id)) {
+      $('[data-notice-first]').hidden = false;
+      notice.showModal();
+      await new Promise((r) => notice.addEventListener('close', r, { once: true }));
+      markNoticeSeen(user.id);
+    }
+    await rec.ready;
+    const carries = carryCandidates(rec, valid);
+    if (!carries.length) return;
+    const names = JSON.parse(root.querySelector('[data-rec-names]')?.textContent || '{"lab":{},"nazo":{}}');
+    const list = $('[data-carry-list]');
+    list.replaceChildren(
+      ...carries.map((c) => {
+        const li = document.createElement('li');
+        const k = document.createElement('span');
+        k.className = 'c-k';
+        k.textContent = c.kind === 'lab' ? 'さわって学ぶ' : '謎解き';
+        const t = document.createElement('span');
+        t.className = 'c-t';
+        t.textContent = names[c.kind]?.[c.ref] ?? c.ref;
+        const n = document.createElement('span');
+        n.className = 'c-n';
+        n.textContent = c.kind === 'lab' ? `ミッション ${c.ids.length}つ` : `第${c.ids[c.ids.length - 1]}章までクリア`;
+        li.append(k, t, n);
+        return li;
+      }),
+    );
+    const dlg = $<HTMLDialogElement>('[data-carry]');
+    dlg.returnValue = '';
+    dlg.showModal();
+    await new Promise((r) => dlg.addEventListener('close', r, { once: true }));
+    // 「入れる」「入れない」のどちらでもないとき（Esc で閉じたとき）は、次にまたたずねる
+    if (dlg.returnValue === 'yes' || dlg.returnValue === 'no') await settleCarry(rec, carries, dlg.returnValue === 'yes');
+  }
 }
 
 /** 開発版のページで、はじめに1回だけ呼ぶ */

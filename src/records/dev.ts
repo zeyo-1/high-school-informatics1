@@ -102,9 +102,11 @@ export const devStore: Store = {
 };
 
 // ---------------- 開発用の道具（教員の一覧の画面から使う） ----------------
-/** このブラウザの仮のサーバーと、端末に残した記録を、すべて消す */
+/** このブラウザの仮のサーバーと、端末に残した記録を、すべて消す（記録の扱いを見せたか・取り込んだかの印も消す） */
 export function devResetAll() {
   set(SERVER, null);
+  set('sawatte.carry.v1', null);
+  set('sawatte.notice.v1', null);
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith('sawatte.rec.')) localStorage.removeItem(k);
   } catch {}
