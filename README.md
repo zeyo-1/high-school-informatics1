@@ -221,7 +221,7 @@ questions:
 ### 共通テスト演習
 
 `src/content/exams/` に、1つの大問を1つのファイルで書きます。ファイル名がそのまま URL になります（`/exams/play/<ファイル名>/`）。
-例は `ranking-program.yaml`（第3問の形・プログラミング）と `sleep-and-smartphone.yaml`（第4問の形・データの活用）です。ほかに、`mixed-short-questions.yaml`（第1問の形・小問集合）、`library-system.yaml`（第2問Aの形・情報システム）、`bread-simulation.yaml`（第2問Bの形・シミュレーション）、`bit-image.yaml`（第2問Bの形・ビット演算と画像）、`sort-records.yaml`（第3問の形・バブルソートと二分探索）、`class-assignment.yaml`（第3問の形・問題文で決めた手順で教室を決める）があります。第2問の形は、AとBを別の大問にして、それぞれの細かい分野に置いています。
+例は `ranking-program.yaml`（第3問の形・プログラミング）と `sleep-and-smartphone.yaml`（第4問の形・データの活用）です。ほかに、`mixed-short-questions.yaml`（第1問の形・小問集合）、`library-system.yaml`（第2問Aの形・情報システム）、`bread-simulation.yaml`（第2問Bの形・シミュレーション）、`bit-image.yaml`（第2問Bの形・ビット演算と画像）、`sort-records.yaml`（第3問の形・バブルソートと二分探索）、`class-assignment.yaml`（第3問の形・問題文で決めた手順で教室を決める）、`town-garbage.yaml`（第4問の形・欠損値、1人あたりの指標、箱ひげ図と散布図、指標の補正）があります。第2問の形は、AとBを別の大問にして、それぞれの細かい分野に置いています。
 
 - `part`（第何問の形か）・`unit`・`topic`（細かい分野）・`minutes`（目安の時間）・`summary`・`learn` を書き、`lead` に場面の説明を書きます。
 - 第1問の形（小問集合）のように分野をまたぐ大問は、`unit` と `topic` を書きません。演習の一覧（`/exams/`）のいちばん上の「分野をまたぐ問題」に出ます。空欄の `terms` がどの分野の用語かは、空欄に `unit` を書きます。
