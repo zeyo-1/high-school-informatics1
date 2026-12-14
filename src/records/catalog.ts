@@ -26,7 +26,7 @@ export async function recCatalog() {
     id: e.id,
     title: e.title,
     part: e.part,
-    unit: e.unit,
+    unit: e.unit ?? 0, // 0：分野をまたぐ大問
     minutes: e.minutes,
     href: examHref(e.id),
     blanks: e.sections.flatMap((s, si) => s.blanks.map((b) => ({ mark: b.mark, sec: si + 1, answer: b.answer }))),

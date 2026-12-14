@@ -58,10 +58,11 @@ const { id, back, exams } = Astro.props;
   import { makeNumbers } from '../scripts/patterns/numbers';
   import { makeCode } from '../scripts/patterns/code';
   import { makeCharts } from '../scripts/patterns/charts';
+  import { makeClaims } from '../scripts/patterns/claims';
   import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
   import { emitLearn } from '../scripts/learn';
 
-  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts };
+  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts, claims: makeClaims };
   const KANA = 'アイウエ';
   /** 確かめる入力の書き方（例：n = 3、Ten = [0, 70, 85]） */
   const fmtIn = (o: CodeInput) => Object.entries(o).map(([k, v]) => `${k} = ${Array.isArray(v) ? `[${v.join(', ')}]` : v}`).join('、');
@@ -121,7 +122,7 @@ const { id, back, exams } = Astro.props;
         const body = b.rows
           .map((r) => {
             // 「最初のまちがいは〇〇」の〇〇（例：2行目の ichi、3回目の goukei）
-            const rowName = r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : /回目$/.test(r.label) ? r.label : `「${r.label}」`;
+            const rowName = r.name ? r.name : r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : /回目$/.test(r.label) ? r.label : `「${r.label}」`;
             const cells = r.cells
               .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${b.cols[j]}`, false, c.traps, c.options)}</td>`))
               .join('');
@@ -129,7 +130,7 @@ const { id, back, exams } = Astro.props;
             return `<tr class="${r.show ? 'show' : ''}" data-row><th scope="row"><span class="rm" aria-hidden="true"></span>${esc(r.label)}</th>${cells}</tr>${why}`;
           })
           .join('');
-        return `<div class="tw"><table class="tt"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+        return `<div class="tw"><table class="tt${b.cls ? ` ${b.cls}` : ''}"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
       }
       if (b.t === 'fig') return `<div class="pfig" data-fig="${afters.push(b.after) - 1}">${b.html}</div>`;
       if (b.t === 'code') {
@@ -479,6 +480,23 @@ const { id, back, exams } = Astro.props;
 
   /* 図 */
   .prob :global(.pfig) { margin: 0 0 16px; }
+  /* 図のかわりの表・説明（言える・言えないを分ける） */
+  .prob :global(.pfig .fig-title) { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+  .prob :global(.pfig .fig-scroll) { overflow-x: auto; }
+  .prob :global(.pfig .fig-table) { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .prob :global(.pfig .fig-table th),
+  .prob :global(.pfig .fig-table td) { padding: 6px 12px; border: 1px solid var(--line-strong); text-align: left; white-space: nowrap; }
+  .prob :global(.pfig .fig-table thead th) { background: var(--bg-alt); font-weight: 700; }
+  .prob :global(.pfig .fig-table td.n) { text-align: right; }
+  .prob :global(.pfig .vals) { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+  .prob :global(.pfig .vals li) { min-width: 56px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); text-align: center; font-variant-numeric: tabular-nums; }
+  .prob :global(.pfig .vals .vn) { display: block; font-size: 12px; color: var(--muted); }
+  .prob :global(.pfig .vals .vv) { display: block; font-size: 16px; font-weight: 700; }
+  .prob :global(.pfig .scn) { margin: 0; padding: 12px 16px; border-left: 3px solid var(--line-strong); background: var(--bg-alt); line-height: 1.8; }
+  /* 文を読んで判断する表：文は左寄せで折り返す */
+  .prob :global(.tt.claims) { width: 100%; }
+  .prob :global(.tt.claims tbody th) { white-space: normal; text-align: left; font-size: 15px; font-weight: 400; color: var(--ink); line-height: 1.6; }
+  .prob :global(.tt.claims td) { width: 1%; }
   .prob :global(.fig) { margin: 0; }
   .prob :global(.fig-title) { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--ink-2); }
   .prob :global(.fig-svg) { display: block; width: 100%; max-width: 480px; height: auto; }

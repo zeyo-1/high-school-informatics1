@@ -11,17 +11,23 @@ export async function getStaticPaths() {
 
 const { exams, topicsOf, termHrefOf, units } = await getCatalog();
 const exam = exams.find((e) => e.id === Astro.params.id)!;
-const topic = topicsOf(exam.unit).find((t) => t.name === exam.topic)!;
-const unit = units.find((u) => u.no === exam.unit)!;
-const back = topicHref('exams', exam.unit, topic.slug);
-// 解説の下に出す、用語のページへのリンク
+// 分野をまたぐ大問（第1問の形など）は、分野と細かい分野がない
+const topic = exam.unit === undefined ? null : topicsOf(exam.unit).find((t) => t.name === exam.topic)!;
+const unit = exam.unit === undefined ? null : units.find((u) => u.no === exam.unit)!;
+const back = topic ? topicHref('exams', exam.unit!, topic.slug) : modeHref('exams') + '#mixed';
+// 解説の下に出す、用語のページへのリンク（分野をまたぐ大問は、空欄ごとの unit の分野）
 const termLinks = Object.fromEntries(
-  [...new Set(exam.sections.flatMap((s) => s.blanks.flatMap((b) => b.terms)))].map((t) => [t, termHrefOf(exam.unit, t)]),
+  exam.sections.flatMap((s) => s.blanks.flatMap((b) => b.terms.map((t) => [t, termHrefOf((exam.unit ?? b.unit)!, t)]))),
 );
-const more = [
-  ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', exam.unit, topic.slug) }] : []),
-  { label: `用語を学ぶ「${topic.name}」`, href: topicHref('terms', exam.unit, topic.slug) },
-];
+const more = topic
+  ? [
+      ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', exam.unit!, topic.slug) }] : []),
+      { label: `用語を学ぶ「${topic.name}」`, href: topicHref('terms', exam.unit!, topic.slug) },
+    ]
+  : [
+      { label: 'クイズで学ぶ（分野を選ぶ）', href: modeHref('quiz') },
+      { label: '用語を学ぶ（分野を選ぶ）', href: modeHref('terms') },
+    ];
 ---
 
 <Base title={`${exam.title}（共通テスト演習 第${exam.part}問の形）`} description={`共通テスト演習：${exam.summary}`} current="exams">
@@ -30,10 +36,18 @@ const more = [
       <ol class="crumb">
         <li><a href={href()}>トップ</a></li>
         <li><a href={modeHref('exams')}>共通テスト演習</a></li>
-        <li><a href={modeHref('exams', exam.unit)}>分野 ({exam.unit})</a></li>
-        <li><a href={back}>{topic.name}</a></li>
+        {
+          topic && unit ? (
+            <>
+              <li><a href={modeHref('exams', unit.no)}>分野 ({unit.no})</a></li>
+              <li><a href={back}>{topic.name}</a></li>
+            </>
+          ) : (
+            <li><a href={back}>分野をまたぐ問題</a></li>
+          )
+        }
       </ol>
-      <p class="kind">第{exam.part}問の形 ・ ({unit.no}) {unit.name}</p>
+      <p class="kind">第{exam.part}問の形 ・ {unit ? `(${unit.no}) ${unit.name}` : '分野をまたぐ'}</p>
       <h1 class="page-title phrase">{exam.title}</h1>
     </div>
   </header>

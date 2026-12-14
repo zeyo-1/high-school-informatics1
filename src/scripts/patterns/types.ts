@@ -13,7 +13,10 @@ export type TableBlock = {
   /** いちばん左の列（行の名前）の見出し */
   head: string;
   cols: string[];
-  rows: { label: string; cells: (Cell | null)[]; why?: string; show?: boolean }[];
+  /** name：答え合わせの「最初のまちがいは〇〇」に出す短い名前（label が長い文のとき。例：①） */
+  rows: { label: string; name?: string; cells: (Cell | null)[]; why?: string; show?: boolean }[];
+  /** 見た目の種類。claims：行の名前が長い文（左寄せ・折り返す） */
+  cls?: 'claims';
 };
 
 /** ビットの並び。given でないビットは押すと 0 と 1 が切りかわる。back: 答え合わせで、書いたビットを10進数に直して見せる */

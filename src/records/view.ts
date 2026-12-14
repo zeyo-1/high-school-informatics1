@@ -508,7 +508,7 @@ export function recordRows(cat: RecCatalog, items: Item[]) {
       for (const t of it.data.t)
         for (const b of e.blanks) {
           const v = t.ans[b.mark];
-          if (v) rows.push({ kind: '共通テスト演習', unit: e.unit, title: e.title, id: `${e.id}#${b.mark}`, content: `問${b.sec} 空欄${b.mark}（${t.sec}秒）`, answer: v.a, result: v.ok ? '正解' : '不正解', at: t.at });
+          if (v) rows.push({ kind: '共通テスト演習', unit: e.unit || '分野をまたぐ', title: e.title, id: `${e.id}#${b.mark}`, content: `問${b.sec} 空欄${b.mark}（${t.sec}秒）`, answer: v.a, result: v.ok ? '正解' : '不正解', at: t.at });
         }
     } else if (it.kind === 'pattern') {
       // 1問に1行。書いた値は残していないので、答えの列は空

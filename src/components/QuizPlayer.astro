@@ -488,6 +488,11 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   .qfig :global(.fig-title) { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
   .qfig :global(.fig-svg) { display: block; width: 100%; max-width: 480px; height: auto; }
   .qfig :global(.fig-scroll) { overflow-x: auto; }
+  .qfig :global(.px-row) { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+  .qfig :global(.px-name) { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+  .qfig :global(.px-grid) { display: inline-grid; gap: 0; border: 1px solid var(--line-strong); }
+  .qfig :global(.px-c) { display: grid; place-items: center; width: 46px; height: 34px; border: 1px solid rgba(128, 128, 128, 0.35); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: #111; font-variant-numeric: tabular-nums; }
+  .qfig :global(.px-c.dk) { color: #fff; }
   .qfig :global(.fig-table) { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
   .qfig :global(.fig-table th), .qfig :global(.fig-table td) { padding: 6px 14px; border: 1px solid var(--line-strong); text-align: left; }
   .qfig :global(.fig-table td), .qfig :global(.fig-table tbody th) { white-space: nowrap; }

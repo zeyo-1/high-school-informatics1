@@ -33,6 +33,13 @@ export const PATTERNS = [
     units: [4],
     kinds: ['ヒストグラムと中央値', 'ヒストグラムと箱ひげ図', '散布図と箱ひげ図', '散布図と相関係数', '回帰直線と予測'],
   },
+  {
+    id: 'claims',
+    name: '言える・言えないを分ける',
+    lead: 'データや図から、「必ず言えること」と「このデータだけでは言えないこと」を見分けます。',
+    units: [4],
+    kinds: ['割合と人数', '平均値と中央値', '箱ひげ図から言えること', '相関と因果', 'データの集め方'],
+  },
 ] as const;
 
 export type PatternId = (typeof PATTERNS)[number]['id'];

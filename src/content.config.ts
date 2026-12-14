@@ -95,6 +95,32 @@ const quizFig = z.union([
         .strict(),
     })
     .strict(),
+  // 棒グラフ（たて棒）。x は項目の名前、y は値の軸
+  z
+    .object({
+      bars: z
+        .object({
+          title: z.string().optional(),
+          x: z.object({ name: z.string() }).strict(),
+          y: figAxis,
+          bars: z.array(z.object({ label: z.string(), value: z.number() }).strict()).min(2).max(12),
+          values: z.boolean().default(false), // 棒の上に値を書く（差が小さく、目盛りでは読みとりにくいとき）
+        })
+        .strict(),
+    })
+    .strict(),
+  // 画素の並び（4ビットの濃淡。0 が黒、15 が白）。画像ごとに、画素の値を左上から横に並べて書く
+  z
+    .object({
+      pixels: z
+        .object({
+          title: z.string().optional(),
+          cols: z.number().int().min(1).max(8),
+          images: z.array(z.object({ name: z.string(), cells: z.array(z.number().int().min(0).max(15)).min(1) }).strict()).min(1).max(4),
+        })
+        .strict(),
+    })
+    .strict(),
 ]);
 
 // クイズ（src/content/quizzes/<分野の番号>.yaml。1分野1ファイル）
@@ -359,6 +385,8 @@ const quests = defineCollection({
 //   文やプログラムの中の空欄は【ア】のように書き、その問の blanks に、空欄ごとの解答群・正解・解説を書く
 //   空欄の記録用の ID は「ファイル名#ア」。空欄の記号は、あとから付けかえない
 //   書き方は exams/ranking-program.yaml（第3問の形）と exams/sleep-and-smartphone.yaml（第4問の形）を参照
+//   第1問の形（小問集合）のように分野をまたぐ大問は、unit と topic を書かない。演習の一覧の最初「分野をまたぐ問題」に出る。
+//   そのときは、空欄の terms がどの分野の用語かを、空欄の unit に書く
 const MARKS = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ';
 const exams = defineCollection({
   loader: glob({ pattern: '*.yaml', base: './src/content/exams' }),
@@ -366,8 +394,8 @@ const exams = defineCollection({
     .object({
       title: z.string(),
       part: z.number().int().min(1).max(4), // 共通テストの第何問の形か
-      unit: z.number().int().min(1).max(4),
-      topic: z.string(), // units.yaml の細かい分野の名前
+      unit: z.number().int().min(1).max(4).optional(), // 分野をまたぐ大問は書かない
+      topic: z.string().optional(), // units.yaml の細かい分野の名前（分野をまたぐ大問は書かない）
       minutes: z.number().int().positive(), // 目安の時間
       summary: z.string(),
       learn: z.array(z.string()).min(1),
@@ -389,6 +417,7 @@ const exams = defineCollection({
                       answer: z.string(),
                       explain: z.string(),
                       terms: z.array(z.string()).default([]),
+                      unit: z.number().int().min(1).max(4).optional(), // 分野をまたぐ大問で、terms がどの分野の用語か
                       codeChoices: z.boolean().default(false), // 解答群をプログラムとして見せる（書き方の切りかえで変わる）
                       pattern: z.string().optional(), // この空欄で使うパターン（src/lib/patterns.ts の id）。まちがえたとき「このパターンを練習する」を出す
                     })
@@ -403,6 +432,7 @@ const exams = defineCollection({
     })
     .strict()
     .superRefine((e, ctx) => {
+      if ((e.unit === undefined) !== (e.topic === undefined)) ctx.addIssue({ code: 'custom', message: 'unit と topic は、両方書くか、両方書かない（分野をまたぐ大問）かにしてください' });
       const marks = e.sections.flatMap((s) => s.blanks.map((b) => b.mark));
       // 空欄の記号は、ア・イ・ウ…の順に、重ならずに使う
       marks.forEach((m, i) => {

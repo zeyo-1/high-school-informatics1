@@ -1,0 +1,72 @@
+---
+// 共通テスト演習の大問の一覧（細かい分野のページと、演習の一覧の「分野をまたぐ問題」で使う）
+import { examHref, type Exam } from '../lib/catalog';
+
+interface Props {
+  exams: Exam[];
+  /** 見出しの段（細かい分野のページは h3、一覧の最初は h3 のまま） */
+  hn?: 'h3' | 'h4';
+}
+const { exams, hn = 'h3' } = Astro.props;
+const H = hn;
+const blanks = (e: Exam) => e.sections.reduce((n, s) => n + s.blanks.length, 0);
+---
+
+<div class="list">
+  {
+    exams.map((e) => (
+      <article class="exam" aria-labelledby={`e-${e.id}`}>
+        <div class="body">
+          <p class="meta">
+            <span class="tag">第{e.part}問の形</span>
+            <span>目安 {e.minutes}分</span>
+            <span>問{e.sections.length}まで・空欄{blanks(e)}こ</span>
+          </p>
+          <H class="title phrase" id={`e-${e.id}`}>{e.title}</H>
+          <p class="summary">{e.summary}</p>
+          <div class="learn">
+            <p class="learn-h">この大問で使う考え方</p>
+            <ul>
+              {e.learn.map((t) => (
+                <li>{t}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <a class="go" href={examHref(e.id)}>解く</a>
+      </article>
+    ))
+  }
+</div>
+
+<style>
+  .list { border-top: 2px solid var(--ink); }
+  .exam { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: center; padding: 24px 0; border-bottom: 1px solid var(--line); }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  .tag { padding: 0 8px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-weight: 700; }
+  .title { margin: 0; font-size: 22px; }
+  .summary { margin: 8px 0 0; max-width: 44em; }
+  .learn { margin-top: 14px; padding-left: 16px; border-left: 2px solid var(--line-strong); }
+  .learn-h { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .learn ul { margin: 0; padding-left: 1.2em; }
+  .learn li { font-size: 15px; }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 132px;
+    min-height: 48px;
+    padding: 0 22px;
+    border-radius: var(--r);
+    background: var(--accent);
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .go:hover { background: var(--accent-strong, #163a5c); }
+  .go:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  @media (max-width: 640px) {
+    .exam { grid-template-columns: 1fr; }
+    .go { width: 100%; }
+  }
+</style>

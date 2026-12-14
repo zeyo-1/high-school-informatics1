@@ -1,5 +1,24 @@
 ---
+// 共通テスト演習：分野を選ぶページ。分野をまたぐ大問（第1問の形など）は、いちばん上に並べる
 import ModeIndex from '../../components/ModeIndex.astro';
+import ExamList from '../../components/ExamList.astro';
+import { getCatalog } from '../../lib/catalog';
+const { mixedExams } = await getCatalog();
 ---
 
-<ModeIndex mode="exams" />
+<ModeIndex mode="exams">
+  {
+    mixedExams.length > 0 && (
+      <section class="wrap section" id="mixed" aria-labelledby="mixed-h">
+        <h2 id="mixed-h" class="mixed-h">分野をまたぐ問題</h2>
+        <p class="mixed-note">いくつもの分野から出る小問です。最後まで解いてから、まとめて答え合わせをします。</p>
+        <ExamList exams={mixedExams} />
+      </section>
+    )
+  }
+</ModeIndex>
+
+<style>
+  .mixed-h { font-size: 18px; }
+  .mixed-note { margin: 2px 0 14px; color: var(--muted); font-size: 14px; }
+</style>

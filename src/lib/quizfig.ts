@@ -2,13 +2,17 @@
 //   table   … 表
 //   box     … 箱ひげ図（横向き）。元のデータから、最小値・四分位数・中央値・最大値を求めて描く
 //   scatter … 散布図。line: true で回帰直線（最小二乗法）も描く
+//   bars    … たて棒グラフ（シミュレーションの結果など）
+//   pixels  … 画素の並び（4ビットの濃淡。0 が黒、15 が白）。画素ごとに2進数4けたの値も書く
 // 図の値はすべて元のデータから計算するので、問題文や解説の数値は、ここで計算した値と合わせる
 
 type Axis = { name: string; min: number; max: number; step: number };
 export type QuizFig =
   | { table: { title?: string; head: string[]; rows: (string | number)[][] } }
   | { box: { title?: string; axis: Axis; groups: { name: string; data: number[] }[] } }
-  | { scatter: { title?: string; x: Axis; y: Axis; points: [number, number][]; line?: boolean } };
+  | { scatter: { title?: string; x: Axis; y: Axis; points: [number, number][]; line?: boolean } }
+  | { bars: { title?: string; x: { name: string }; y: Axis; bars: { label: string; value: number }[]; values?: boolean } }
+  | { pixels: { title?: string; cols: number; images: { name: string; cells: number[] }[] } };
 
 const esc = (s: string | number) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const fmt = (v: number) => String(Math.round(v * 1000) / 1000);
@@ -150,9 +154,55 @@ function scatter(s: Extract<QuizFig, { scatter: unknown }>['scatter'], where: st
   return `<figure class="fig">${caption(s.title)}${svgOpen(W, H, label)}${g}</svg></figure>`;
 }
 
+function bars(b: Extract<QuizFig, { bars: unknown }>['bars'], where: string) {
+  checkAxis(b.y, where, b.bars.map((x) => x.value));
+  const W = 480, L = 64, R = 16, T = 34, B = 56, H = 320;
+  const sy = (v: number) => H - B - ((v - b.y.min) / (b.y.max - b.y.min)) * (H - B - T);
+  const slot = (W - L - R) / b.bars.length;
+  const base = sy(Math.max(b.y.min, Math.min(0, b.y.max)));
+  let g = '';
+  for (const v of ticks(b.y)) {
+    g += `<line x1="${L}" y1="${sy(v)}" x2="${W - R}" y2="${sy(v)}" stroke="${C.grid}" stroke-width="1"/>`;
+    g += `<text x="${L - 8}" y="${sy(v) + 5}" text-anchor="end" font-size="15" fill="${C.muted}">${v}</text>`;
+  }
+  b.bars.forEach((x, i) => {
+    const cx = L + slot * (i + 0.5);
+    const w = Math.min(36, slot * 0.6);
+    const top = Math.min(sy(x.value), base);
+    const h = Math.abs(sy(x.value) - base);
+    g += `<rect x="${cx - w / 2}" y="${top}" width="${w}" height="${Math.max(h, 1)}" rx="2" fill="${C.mark}"/>`;
+    if (b.values) g += `<text x="${cx}" y="${top - 6}" text-anchor="middle" font-size="13" fill="${C.text}">${esc(fmt(x.value))}</text>`;
+    g += `<text x="${cx}" y="${H - B + 20}" text-anchor="middle" font-size="15" fill="${C.muted}">${esc(x.label)}</text>`;
+  });
+  g += `<line x1="${L}" y1="${base}" x2="${W - R}" y2="${base}" stroke="${C.axis}" stroke-width="1"/>`;
+  g += `<text x="${(L + W - R) / 2}" y="${H - 12}" text-anchor="middle" font-size="15" fill="${C.text}">${esc(b.x.name)}</text>`;
+  g += `<text x="${L - 8}" y="${T - 16}" text-anchor="start" font-size="15" fill="${C.text}">${esc(b.y.name)}</text>`;
+  const label = `${b.title ?? '棒グラフ'}。横軸は${b.x.name}、縦軸は${b.y.name}。` + b.bars.map((x) => `${x.label}：${fmt(x.value)}`).join('、');
+  return `<figure class="fig">${caption(b.title)}${svgOpen(W, H, label)}${g}</svg></figure>`;
+}
+
+// 画素の並び。HTML で描く（せまい画面では、画像が下に折り返す）
+function pixels(p: Extract<QuizFig, { pixels: unknown }>['pixels'], where: string) {
+  for (const im of p.images)
+    if (im.cells.length % p.cols) throw new Error(`${where}：画像「${im.name}」の画素の数（${im.cells.length}）が、横の数（${p.cols}）でわり切れません`);
+  const bin = (v: number) => v.toString(2).padStart(4, '0');
+  const gray = (v: number) => Math.round((v / 15) * 255);
+  const one = (im: { name: string; cells: number[] }) => {
+    const rows = im.cells.length / p.cols;
+    const label = `${im.name}（横${p.cols}・たて${rows}画素）。` + Array.from({ length: rows }, (_, r) => `${r + 1}行目：${im.cells.slice(r * p.cols, (r + 1) * p.cols).map(bin).join('、')}`).join('。');
+    const cells = im.cells
+      .map((v) => `<span class="px-c${v < 8 ? ' dk' : ''}" style="background:rgb(${gray(v)},${gray(v)},${gray(v)})">${bin(v)}</span>`)
+      .join('');
+    return `<div class="px-img"><p class="px-name">${esc(im.name)}</p><div class="px-grid" role="img" aria-label="${esc(label)}" style="grid-template-columns:repeat(${p.cols},auto)">${cells}</div></div>`;
+  };
+  return `<figure class="fig">${caption(p.title)}<div class="px-row">${p.images.map(one).join('')}</div></figure>`;
+}
+
 export function figHtml(fig: QuizFig | undefined, where: string): string | null {
   if (!fig) return null;
   if ('table' in fig) return table(fig.table, where);
   if ('box' in fig) return box(fig.box, where);
+  if ('bars' in fig) return bars(fig.bars, where);
+  if ('pixels' in fig) return pixels(fig.pixels, where);
   return scatter(fig.scatter, where);
 }

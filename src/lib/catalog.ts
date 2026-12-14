@@ -76,7 +76,7 @@ export const ALL_MODES = [
     label: 'パターンを学ぶ',
     short: 'パターン',
     unit: 'パターン',
-    desc: '共通テストでよく使う考え方を、途中の値を書きながら練習します。問題は解くたびに変わります。',
+    desc: '共通テストでよく使う考え方を、途中の値を書いたり、文を一つずつ確かめたりしながら練習します。問題は解くたびに変わります。',
     menu: true,
     byTopic: false,
   },
@@ -309,11 +309,15 @@ export async function getCatalog() {
   const termNamesOf = (no: number) => new Set(termFiles.filter((f) => f.unit === no).flatMap((f) => f.terms.map((t) => t.term)));
   for (const e of exams) {
     const where = `exams/${e.id}.yaml`;
-    if (!topicNames(e.unit).includes(e.topic)) problems.push(`${where}: ${badTopic(e.unit, e.topic)}`);
-    const names = termNamesOf(e.unit);
+    if (e.unit !== undefined && !topicNames(e.unit).includes(e.topic!)) problems.push(`${where}: ${badTopic(e.unit, e.topic!)}`);
     e.sections.forEach((sec, i) =>
       sec.blanks.forEach((b) => {
-        for (const t of b.terms) if (!names.has(t)) problems.push(`${where}: 問${i + 1} の【${b.mark}】の terms「${t}」が、分野 ${e.unit} の用語にありません`);
+        // 用語の分野：大問の分野（分野をまたぐ大問は、空欄の unit）
+        const tu = e.unit ?? b.unit;
+        if (b.terms.length && tu === undefined) problems.push(`${where}: 問${i + 1} の【${b.mark}】：分野をまたぐ大問で terms を書くときは、空欄に unit を書いてください`);
+        if (e.unit !== undefined && b.unit !== undefined) problems.push(`${where}: 問${i + 1} の【${b.mark}】：空欄の unit は、分野をまたぐ大問だけに書きます`);
+        const names = tu === undefined ? new Set<string>() : termNamesOf(tu);
+        for (const t of b.terms) if (tu !== undefined && !names.has(t)) problems.push(`${where}: 問${i + 1} の【${b.mark}】の terms「${t}」が、分野 ${tu} の用語にありません`);
         if (new Set(b.choices).size !== b.choices.length) problems.push(`${where}: 問${i + 1} の【${b.mark}】の解答群に、同じ選択肢が2つ以上あります`);
         if (b.pattern && !patternOf(b.pattern)) problems.push(`${where}: 問${i + 1} の【${b.mark}】の pattern「${b.pattern}」がありません（${PATTERNS.map((p) => p.id).join('・')}）`);
       }),
@@ -331,6 +335,8 @@ export async function getCatalog() {
   const relatedLabsOf = (no: number) => labs.filter((l) => l.alsoUnits.includes(no as UnitNo));
   const questsOf = (no: number) => quests.filter((q) => q.unit === no);
   const examsOf = (no: number) => exams.filter((e) => e.unit === no);
+  /** 分野をまたぐ大問（第1問の形など）。演習の一覧の最初に出す */
+  const mixedExams = exams.filter((e) => e.unit === undefined);
 
   /** 分野の「細かい分野」と、そこに入る用語・クイズ・教材 */
   const topicsOf = (no: number) =>
@@ -381,6 +387,7 @@ export async function getCatalog() {
     questsOf,
     exams,
     examsOf,
+    mixedExams,
     labsOf,
     termsOf,
     questionsOf,

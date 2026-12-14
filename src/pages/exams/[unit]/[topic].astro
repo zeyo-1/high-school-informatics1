@@ -1,7 +1,8 @@
 ---
 // 共通テスト演習：細かい分野ごとの大問の一覧（例：/exams/3/programming/）
 import TopicLayout from '../../../components/TopicLayout.astro';
-import { getCatalog, examHref } from '../../../lib/catalog';
+import ExamList from '../../../components/ExamList.astro';
+import { getCatalog } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
   const { units, topicsOf } = await getCatalog();
@@ -17,7 +18,6 @@ const slug = Astro.params.topic;
 const { units, topicsOf } = await getCatalog();
 const unit = units.find((u) => u.no === no)!;
 const topic = topicsOf(no).find((t) => t.slug === slug)!;
-const blanks = (e: (typeof topic.exams)[number]) => e.sections.reduce((n, s) => n + s.blanks.length, 0);
 ---
 
 <TopicLayout
@@ -27,63 +27,9 @@ const blanks = (e: (typeof topic.exams)[number]) => e.sections.reduce((n, s) => 
   description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」の共通テスト演習。${topic.exams.map((e) => e.title).join('・')}`}
 >
   <p class="intro phrase">大学入学共通テスト「情報Ⅰ」と同じ形の、オリジナルの大問です。最後まで解いてから、まとめて答え合わせをします。</p>
-  <div class="list">
-    {
-      topic.exams.map((e) => (
-        <article class="exam" aria-labelledby={`e-${e.id}`}>
-          <div class="body">
-            <p class="meta">
-              <span class="tag">第{e.part}問の形</span>
-              <span>目安 {e.minutes}分</span>
-              <span>問{e.sections.length}まで・空欄{blanks(e)}こ</span>
-            </p>
-            <h3 class="title phrase" id={`e-${e.id}`}>{e.title}</h3>
-            <p class="summary">{e.summary}</p>
-            <div class="learn">
-              <p class="learn-h">この大問で使う考え方</p>
-              <ul>
-                {e.learn.map((t) => (
-                  <li>{t}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-          <a class="go" href={examHref(e.id)}>解く</a>
-        </article>
-      ))
-    }
-  </div>
+  <ExamList exams={topic.exams} />
 </TopicLayout>
 
 <style>
   .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; max-width: 46em; }
-  .list { border-top: 2px solid var(--ink); }
-  .exam { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 32px; align-items: center; padding: 24px 0; border-bottom: 1px solid var(--line); }
-  .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
-  .tag { padding: 0 8px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-weight: 700; }
-  .title { font-size: 22px; }
-  .summary { margin: 8px 0 0; max-width: 44em; }
-  .learn { margin-top: 14px; padding-left: 16px; border-left: 2px solid var(--line-strong); }
-  .learn-h { margin: 0 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
-  .learn ul { margin: 0; padding-left: 1.2em; }
-  .learn li { font-size: 15px; }
-  .go {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 132px;
-    min-height: 48px;
-    padding: 0 22px;
-    border-radius: var(--r);
-    background: var(--accent);
-    color: #fff;
-    font-weight: 700;
-    text-decoration: none;
-  }
-  .go:hover { background: var(--accent-strong, #163a5c); }
-  .go:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-  @media (max-width: 640px) {
-    .exam { grid-template-columns: 1fr; }
-    .go { width: 100%; }
-  }
 </style>
