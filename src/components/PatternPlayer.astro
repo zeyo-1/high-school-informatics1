@@ -59,10 +59,11 @@ const { id, back, exams } = Astro.props;
   import { makeCode } from '../scripts/patterns/code';
   import { makeCharts } from '../scripts/patterns/charts';
   import { makeClaims } from '../scripts/patterns/claims';
+  import { makeAlgo } from '../scripts/patterns/algo';
   import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
   import { emitLearn } from '../scripts/learn';
 
-  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts, claims: makeClaims };
+  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts, claims: makeClaims, algo: makeAlgo };
   const KANA = 'アイウエ';
   /** 確かめる入力の書き方（例：n = 3、Ten = [0, 70, 85]） */
   const fmtIn = (o: CodeInput) => Object.entries(o).map(([k, v]) => `${k} = ${Array.isArray(v) ? `[${v.join(', ')}]` : v}`).join('、');
@@ -124,7 +125,7 @@ const { id, back, exams } = Astro.props;
             // 「最初のまちがいは〇〇」の〇〇（例：2行目の ichi、3回目の goukei）
             const rowName = r.name ? r.name : r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : /回目$/.test(r.label) ? r.label : `「${r.label}」`;
             const cells = r.cells
-              .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${b.cols[j]}`, false, c.traps, c.options)}</td>`))
+              .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${(b.names ?? b.cols)[j]}`, false, c.traps, c.options)}</td>`))
               .join('');
             const why = r.why ? `<tr class="why" hidden><td colspan="${b.cols.length + 1}"><span class="trap-msg"></span><span class="calc">${esc(r.why)}</span></td></tr>` : '';
             return `<tr class="${r.show ? 'show' : ''}" data-row><th scope="row"><span class="rm" aria-hidden="true"></span>${esc(r.label)}</th>${cells}</tr>${why}`;
@@ -488,6 +489,11 @@ const { id, back, exams } = Astro.props;
   .prob :global(.pfig .fig-table td) { padding: 6px 12px; border: 1px solid var(--line-strong); text-align: left; white-space: nowrap; }
   .prob :global(.pfig .fig-table thead th) { background: var(--bg-alt); font-weight: 700; }
   .prob :global(.pfig .fig-table td.n) { text-align: right; }
+  .prob :global(.pfig .proc) { margin: 0; padding: 10px 14px 10px 2.2em; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg-alt); font-size: 15px; line-height: 1.7; }
+  .prob :global(.pfig .proc li + li) { margin-top: 2px; }
+  .prob :global(.tt.arr .in) { width: 3em; }
+  .prob :global(.tt.arr select.in) { min-width: 0; width: auto; }
+  .prob :global(.tt.arr span.in.done) { width: auto; min-width: 3em; padding: 2px 4px; }
   .prob :global(.pfig .vals) { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
   .prob :global(.pfig .vals li) { min-width: 56px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); text-align: center; font-variant-numeric: tabular-nums; }
   .prob :global(.pfig .vals .vn) { display: block; font-size: 12px; color: var(--muted); }
@@ -715,6 +721,11 @@ const { id, back, exams } = Astro.props;
     .prob :global(.tt td) { padding: 5px 6px; }
     .prob :global(.in) { width: 3.8em; font-size: 16px; }
     .prob :global(.tt select.in) { min-width: 0; padding: 4px 2px; font-size: 14px; }
+    .prob :global(.tt.arr th),
+    .prob :global(.tt.arr td) { padding: 4px 3px; }
+    .prob :global(.tt.arr thead th) { font-size: 13px; }
+    .prob :global(.tt.arr .in) { width: 2.4em; padding: 6px 2px; }
+    .prob :global(.tt.arr span.in.done) { width: auto; min-width: 2.4em; padding: 2px; }
     .prob :global(.lines .cb) { font-size: 14px; }
   }
 </style>

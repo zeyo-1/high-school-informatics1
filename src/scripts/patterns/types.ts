@@ -15,8 +15,10 @@ export type TableBlock = {
   cols: string[];
   /** name：答え合わせの「最初のまちがいは〇〇」に出す短い名前（label が長い文のとき。例：①） */
   rows: { label: string; name?: string; cells: (Cell | null)[]; why?: string; show?: boolean }[];
-  /** 見た目の種類。claims：行の名前が長い文（左寄せ・折り返す） */
-  cls?: 'claims';
+  /** 答え合わせの「最初のまちがいは〇〇」に出す列の名前（cols が短い見出しのとき。例：[2] → Data[2]） */
+  names?: string[];
+  /** 見た目の種類。claims：行の名前が長い文（左寄せ・折り返す）。arr：配列の並び（マスをせまくする） */
+  cls?: 'claims' | 'arr';
 };
 
 /** ビットの並び。given でないビットは押すと 0 と 1 が切りかわる。back: 答え合わせで、書いたビットを10進数に直して見せる */
