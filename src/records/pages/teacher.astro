@@ -13,7 +13,7 @@ import RecordsLayout from '../RecordsLayout.astro';
   import { store } from '../adapters';
   import { devResetAll, devSeed } from '../dev';
   import { NEED_STREAK, questionState, userLabel, type Item, type User } from '../core';
-  import { activityHtml, bar, examsHtml, copyWithFeedback, downloadText, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, recordRows, summarize, tilesHtml, toCsv, topicRatesHtml, toTsv, unitsHtml } from '../view';
+  import { activityHtml, bar, examsHtml, patternsHtml, copyWithFeedback, downloadText, esc, fmtStamp, fmtTime, mountCharts, pct, readCatalog, recentHtml, recordRows, summarize, tilesHtml, toCsv, topicRatesHtml, toTsv, unitsHtml } from '../view';
 
   const root = document.querySelector<HTMLElement>('[data-tl]')!;
   const cat = readCatalog();
@@ -178,6 +178,7 @@ import RecordsLayout from '../RecordsLayout.astro';
         ${topicRatesHtml(cat, S)}
         <h3>分野ごとの進み具合</h3>
         ${unitsHtml(cat, S)}
+        ${patternsHtml(S) ? `<h3>パターンを学ぶ</h3>${patternsHtml(S)}` : ''}
         ${examsHtml(S) ? `<h3>共通テスト演習</h3>${examsHtml(S)}` : ''}
         <h3>最近の学習</h3>
         ${recentHtml(cat, itemsOf(u), '<p class="r-note">まだ記録がありません。</p>')}

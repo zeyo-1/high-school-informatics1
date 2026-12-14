@@ -4,7 +4,7 @@
 //   - 項目ごとに版（etag）があり、読んだあとにほかの端末が書いていたら、書かずに今の項目を返す
 //   - 「通信できない状態にする」と、つながらないときと同じエラーになる（送れていない記録の表示を確かめる）
 import { OfflineError, type Auth, type PutResult, type Store } from './ports';
-import { addAttempt, addChapter, addClear, addExam, addMission, emptyItem, isItem, type Item, type User, type ValidIds } from './core';
+import { addAttempt, addChapter, addClear, addExam, addMission, addPattern, emptyItem, isItem, type Item, type User, type ValidIds } from './core';
 
 export const TEST_USERS: User[] = [
   { id: 'test-s1', name: 'テスト生徒1', role: 'student', grade: 1, cls: 1, num: 1 },
@@ -191,6 +191,19 @@ export function devSeed(valid: ValidIds) {
         const ans: Record<string, { ok: boolean; a: string }> = {};
         for (const m of marks) ans[m] = { ok: rnd() < from + (to - from) * (k / 2) + 0.05, a: '（見本）' };
         addExam(item('exam', exam), { at: at(5 + k * 4), sec: Math.round(600 + rnd() * 600 - k * 120), ans });
+      }
+    }
+    // パターンを学ぶ：パターンごとに1〜3セット（あとの問題ほど、まちがえやすい）
+    for (const [pid, levels] of Object.entries(valid.pattern ?? {})) {
+      const sets = uid === 'test-s3' ? 1 : 2 + Math.floor(rnd() * 2);
+      for (let k = 0; k < sets; k++) {
+        const set = at(4 + k * 3);
+        levels.forEach((kinds, lv) => {
+          const n = 3 + Math.floor(rnd() * 6);
+          const ok = rnd() < from + (to - from) * (k / 3) - lv * 0.08 + 0.1;
+          const t = new Date(Math.min(now - 1000, Date.parse(set) + (lv + 1) * 90000)).toISOString();
+          addPattern(item('pattern', pid), { at: t, set, lv: lv + 1, kind: kinds[Math.floor(rnd() * kinds.length)], ok, r: ok ? n : Math.floor(rnd() * n), n });
+        });
       }
     }
     for (const it of Object.values(mine)) it.etag = String(++s.seq);

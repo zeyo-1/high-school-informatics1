@@ -8,7 +8,10 @@ export type LearnEvent =
   | { type: 'nazo-clear'; quest: string } // 謎解きを最後までクリアした
   | { type: 'lab-mission'; lab: string; mission: string } // しくみを学ぶのミッションをクリアした
   // 共通テスト演習の大問を答え合わせした（かかった秒数と、空欄ごとの正誤・選んだ答え。空欄の ID は「大問#ア」）
-  | { type: 'exam-end'; exam: string; sec: number; answers: { id: string; ok: boolean; answer: string }[] };
+  | { type: 'exam-end'; exam: string; sec: number; answers: { id: string; ok: boolean; answer: string }[] }
+  // パターンを学ぶの1問を答え合わせした（セットを始めた日時・何問目か・種類・正誤・合っていたマスの数／マスの数。書いた値は出さない）
+  | { type: 'pattern-answer'; pattern: string; set: string; level: number; kind: string; ok: boolean; right: number; total: number }
+  | { type: 'pattern-end' }; // パターンの1セットを最後まで解いた（区切り）
 
 export const LEARN_EVENT = 'sawatte:learn';
 

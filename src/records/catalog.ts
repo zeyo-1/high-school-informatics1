@@ -1,5 +1,6 @@
 // 学習記録の画面で使う、教材の一覧（ビルドのときに教材のデータから作り、ページに JSON で埋めこむ）
-import { getCatalog, href, labHref, questHref, topicHref, examHref } from '../lib/catalog';
+import { getCatalog, href, labHref, questHref, topicHref, examHref, patternHref } from '../lib/catalog';
+import { PATTERNS } from '../lib/patterns';
 import { MISSIONS } from '../scripts/codelab';
 import type { ValidIds } from './core';
 
@@ -30,15 +31,18 @@ export async function recCatalog() {
     href: examHref(e.id),
     blanks: e.sections.flatMap((s, si) => s.blanks.map((b) => ({ mark: b.mark, sec: si + 1, answer: b.answer }))),
   }));
+  // パターンを学ぶ：何問目ごとの種類（「配列／実行回数」のように2種類あるものは分ける）
+  const patterns = PATTERNS.map((p) => ({ id: p.id, name: p.name, units: [...p.units], href: patternHref(p.id), kinds: p.kinds.map((k) => k.split('／')) }));
   const valid: ValidIds = {
     quiz: Object.fromEntries(questions.map((q) => [q.id, q.unit])),
     nazo: Object.fromEntries(quests.map((q) => [q.id, q.chapters.length])),
     lab: Object.fromEntries(labs.map((l) => [l.id, l.missions.map((m) => m.id)])),
     exam: Object.fromEntries(exams.map((e) => [e.id, e.blanks.map((b) => b.mark)])),
+    pattern: Object.fromEntries(patterns.map((p) => [p.id, p.kinds])),
   };
   // 画面の中で作るリンク（試作ページでは、ここも試作ページのファイルにおきかわる）
   const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/'), exams: href('exams/') };
-  return { units, questions, quests, labs, exams, valid, links };
+  return { units, questions, quests, labs, exams, patterns, valid, links };
 }
 export type RecCatalog = Awaited<ReturnType<typeof recCatalog>>;
 

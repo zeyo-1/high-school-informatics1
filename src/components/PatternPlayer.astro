@@ -59,6 +59,7 @@ const { id, back, exams } = Astro.props;
   import { makeCode } from '../scripts/patterns/code';
   import { makeCharts } from '../scripts/patterns/charts';
   import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
+  import { emitLearn } from '../scripts/learn';
 
   const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts };
   const KANA = 'アイウエ';
@@ -79,6 +80,7 @@ const { id, back, exams } = Astro.props;
     let nt: Nt = loadNt();
 
     let set: Problem[] = [];
+    let setAt = ''; // このセットを始めた日時（学習記録で、同じセットの問題をまとめる）
     let results: boolean[] = [];
     let cur = 0;
     let answers: string[] = []; // 書くマスの答え（data-i の順）
@@ -96,6 +98,7 @@ const { id, back, exams } = Astro.props;
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const r = makeRng(seed);
       set = Array.from({ length: size }, (_, level) => make(level, r));
+      setAt = new Date().toISOString();
       results = [];
       cur = 0;
       endEl.hidden = true;
@@ -397,6 +400,10 @@ const { id, back, exams } = Astro.props;
       }
 
       results[cur] = all;
+      // 学習記録（ログインしているときだけ記録される）：何問目・種類・正誤・合っていたマスの数。書いた値は出さない
+      const right = okCount + (code ? codeMarks.filter((m) => m === 'ok').length : 0);
+      const total = els.length + (code ? code.blanks.length : 0);
+      emitLearn({ type: 'pattern-answer', pattern: root.dataset.pattern!, set: setAt, level: cur + 1, kind: set[cur].kind, ok: all, right, total });
       const after = $('[data-after]');
       after.hidden = false;
       const v = $('[data-verdict]');
@@ -425,6 +432,7 @@ const { id, back, exams } = Astro.props;
       $('[data-score]').textContent = String(results.filter(Boolean).length);
       $('[data-endlist]').innerHTML = set.map((p, i) => `<li class="${results[i] ? 'ok' : 'ng'}"><span class="m">${results[i] ? '○' : '×'}</span>${i + 1}. ${esc(p.kind)}</li>`).join('');
       endEl.hidden = false;
+      emitLearn({ type: 'pattern-end' });
       root.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
     $('[data-again]').addEventListener('click', () => newSet(true));

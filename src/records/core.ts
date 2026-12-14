@@ -41,10 +41,23 @@ export interface ExamAttempt {
 export interface ExamData {
   t: ExamAttempt[]; // 古い順
 }
+/** パターンを学ぶの1問（答え合わせをしたとき）。問題は解くたびに作りかえるので、問題の中身と書いた値は残さない */
+export interface PatternAttempt {
+  at: string; // 答え合わせをした日時
+  set: string; // そのセットを始めた日時（同じセットの問題をまとめるため）
+  lv: number; // 何問目か（1から。あとほど難しい）
+  kind: string; // 問題の種類（例：for を while に）
+  ok: boolean; // すべて合っていたか
+  r: number; // 合っていたマス（空欄）の数
+  n: number; // マス（空欄）の数
+}
+export interface PatternData {
+  p: PatternAttempt[]; // 古い順
+}
 
 interface ItemBase {
   key: string; // `${kind}:${ref}`
-  ref: string; // quiz：分野の番号　nazo：クエストのファイル名　lab：教材のフォルダ名　exam：大問のファイル名
+  ref: string; // quiz：分野の番号　nazo：クエストのファイル名　lab：教材のフォルダ名　exam：大問のファイル名　pattern：パターンの ID
   user: string; // 利用者の ID
   updated: string; // 最後に書いた日時
   etag?: string; // 保存先での版。同時に書いたときに気づくために使う
@@ -54,7 +67,8 @@ export type Item =
   | (ItemBase & { kind: 'quiz'; data: QuizData })
   | (ItemBase & { kind: 'nazo'; data: NazoData })
   | (ItemBase & { kind: 'lab'; data: LabData })
-  | (ItemBase & { kind: 'exam'; data: ExamData });
+  | (ItemBase & { kind: 'exam'; data: ExamData })
+  | (ItemBase & { kind: 'pattern'; data: PatternData });
 export type Kind = Item['kind'];
 export type ItemOf<K extends Kind> = Extract<Item, { kind: K }>;
 
@@ -64,11 +78,13 @@ export const MAX_ATTEMPTS = 100;
 export const NEED_STREAK = 2;
 /** 共通テスト演習1題あたり、残しておく回数 */
 export const MAX_EXAM_TRIES = 30;
+/** パターン1つあたり、残しておく問題の数（40セット分） */
+export const MAX_PATTERN_TRIES = 200;
 
 export const itemKey = (kind: Kind, ref: string) => `${kind}:${ref}`;
 
 export function emptyItem<K extends Kind>(kind: K, ref: string, user: string): ItemOf<K> {
-  const data = kind === 'quiz' ? { q: {} } : kind === 'nazo' ? { ch: {} } : kind === 'exam' ? { t: [] } : { m: {} };
+  const data = kind === 'quiz' ? { q: {} } : kind === 'nazo' ? { ch: {} } : kind === 'exam' ? { t: [] } : kind === 'pattern' ? { p: [] } : { m: {} };
   return { key: itemKey(kind, ref), kind, ref, user, updated: new Date(0).toISOString(), data } as ItemOf<K>;
 }
 
@@ -79,6 +95,7 @@ export interface ValidIds {
   nazo: Record<string, number>; // クエストのファイル名 → 章の数
   lab: Record<string, string[]>; // 教材のフォルダ名 → ミッションの ID
   exam: Record<string, string[]>; // 共通テスト演習の大問のファイル名 → 空欄の記号
+  pattern: Record<string, string[][]>; // パターンの ID → 何問目ごとの、問題の種類
 }
 const isDate = (s: unknown) => typeof s === 'string' && !Number.isNaN(Date.parse(s));
 
@@ -104,6 +121,27 @@ export function isItem(x: any): x is Item {
           t.ans &&
           typeof t.ans === 'object' &&
           Object.values(t.ans).every((v: any) => v && typeof v.ok === 'boolean' && typeof v.a === 'string' && v.a.length <= 500),
+      )
+    );
+  if (x.kind === 'pattern')
+    return (
+      Array.isArray(x.data.p) &&
+      x.data.p.every(
+        (a: any) =>
+          a &&
+          isDate(a.at) &&
+          isDate(a.set) &&
+          Number.isInteger(a.lv) &&
+          a.lv >= 1 &&
+          a.lv <= 20 &&
+          typeof a.kind === 'string' &&
+          a.kind.length <= 60 &&
+          typeof a.ok === 'boolean' &&
+          Number.isInteger(a.r) &&
+          Number.isInteger(a.n) &&
+          a.r >= 0 &&
+          a.r <= a.n &&
+          a.n <= 200,
       )
     );
   return false;
@@ -132,6 +170,11 @@ export function addExam(item: ItemOf<'exam'>, t: ExamAttempt) {
   item.data.t.push(t);
   if (item.data.t.length > MAX_EXAM_TRIES) item.data.t.splice(0, item.data.t.length - MAX_EXAM_TRIES);
   item.updated = t.at;
+}
+export function addPattern(item: ItemOf<'pattern'>, a: PatternAttempt) {
+  item.data.p.push(a);
+  if (item.data.p.length > MAX_PATTERN_TRIES) item.data.p.splice(0, item.data.p.length - MAX_PATTERN_TRIES);
+  item.updated = a.at;
 }
 /** 共通テスト演習の1回分の正解数 */
 export const examScore = (t: ExamAttempt) => Object.values(t.ans).filter((v) => v.ok).length;
@@ -167,6 +210,12 @@ export function mergeItems<T extends Item>(a: T, b: T): T {
     const merged = [...out.data.t, ...a.data.t.filter((x) => !seen.has(x.at))];
     merged.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
     out.data.t = merged.slice(-MAX_EXAM_TRIES);
+  } else if (out.kind === 'pattern' && a.kind === 'pattern') {
+    const k = (x: PatternAttempt) => `${x.at}|${x.lv}`;
+    const seen = new Set(out.data.p.map(k));
+    const merged = [...out.data.p, ...a.data.p.filter((x) => !seen.has(k(x)))];
+    merged.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
+    out.data.p = merged.slice(-MAX_PATTERN_TRIES);
   }
   return out;
 }

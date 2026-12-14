@@ -4,7 +4,7 @@
 //  - 送れなかった記録は端末に残して、次の機会に送る。画面には「送れていない記録」の数を出す
 //  - ほかの端末が先に書いていたら、両方の記録を合わせてから書き直す（どちらの記録も消さない）
 //  - ログアウトすると、この端末に残した記録を消す（共用の端末で、次の人に見えないように）
-import { addAttempt, addChapter, addClear, addExam, addMission, emptyItem, isItem, itemKey, mergeItems, type Item, type ItemOf, type Kind, type User, type ValidIds } from './core';
+import { addAttempt, addChapter, addClear, addExam, addMission, addPattern, emptyItem, isItem, itemKey, mergeItems, type Item, type ItemOf, type Kind, type User, type ValidIds } from './core';
 import { OfflineError, type Store } from './ports';
 
 const LOCAL_PREFIX = 'sawatte.rec.v1.';
@@ -124,6 +124,14 @@ export class Recorder {
     }
     if (Object.keys(ans).length !== marks.length) return false;
     this.mutate('exam', exam, (it) => addExam(it, { at: new Date().toISOString(), sec: Math.round(sec), ans }));
+    return true;
+  }
+  /** パターンを学ぶの1問を答え合わせした（level は1から。種類は、そのパターンのその問題に出るものだけ） */
+  pattern(pattern: string, set: string, level: number, kind: string, ok: boolean, right: number, total: number) {
+    const kinds = this.valid.pattern?.[pattern]?.[level - 1];
+    if (!kinds?.includes(kind) || Number.isNaN(Date.parse(set)) || typeof ok !== 'boolean') return false;
+    if (!Number.isInteger(right) || !Number.isInteger(total) || right < 0 || right > total || total > 200) return false;
+    this.mutate('pattern', pattern, (it) => addPattern(it, { at: new Date().toISOString(), set, lv: level, kind, ok, r: right, n: total }));
     return true;
   }
 

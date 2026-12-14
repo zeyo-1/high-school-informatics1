@@ -19,7 +19,7 @@ function validIds(): ValidIds {
   try {
     return JSON.parse(document.querySelector('[data-rec-valid]')?.textContent || '');
   } catch {
-    return { quiz: {}, nazo: {}, lab: {}, exam: {} };
+    return { quiz: {}, nazo: {}, lab: {}, exam: {}, pattern: {} };
   }
 }
 
@@ -60,6 +60,8 @@ function listen() {
         rec.flush();
       }
     } else if (e.type === 'exam-end') rec.exam(e.exam, e.sec, e.answers) && rec.flush();
+    else if (e.type === 'pattern-answer') rec.pattern(e.pattern, e.set, e.level, e.kind, e.ok, e.right, e.total);
+    else if (e.type === 'pattern-end') rec.flush();
   });
   // ページを離れるとき・つながったときにも、送れていない記録を送る
   const flush = () => session().then((s) => s?.rec.flush());

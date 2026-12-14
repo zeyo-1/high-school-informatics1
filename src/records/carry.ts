@@ -12,7 +12,7 @@ export interface Carry {
 }
 
 const HANDLED = 'sawatte.carry.v1'; // この端末で、もう取り込んだ・断った分（"lab:教材:ミッション" "nazo:クエスト:章"）
-const NOTICE = 'sawatte.notice.v2'; // 記録の扱いを見せた人（ID をそのまま残さないように、短い値にして残す）
+const NOTICE = 'sawatte.notice.v3'; // 記録の扱いを見せた人（ID をそのまま残さないように、短い値にして残す）
 
 const read = (k: string) => {
   try {

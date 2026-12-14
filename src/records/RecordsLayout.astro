@@ -156,12 +156,20 @@ const cat = await recCatalog();
   /* 最近の学習 */
   .r-recent { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
   /* 共通テスト演習の結果 */
-  .r-exams { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
-  .r-exams th, .r-exams td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-  .r-exams thead th { font-size: 13px; color: var(--muted); font-weight: 700; }
-  .r-exams tbody th { font-weight: 400; }
+  /* パターンを学ぶの結果も、同じ形の表 */
+  .r-exams,
+  .r-pats { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .r-exams th, .r-exams td,
+  .r-pats th, .r-pats td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .r-exams thead th,
+  .r-pats thead th { font-size: 13px; color: var(--muted); font-weight: 700; }
+  .r-exams tbody th,
+  .r-pats tbody th { font-weight: 400; }
   .r-ex-part { display: block; font-size: 12px; color: var(--muted); }
   .r-ex-sub { display: block; font-size: 12px; color: var(--muted); }
+  .r-none { color: var(--muted); }
+  /* 数の列は折り返さない（スマホで「正解」が「正／解」にならないように） */
+  .r-pats :is(th, td):is(:nth-child(2), :nth-child(3)) { white-space: nowrap; }
   .r-recent li { display: grid; grid-template-columns: 8.5em 7em 1fr auto; gap: 4px 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .r-recent .rk { color: var(--muted); font-size: 12px; font-weight: 700; }
   .r-recent .rw { color: var(--ink-2); font-size: 13px; text-align: right; }

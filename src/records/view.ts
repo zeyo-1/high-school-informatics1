@@ -1,6 +1,6 @@
 // 学習記録の画面で共通に使う、小さな道具
 import type { RecCatalog } from './catalog';
-import { attemptsByQuestion, examScore, quizSummary, type Item } from './core';
+import { attemptsByQuestion, examScore, quizSummary, type Item, type PatternAttempt } from './core';
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -82,6 +82,25 @@ export function summarize(cat: RecCatalog, items: Item[]) {
       last: t.length ? { score: scores[scores.length - 1], sec: t[t.length - 1].sec, at: t[t.length - 1].at } : null,
     };
   });
+  // パターンを学ぶ：パターンごとの問題数・正解数・まちがいの多い種類
+  const patterns = cat.patterns.map((p) => {
+    const it = items.find((x) => x.kind === 'pattern' && x.ref === p.id);
+    const list = it && it.kind === 'pattern' ? it.data.p : [];
+    const byKind = new Map<string, { n: number; ok: number }>();
+    for (const a of list) {
+      const k = byKind.get(a.kind) ?? { n: 0, ok: 0 };
+      k.n++;
+      if (a.ok) k.ok++;
+      byKind.set(a.kind, k);
+    }
+    // 2問以上解いて、まちがいがある種類のうち、正答率がいちばん低いもの（同じなら、まちがいが多いもの）
+    const weak =
+      [...byKind.entries()]
+        .filter(([, k]) => k.n >= 2 && k.ok < k.n)
+        .sort(([, a], [, b]) => a.ok / a.n - b.ok / b.n || b.n - b.ok - (a.n - a.ok))
+        .map(([kind, k]) => ({ kind, ...k }))[0] ?? null;
+    return { id: p.id, name: p.name, href: p.href, tries: list.length, correct: list.filter((a) => a.ok).length, sets: new Set(list.map((a) => a.set)).size, weak };
+  });
   const times: string[] = items.flatMap((it) =>
     it.kind === 'quiz'
       ? Object.values(it.data.q).flatMap((l) => l.map((a) => a.at))
@@ -89,13 +108,28 @@ export function summarize(cat: RecCatalog, items: Item[]) {
         ? Object.values(it.data.ch)
         : it.kind === 'exam'
           ? it.data.t.map((x) => x.at)
-          : Object.values(it.data.m),
+          : it.kind === 'pattern'
+            ? it.data.p.map((x) => x.at)
+            : Object.values(it.data.m),
   );
   const last = times.sort().at(-1) ?? null;
-  return { byQ, quiz, nazo, lab, units, exams, chaptersOf, missionsOf, last };
+  return { byQ, quiz, nazo, lab, units, exams, patterns, chaptersOf, missionsOf, last };
 }
 
-/** 最近の学習（新しい順）。クイズは日と細かい分野ごとにまとめる */
+/** パターンを学ぶの問題を、セットごとにまとめる（at はそのセットで最後に答え合わせをした日時） */
+function bySet(list: PatternAttempt[]) {
+  const m = new Map<string, { at: string; n: number; ok: number }>();
+  for (const a of list) {
+    const g = m.get(a.set) ?? { at: a.at, n: 0, ok: 0 };
+    g.at = a.at > g.at ? a.at : g.at;
+    g.n++;
+    if (a.ok) g.ok++;
+    m.set(a.set, g);
+  }
+  return [...m.values()];
+}
+
+/** 最近の学習（新しい順）。クイズは日と細かい分野ごとに、パターンはセットごとにまとめる */
 export function recent(cat: RecCatalog, items: Item[], max = 10) {
   type Ev = { at: string; kind: string; title: string; href: string; what: string };
   const out: Ev[] = [];
@@ -123,6 +157,10 @@ export function recent(cat: RecCatalog, items: Item[], max = 10) {
       const e = cat.exams.find((x) => x.id === it.ref);
       if (!e) continue;
       for (const t of it.data.t) out.push({ at: t.at, kind: '共通テスト演習', title: e.title, href: e.href, what: `${examScore(t)}／${e.blanks.length} 正解` });
+    } else if (it.kind === 'pattern') {
+      const p = cat.patterns.find((x) => x.id === it.ref);
+      if (!p) continue;
+      for (const g of bySet(it.data.p)) out.push({ at: g.at, kind: 'パターン', title: p.name, href: p.href, what: `${g.n}問中 ${g.ok}問 正解` });
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
@@ -169,6 +207,20 @@ export function examsHtml(S: ReturnType<typeof summarize>) {
     .map(
       (e) =>
         `<tr><th scope="row"><span class="r-ex-part">第${e.part}問の形</span><a href="${esc(e.href)}">${esc(e.title)}</a></th><td>${e.tries}回</td><td>${e.best}／${e.total}</td><td>${e.last!.score}／${e.total}<span class="r-ex-sub">${mmss(e.last!.sec)}（目安${e.minutes}分）・${esc(fmtTime(e.last!.at, false))}</span></td></tr>`,
+    )
+    .join('')}</tbody></table>`;
+}
+
+/** パターンを学ぶのパターンごとの結果（解いたものがなければ空）。まちがいの多い種類は、2問以上解いてまちがいがあるものから */
+export function patternsHtml(S: ReturnType<typeof summarize>) {
+  const done = S.patterns.filter((p) => p.tries > 0);
+  if (!done.length) return '';
+  return `<table class="r-pats"><thead><tr><th scope="col">パターン</th><th scope="col">解いた問題</th><th scope="col">正解</th><th scope="col">まちがいの多い種類</th></tr></thead><tbody>${done
+    .map(
+      (p) =>
+        `<tr><th scope="row"><a href="${esc(p.href)}">${esc(p.name)}</a></th><td>${p.tries}問<span class="r-ex-sub">${p.sets}セット</span></td><td>${p.correct}問<span class="r-ex-sub">${pct(p.correct / p.tries)}</span></td><td>${
+          p.weak ? `${esc(p.weak.kind)}<span class="r-ex-sub">${p.weak.n}問中 ${p.weak.ok}問 正解</span>` : '<span class="r-none">とくになし</span>'
+        }</td></tr>`,
     )
     .join('')}</tbody></table>`;
 }
@@ -240,6 +292,10 @@ export function activity(cat: RecCatalog, items: Item[], days = 28, now = new Da
       const e = cat.exams.find((x) => x.id === it.ref);
       if (!e) continue;
       for (const t of it.data.t) byKey.get(dayOf(t.at))?.other.push(`共通テスト演習「${e.title}」${examScore(t)}／${e.blanks.length} 正解`);
+    } else if (it.kind === 'pattern') {
+      const p = cat.patterns.find((x) => x.id === it.ref);
+      if (!p) continue;
+      for (const g of bySet(it.data.p)) byKey.get(dayOf(g.at))?.other.push(`パターン「${p.name}」${g.n}問中 ${g.ok}問 正解`);
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
@@ -280,7 +336,7 @@ export function activityHtml(cat: RecCatalog, items: Item[], days = 28) {
   return `
     <figure class="r-chart">
       <p class="r-sum">学習した日 <b>${active}</b>日　解いた <b>${all}</b>問　正答率 <b>${pct(all ? ok / all : null)}</b></p>
-      <p class="r-legend">${swatch('ok')}正解　${swatch('ng')}まちがい　<i class="sw dot" aria-hidden="true"></i>謎解き・しくみを学ぶ</p>
+      <p class="r-legend">${swatch('ok')}正解　${swatch('ng')}まちがい　<i class="sw dot" aria-hidden="true"></i>クイズ以外の学習</p>
       <div class="ac" tabindex="0" role="group" aria-label="この${days / 7}週間に、クイズを解いた数（左右のキーで日を選ぶ。表で見ることもできます）">
         <div class="ac-y" aria-hidden="true">${ticks.map((v) => `<span style="bottom:${h(v)}">${v}</span>`).join('')}</div>
         <div class="ac-plot">
@@ -291,7 +347,7 @@ export function activityHtml(cat: RecCatalog, items: Item[], days = 28) {
       </div>
       <details class="r-table"><summary>表で見る</summary>${
         rows
-          ? `<table><thead><tr><th scope="col">日</th><th scope="col">正解</th><th scope="col">まちがい</th><th scope="col">謎解き・しくみを学ぶ</th></tr></thead><tbody>${rows}</tbody></table>`
+          ? `<table><thead><tr><th scope="col">日</th><th scope="col">正解</th><th scope="col">まちがい</th><th scope="col">クイズ以外の学習</th></tr></thead><tbody>${rows}</tbody></table>`
           : '<p class="r-note">この期間の記録はありません。</p>'
       }</details>
     </figure>`;
@@ -330,6 +386,7 @@ export function topicRatesHtml(cat: RecCatalog, S: ReturnType<typeof summarize>)
 
 // ---------------- ツールチップ（マウスを乗せる・指でふれる・左右のキー） ----------------
 let tipBox: HTMLDivElement | null = null;
+let tipAt: HTMLElement | null = null; // 吹き出しを出している要素
 function tipEl() {
   if (!tipBox) {
     tipBox = document.createElement('div');
@@ -380,8 +437,12 @@ function showTip(el: HTMLElement) {
   const y = a.top - b.height - 8 < 8 ? a.bottom + 8 : a.top - b.height - 8;
   box.style.left = `${x}px`;
   box.style.top = `${y}px`;
+  tipAt = el;
 }
-const hideTip = () => tipBox && (tipBox.hidden = true);
+function hideTip() {
+  if (tipBox) tipBox.hidden = true;
+  tipAt = null;
+}
 
 /** 画面を描きなおしたあとに呼ぶ（グラフにツールチップとキー操作をつける） */
 export function mountCharts(root: HTMLElement) {
@@ -412,13 +473,23 @@ export function mountCharts(root: HTMLElement) {
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', (e) => !(e.target as Element).closest?.('[data-tip]') && hideTip());
-  addEventListener('scroll', hideTip, { passive: true });
+  // スクロールしたら閉じる。ただし、キーボードでグラフを選んでいる間は、閉じずに付いていく
+  // （画面の外のグラフにキーボードで移ると、ブラウザがスクロールするので、出したばかりの吹き出しが消えてしまうため）
+  addEventListener(
+    'scroll',
+    () => {
+      const f = document.activeElement;
+      if (tipAt && f instanceof HTMLElement && f.classList.contains('ac') && f.contains(tipAt)) showTip(tipAt);
+      else hideTip();
+    },
+    { passive: true },
+  );
 }
 
 // ================ 書き出し（教員の一覧と、年度替わりの処理で使う） ================
 /** 記録を1行に1つの形にする（クイズは1回の解答、謎解きは1つの章、しくみを学ぶは1つのミッション） */
 export function recordRows(cat: RecCatalog, items: Item[]) {
-  const rows: { kind: string; unit: number; title: string; id: string; content: string; answer: string; result: string; at: string }[] = [];
+  const rows: { kind: string; unit: number | string; title: string; id: string; content: string; answer: string; result: string; at: string }[] = [];
   for (const it of items) {
     if (it.kind === 'quiz')
       for (const [qid, list] of Object.entries(it.data.q)) {
@@ -439,6 +510,12 @@ export function recordRows(cat: RecCatalog, items: Item[]) {
           const v = t.ans[b.mark];
           if (v) rows.push({ kind: '共通テスト演習', unit: e.unit, title: e.title, id: `${e.id}#${b.mark}`, content: `問${b.sec} 空欄${b.mark}（${t.sec}秒）`, answer: v.a, result: v.ok ? '正解' : '不正解', at: t.at });
         }
+    } else if (it.kind === 'pattern') {
+      // 1問に1行。書いた値は残していないので、答えの列は空
+      const p = cat.patterns.find((x) => x.id === it.ref);
+      if (!p) continue;
+      for (const a of it.data.p)
+        rows.push({ kind: 'パターンを学ぶ', unit: p.units.join('・'), title: p.name, id: `${p.id}#${a.lv}`, content: `${a.lv}問目 ${a.kind}（${a.r}／${a.n}か所 正解）`, answer: '', result: a.ok ? '正解' : '不正解', at: a.at });
     } else {
       const l = cat.labs.find((x) => x.id === it.ref);
       if (!l) continue;
