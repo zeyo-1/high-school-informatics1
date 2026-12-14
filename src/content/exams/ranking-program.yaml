@@ -53,12 +53,14 @@ sections:
       - '⎿ 表示する(i + 1, "番：", Juni[i], "位")'
     blanks:
       - mark: エ
+        pattern: code
         codeChoices: true
         choices: ['0', '1', 'i', 'kazu']
         answer: '1'
         explain: 順位は「高い人の数 ＋ 1」なので、数え始める前の juni を1にしておき、高い人が見つかるたびに1ずつ増やします。0から始めると、どの生徒の順位も1小さくなります。
         terms: [変数, 代入]
       - mark: オ
+        pattern: code
         codeChoices: true
         choices: ['Ten[j] > Ten[i]', 'Ten[j] >= Ten[i]', 'Ten[j] < Ten[i]', 'j > i']
         answer: 'Ten[j] > Ten[i]'

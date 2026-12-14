@@ -53,12 +53,17 @@ const { id, back, exams } = Astro.props;
 </div>
 
 <script>
-  import { makeRng, normalize, type Problem, type Block, type Trap } from '../scripts/patterns/types';
+  import { makeRng, normalize, type Problem, type Block, type Trap, type CodeBlock, type CodeInput } from '../scripts/patterns/types';
   import { makeTrace } from '../scripts/patterns/trace';
   import { makeNumbers } from '../scripts/patterns/numbers';
+  import { makeCode } from '../scripts/patterns/code';
+  import { makeCharts } from '../scripts/patterns/charts';
   import { convertLine, highlight, loadNt, saveNt, type Nt } from '../scripts/proglang';
 
-  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers };
+  const MAKERS: Record<string, (level: number, r: ReturnType<typeof makeRng>) => Problem> = { trace: makeTrace, numbers: makeNumbers, code: makeCode, charts: makeCharts };
+  const KANA = 'アイウエ';
+  /** 確かめる入力の書き方（例：n = 3、Ten = [0, 70, 85]） */
+  const fmtIn = (o: CodeInput) => Object.entries(o).map(([k, v]) => `${k} = ${Array.isArray(v) ? `[${v.join(', ')}]` : v}`).join('、');
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-pattern]')) {
@@ -80,8 +85,14 @@ const { id, back, exams } = Astro.props;
     let traps: (Trap[] | undefined)[] = []; // そのマスの、よくあるまちがいの値
     let where: string[] = []; // そのマスの場所（例：3回目の goukei）
     let bitTraps: { bits: string; msg: string }[][] = []; // ビットの並びの、よくあるまちがい
+    let afters: (string | undefined)[] = []; // 答え合わせのあとに差しかえる図
+    // 空欄をうめるプログラム（条件をプログラムに書く）
+    let code: CodeBlock | null = null;
+    let codeIdx: number[] = []; // 空欄ごとの data-i
+    let codeVals: string[] = []; // 空欄に入れた値
+    let codeMarks: ('ok' | 'ng' | '')[] = []; // 答え合わせのあとの ○×
 
-    function newSet() {
+    function newSet(move = false) {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const r = makeRng(seed);
       set = Array.from({ length: size }, (_, level) => make(level, r));
@@ -89,15 +100,17 @@ const { id, back, exams } = Astro.props;
       cur = 0;
       endEl.hidden = true;
       acts.hidden = false;
-      show();
+      show(move);
     }
 
     // ---- 1問を画面に出す ----
     function blockHtml(b: Block): string {
-      const ask = (ans: string, label: string, hex = false, tr?: Trap[]) => {
+      const ask = (ans: string, label: string, hex = false, tr?: Trap[], options?: string[]) => {
         const i = answers.push(ans) - 1;
         traps[i] = tr;
         where[i] = label;
+        if (options)
+          return `<select class="in sel" data-i="${i}" aria-label="${esc(label)}"><option value="">選ぶ</option>${options.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`;
         return `<input class="in" data-i="${i}" type="text" ${hex ? 'inputmode="text" autocapitalize="characters"' : 'inputmode="numeric"'} autocomplete="off" spellcheck="false" aria-label="${esc(label)}">`;
       };
       if (b.t === 'table') {
@@ -105,15 +118,30 @@ const { id, back, exams } = Astro.props;
         const body = b.rows
           .map((r) => {
             // 「最初のまちがいは〇〇」の〇〇（例：2行目の ichi、3回目の goukei）
-            const rowName = r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : r.label;
+            const rowName = r.show ? '「表示」' : b.head === '行' ? `${Number(r.label)}行目` : b.head === '順番' ? `${r.label}番目` : /回目$/.test(r.label) ? r.label : `「${r.label}」`;
             const cells = r.cells
-              .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${b.cols[j]}`, false, c.traps)}</td>`))
+              .map((c, j) => (c === null ? '<td class="no"></td>' : c.given ? `<td class="given">${esc(c.ans)}</td>` : `<td>${ask(c.ans, `${rowName}の ${b.cols[j]}`, false, c.traps, c.options)}</td>`))
               .join('');
             const why = r.why ? `<tr class="why" hidden><td colspan="${b.cols.length + 1}"><span class="trap-msg"></span><span class="calc">${esc(r.why)}</span></td></tr>` : '';
             return `<tr class="${r.show ? 'show' : ''}" data-row><th scope="row"><span class="rm" aria-hidden="true"></span>${esc(r.label)}</th>${cells}</tr>${why}`;
           })
           .join('');
         return `<div class="tw"><table class="tt"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+      }
+      if (b.t === 'fig') return `<div class="pfig" data-fig="${afters.push(b.after) - 1}">${b.html}</div>`;
+      if (b.t === 'code') {
+        code = b;
+        codeVals = b.blanks.map(() => '');
+        codeMarks = b.blanks.map(() => '');
+        codeIdx = b.blanks.map((bl, k) => {
+          const i = answers.push(bl.ans) - 1;
+          traps[i] = bl.traps;
+          where[i] = `空欄${KANA[k]}`;
+          return i;
+        });
+        const ref = b.ref ? `<div data-cw="ref">${codeHtml(b.ref.lines, b.ref.title)}</div>` : '';
+        const outer = b.outer ? `<div data-cw="outer">${outerHtml()}</div>` : '';
+        return `${ref}<div data-cw="main">${codeHtml(b.lines, b.ref ? '書きかえたプログラム' : 'プログラム', true)}</div>${outer}<p class="ctests">答え合わせでは、次の入力で動かして確かめます：${b.tests.map((t) => esc(fmtIn(t))).join('／')}</p><div class="cres" data-cres hidden></div>`;
       }
       if (b.t === 'bits') {
         const n = b.rows[0].bits.length;
@@ -143,26 +171,52 @@ const { id, back, exams } = Astro.props;
       return `<ol class="steps">${b.steps
         .map(
           (s) =>
-            `<li class="step"><span class="s-l"><span class="rm" aria-hidden="true"></span>${esc(s.label)}</span><span class="s-row">${s.expr ? `<span class="s-e">${esc(s.expr)}</span><span class="s-eq">${esc(s.eq ?? '＝')}</span>` : ''}${ask(s.cell.ans, `「${s.label}」`, s.hex, s.cell.traps)}${s.unit ? `<span class="s-u">${esc(s.unit)}</span>` : ''}</span>${s.why ? `<span class="why" hidden><span class="trap-msg"></span><span class="calc">${esc(s.why)}</span></span>` : ''}</li>`,
+            `<li class="step"><span class="s-l"><span class="rm" aria-hidden="true"></span>${esc(s.label)}</span><span class="s-row">${s.expr ? `<span class="s-e">${esc(s.expr)}</span><span class="s-eq">${esc(s.eq ?? '＝')}</span>` : ''}${ask(s.cell.ans, `「${s.label}」`, s.hex, s.cell.traps, s.cell.options)}${s.unit ? `<span class="s-u">${esc(s.unit)}</span>` : ''}</span>${s.why ? `<span class="why" hidden><span class="trap-msg"></span><span class="calc">${esc(s.why)}</span></span>` : ''}</li>`,
         )
         .join('')}</ol>`;
     }
 
-    function codeHtml(lines: string[]) {
+    // プログラムの空欄の部品（答え合わせのあとは、○× をつけた値）
+    function blankHtml(k: number) {
+      const bl = code!.blanks[k];
+      const v = codeVals[k];
+      // プログラムの外の空欄（文を置く場所）は、ア・イではなく「選ぶ」
+      const out = code!.outer?.find((o) => o.blank === k);
+      const lab = out ? out.label : `空欄${KANA[k]}`;
+      if (codeMarks[k] === 'ok') return `<span class="cb in ok" role="img" aria-label="${lab}：${esc(v)}（正しい）">${esc(v)}</span>`;
+      if (codeMarks[k] === 'ng')
+        return `<span class="cb in ng done" role="img" aria-label="${lab}：あなたの答え ${esc(v || '（空らん）')}、正しくは ${esc(bl.ans)}">${v ? `<s class="mine">${esc(v)}</s>` : ''}<span class="red">${esc(bl.ans)}</span></span>`;
+      if (bl.kind === 'num') return `<input class="cb in" data-i="${codeIdx[k]}" data-cb="${k}" type="text" inputmode="numeric" autocomplete="off" value="${esc(v)}" placeholder="${KANA[k]}" aria-label="${lab}">`;
+      return `<select class="cb in" data-i="${codeIdx[k]}" data-cb="${k}" aria-label="${lab}"><option value="">${out ? '選ぶ' : KANA[k]}</option>${bl.options!.map((o) => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    }
+    // プログラムの外の空欄（文を置く場所）
+    const outerHtml = () => code!.outer!.map((o) => `<p class="co-row"><span class="co-l">${esc(o.label)}</span>${blankHtml(o.blank)}</p>`).join('');
+    const saveCodeVals = () => probEl.querySelectorAll<HTMLInputElement>('[data-cb]').forEach((el) => (codeVals[Number(el.dataset.cb)] = el.value));
+
+    function codeHtml(lines: string[], title = 'プログラム', blanks = false) {
       const shown = lines.map((l) => convertLine(l, 'jp', nt));
-      return `<div class="code"><div class="code-bar"><span class="code-h">プログラム</span><span class="nt" role="group" aria-label="プログラムの書き方"><button type="button" class="nt-b" data-nt="jp" aria-pressed="${nt === 'jp'}">共通テスト用</button><button type="button" class="nt-b" data-nt="py" aria-pressed="${nt === 'py'}">Python</button></span></div><ol class="lines ${nt}">${shown
-        .map((l, i) => `<li><span class="cno">${String(i + 1).padStart(2, '0')}</span><code class="cl">${highlight(l, nt, esc)}</code></li>`)
+      const line = (l: string) => {
+        const h = highlight(l, nt, esc);
+        // 文を置く場所の印（［①］）は、丸い印にする
+        const h2 = h.replace(/［([①-④])］/g, '<span class="slot">$1</span>');
+        return blanks ? h2.replace(/(?:<span class="c-[a-z]+">)?BLANK([A-D])(?:<\/span>)?/g, (_, c: string) => blankHtml('ABCD'.indexOf(c))) : h2;
+      };
+      return `<div class="code"><div class="code-bar"><span class="code-h">${esc(title)}</span><span class="nt" role="group" aria-label="プログラムの書き方"><button type="button" class="nt-b" data-nt="jp" aria-pressed="${nt === 'jp'}">共通テスト用</button><button type="button" class="nt-b" data-nt="py" aria-pressed="${nt === 'py'}">Python</button></span></div><ol class="lines ${nt}">${shown
+        .map((l, i) => `<li><span class="cno">${String(i + 1).padStart(2, '0')}</span><code class="cl">${line(l)}</code></li>`)
         .join('')}</ol></div>`;
     }
 
-    function show() {
+    /** move：次の問題へ進んだとき（はじめて開いたときは false）。入力欄にはカーソルを置かない（スマホでキーボードが出ないように） */
+    function show(move = false) {
       const p = set[cur];
       answers = [];
       traps = [];
       where = [];
       bitTraps = [];
+      afters = [];
+      code = null;
       const facts = p.facts?.length ? `<dl class="facts">${p.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>` : '';
-      probEl.innerHTML = `<p class="kind">${esc(p.kind)}</p><p class="prompt">${esc(p.prompt)}</p>${p.code ? codeHtml(p.code) : ''}${facts}${p.blocks.map(blockHtml).join('')}<div class="after" data-after hidden><p class="verdict" data-verdict></p><div class="method"><p class="method-h">考え方</p><p class="method-b">${esc(p.method)}</p></div></div>`;
+      probEl.innerHTML = `<p class="kind">${esc(p.kind)}</p><p class="prompt" tabindex="-1">${esc(p.prompt)}</p>${p.code ? `<div data-cw="trace">${codeHtml(p.code)}</div>` : ''}${facts}${p.blocks.map(blockHtml).join('')}<div class="after" data-after hidden><p class="verdict" data-verdict></p><div class="method"><p class="method-h">考え方</p><p class="method-b">${esc(p.method)}</p></div></div>`;
       $('[data-count]').textContent = `${cur + 1}／${size}`;
       dots.forEach((d, i) => {
         d.className = i < results.length ? (results[i] ? 'ok' : 'ng') : i === cur ? 'cur' : '';
@@ -170,8 +224,22 @@ const { id, back, exams } = Astro.props;
       checkBtn.hidden = false;
       nextBtn.hidden = true;
       nextBtn.textContent = cur === size - 1 ? '結果を見る' : '次の問題';
+      if (!move) return;
       root.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      probEl.querySelector<HTMLElement>('.in, [data-bit]')?.focus({ preventScroll: true });
+      // 読み上げソフトが新しい問題から読めるように、問題文に移す（入力欄ではないのでキーボードは出ない）
+      probEl.querySelector<HTMLElement>('.prompt')?.focus({ preventScroll: true });
+    }
+    // 書き方（共通テスト用・Python）を切りかえたら、プログラムを描きなおす（空欄の値は残す）
+    function redrawCode() {
+      const p = set[cur];
+      if (code) saveCodeVals();
+      for (const w of probEl.querySelectorAll<HTMLElement>('[data-cw]')) {
+        const kind = w.dataset.cw;
+        if (kind === 'trace' && p.code) w.innerHTML = codeHtml(p.code);
+        if (kind === 'ref' && code?.ref) w.innerHTML = codeHtml(code.ref.lines, code.ref.title);
+        if (kind === 'main' && code) w.innerHTML = codeHtml(code.lines, code.ref ? '書きかえたプログラム' : 'プログラム', true);
+        if (kind === 'outer' && code?.outer) w.innerHTML = outerHtml();
+      }
     }
 
     // ビットを押すと 0 と 1 が切りかわる
@@ -187,15 +255,14 @@ const { id, back, exams } = Astro.props;
       if (ntb) {
         nt = ntb.dataset.nt as Nt;
         saveNt(nt);
-        const code = probEl.querySelector('.code');
-        if (code && set[cur].code) code.outerHTML = codeHtml(set[cur].code!);
+        redrawCode();
       }
     });
     // Enter で次のマスへ（最後のマスなら答え合わせ）
     probEl.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' || !(e.target as HTMLElement).matches('.in')) return;
+      if (e.key !== 'Enter' || !(e.target as HTMLElement).matches('input.in')) return;
       e.preventDefault();
-      const ins = [...probEl.querySelectorAll<HTMLInputElement>('.in')];
+      const ins = [...probEl.querySelectorAll<HTMLInputElement>('input.in')];
       const k = ins.indexOf(e.target as HTMLInputElement);
       if (k < ins.length - 1) ins[k + 1].focus();
       else checkBtn.click();
@@ -208,9 +275,43 @@ const { id, back, exams } = Astro.props;
       if (!t || [...t.children].some((x) => x.textContent === msg)) return;
       t.insertAdjacentHTML('beforeend', `<b>${esc(msg)}</b>`);
     };
+    // プログラムの空欄：書いたプログラムを、確かめる値ごとに動かして答え合わせ
+    function checkCode() {
+      const c = code!;
+      saveCodeVals();
+      const got = c.judge(codeVals);
+      const want = c.judge(c.blanks.map((b) => b.ans));
+      const pass = got.map((g, k) => g.out === want[k].out);
+      const allPass = pass.every(Boolean);
+      const same = c.blanks.map((b, k) => normalize(codeVals[k]) === normalize(b.ans));
+      codeMarks = c.blanks.map((_, k) => (allPass || same[k] ? 'ok' : 'ng'));
+      const msgs = [
+        ...new Set(c.blanks.flatMap((b, k) => (codeMarks[k] === 'ng' ? (b.traps ?? []).filter((t) => normalize(t.v) === normalize(codeVals[k])).map((t) => t.msg) : []))),
+      ];
+      redrawCode();
+      const other = allPass && same.some((x) => !x) ? `<p class="calt">模範解答とはちがう書き方ですが、どの値でも正しく動くので正解です（模範解答：${c.blanks.map((b, k) => `${KANA[k]} ${esc(b.ans)}`).join('、')}）。</p>` : '';
+      const rows = c.tests
+        .map(
+          (x, k) =>
+            `<tr class="${pass[k] ? 'good' : 'bad'}"><th scope="row"><span class="rm" aria-hidden="true">${pass[k] ? '○' : '×'}</span>${esc(fmtIn(x))}</th><td>${esc(want[k].out)}</td><td class="${pass[k] ? '' : 'ng-t'}">${esc(got[k].out)}</td></tr><tr class="why ${pass[k] ? 'is-ok' : 'is-ng'}"><td colspan="3"><span class="calc">${esc(got[k].why)}</span></td></tr>`,
+        )
+        .join('');
+      const cres = $('[data-cres]');
+      cres.innerHTML = `${msgs.length ? `<p class="trap-list">${msgs.map((m) => `<b>${esc(m)}</b>`).join('')}</p>` : ''}${other}<div class="tw"><table class="tt ctt"><thead><tr><th scope="col">確かめた入力</th><th scope="col">正しい結果</th><th scope="col">あなたのプログラム</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      cres.hidden = false;
+      const fail = c.tests.filter((_, k) => !pass[k]);
+      return {
+        all: allPass,
+        text: allPass
+          ? `<span class="v-m">○</span>正解（${c.tests.length}つの入力で、すべて正しく動いた）`
+          : `<span class="v-m">×</span>${c.tests.length}つの入力のうち ${fail.length}つで、結果がちがう<span class="v-where">最初にちがったのは ${esc(fmtIn(fail[0]))} のとき。赤い行の動き方を読んで、考え方と見くらべよう。</span>`,
+      };
+    }
+
     checkBtn.addEventListener('click', () => {
       const valueOf = (el: HTMLElement) => (el.matches('[data-bit]') ? el.textContent! : (el as HTMLInputElement).value);
-      const els = [...probEl.querySelectorAll<HTMLElement>('[data-i]')];
+      const codeRes = code ? checkCode() : null;
+      const els = [...probEl.querySelectorAll<HTMLElement>('[data-i]:not([data-cb])')];
       let okCount = 0;
       let firstNg = '';
       for (const el of els) {
@@ -243,7 +344,12 @@ const { id, back, exams } = Astro.props;
         box.innerHTML = mark;
         el.replaceWith(box);
       }
-      const all = okCount === els.length;
+      const all = codeRes ? codeRes.all : okCount === els.length;
+      // 図：注目する所に印をつけた図に差しかえる
+      for (const f of probEl.querySelectorAll<HTMLElement>('[data-fig]')) {
+        const a = afters[Number(f.dataset.fig)];
+        if (a) f.innerHTML = a;
+      }
       // 表：すべての行に計算を出す。行の名前に ○・×。最初にずれた行を囲む
       let first = true;
       for (const tr of probEl.querySelectorAll<HTMLElement>('[data-row]')) {
@@ -295,7 +401,9 @@ const { id, back, exams } = Astro.props;
       after.hidden = false;
       const v = $('[data-verdict]');
       v.className = `verdict ${all ? 'is-ok' : 'is-ng'}`;
-      v.innerHTML = all
+      v.innerHTML = codeRes
+        ? codeRes.text
+        : all
         ? `<span class="v-m">○</span>正解（${els.length}か所 すべて）`
         : `<span class="v-m">×</span>${els.length}か所中 ${okCount}か所 正解<span class="v-where">最初のまちがいは${esc(firstNg)}。赤いところの説明を読んで、考え方と見くらべよう。</span>`;
       dots[cur].className = all ? 'ok' : 'ng';
@@ -307,7 +415,7 @@ const { id, back, exams } = Astro.props;
     nextBtn.addEventListener('click', () => {
       if (cur < size - 1) {
         cur++;
-        show();
+        show(true);
         return;
       }
       // 結果
@@ -319,7 +427,7 @@ const { id, back, exams } = Astro.props;
       endEl.hidden = false;
       root.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
-    $('[data-again]').addEventListener('click', newSet);
+    $('[data-again]').addEventListener('click', () => newSet(true));
 
     newSet();
   }
@@ -340,13 +448,14 @@ const { id, back, exams } = Astro.props;
 
   .prob :global(.kind) { display: inline-block; margin: 0 0 8px; padding: 2px 10px; border-radius: 999px; background: var(--accent-tint); color: var(--accent); font-size: 13px; font-weight: 700; }
   .prob :global(.prompt) { margin: 0 0 14px; font-size: 17px; font-weight: 700; line-height: 1.7; }
+  .prob :global(.prompt:focus) { outline: none; }
 
   /* プログラム（共通テスト演習と同じ見た目） */
   .prob :global(.code) { margin: 0 0 18px; max-width: 640px; }
   .prob :global(.code-bar) { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
   .prob :global(.code-h) { font-size: 14px; font-weight: 700; color: var(--muted); }
-  .prob :global(.nt) { display: inline-flex; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
-  .prob :global(.nt-b) { padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .prob :global(.nt) { display: inline-flex; flex: none; overflow: hidden; border: 2px solid var(--ink); border-radius: var(--r-sm); }
+  .prob :global(.nt-b) { white-space: nowrap; padding: 3px 10px; border: 0; background: var(--bg); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
   .prob :global(.nt-b[aria-pressed='true']) { background: var(--ink); color: #fff; }
   .prob :global(.lines) { margin: 0; padding: 6px 0; list-style: none; border-radius: var(--r); background: #0f1a2a; color: #f2f5fa; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; overflow-x: auto; }
   .prob :global(.lines li) { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 6px; }
@@ -359,6 +468,62 @@ const { id, back, exams } = Astro.props;
   .prob :global(.c-op) { color: #f0b8e0; }
   .prob :global(.c-kw) { color: #c4a7ff; }
   .prob :global(.c-blk) { color: #5d6b82; }
+
+  /* 図 */
+  .prob :global(.pfig) { margin: 0 0 16px; }
+  .prob :global(.fig) { margin: 0; }
+  .prob :global(.fig-title) { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: var(--ink-2); }
+  .prob :global(.fig-svg) { display: block; width: 100%; max-width: 480px; height: auto; }
+  .prob :global(.fig-svg.small) { max-width: 300px; }
+  .prob :global(.figs3) { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+  .prob :global(.figs3 .fig) { flex: 1 1 220px; max-width: 300px; }
+
+  /* 空欄をうめるプログラム */
+  .prob :global(.lines .cb) {
+    height: 30px;
+    min-width: 3.4em;
+    margin: 0 2px;
+    padding: 0 6px;
+    border: 2px solid #9cc8f0;
+    border-radius: 4px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+  .prob :global(.lines input.cb) { width: 3.8em; text-align: center; }
+  .prob :global(.lines span.cb) { display: inline-flex; align-items: center; gap: 6px; width: auto; height: auto; min-height: 30px; line-height: 1.2; white-space: nowrap; }
+  .prob :global(.lines span.cb.ok) { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
+  .prob :global(.lines span.cb.done) { flex-direction: row; min-width: auto; min-height: 30px; padding: 0 6px; border-color: var(--ng); background: #fff; }
+  .prob :global(.lines span.cb.done .red) { font-size: 16px; }
+  .prob :global(.lines span.cb.done .mine) { font-size: 13px; }
+  /* 自分の答え：打ち消し線は「i」が「+」に見えるので使わず、灰色の札に入れる（ビットのマスと同じ） */
+  .prob :global(.lines span.cb.done .mine),
+  .prob :global(.co-row span.cb.done .mine) { padding: 0 4px; border-radius: 3px; background: #e6e9ee; color: #4a5563; text-decoration: none; }
+  .prob :global(.ctests) { margin: -8px 0 16px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+  .prob :global(.slot) { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 2px dashed #9cc8f0; border-radius: 50%; color: #fff; font-size: 14px; font-weight: 700; }
+  .prob :global(.co-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -6px 0 18px; }
+  .prob :global(.co-l) { font-weight: 700; }
+  .prob :global(.co-row .cb) { height: 40px; min-width: 5em; padding: 0 8px; border: 2px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); color: var(--ink); font: inherit; font-size: 18px; font-weight: 700; }
+  .prob :global(.co-row span.cb) { display: inline-flex; align-items: center; gap: 6px; width: auto; }
+  .prob :global(.co-row span.cb.ok) { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
+  .prob :global(.co-row span.cb.done) { flex-direction: row; min-height: 40px; border-color: var(--ng); background: var(--ng-tint); }
+  .prob :global(.ctt tbody th) { white-space: normal; }
+  .prob :global(.cres) { margin: 0 0 8px; }
+  .prob :global(.trap-list) { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--ng-tint); }
+  .prob :global(.trap-list b) { display: block; color: var(--ng); }
+  .prob :global(.calt) { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--ok-tint); color: var(--ink); }
+  .prob :global(.tt.ctt td),
+  .prob :global(.tt.ctt th) { white-space: normal; }
+  .prob :global(.ctt td) { font-size: 16px; font-weight: 700; }
+  .prob :global(.ctt td.ng-t) { color: var(--ng); }
+  .prob :global(.ctt tbody th) { text-align: left; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* 選ぶマス */
+  .prob :global(select.in) { width: auto; min-width: 6em; padding: 6px 8px; text-align: left; font-size: 16px; }
+  .prob :global(.step select.in) { width: auto; text-align: left; }
 
   /* 問題の条件 */
   .prob :global(.facts) { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
@@ -523,5 +688,7 @@ const { id, back, exams } = Astro.props;
     .prob :global(.tt th),
     .prob :global(.tt td) { padding: 5px 6px; }
     .prob :global(.in) { width: 3.8em; font-size: 16px; }
+    .prob :global(.tt select.in) { min-width: 0; padding: 4px 2px; font-size: 14px; }
+    .prob :global(.lines .cb) { font-size: 14px; }
   }
 </style>

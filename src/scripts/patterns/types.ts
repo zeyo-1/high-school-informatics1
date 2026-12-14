@@ -4,8 +4,8 @@
 /** よくあるまちがい：その値を書いたときに出す一言 */
 export type Trap = { v: string; msg: string };
 
-/** 書くマス。given は最初から書いてある見本。traps はよくあるまちがいの値 */
-export type Cell = { ans: string; given?: boolean; traps?: Trap[] };
+/** 書くマス。given は最初から書いてある見本。traps はよくあるまちがいの値。options があれば選ぶマス */
+export type Cell = { ans: string; given?: boolean; traps?: Trap[]; options?: string[] };
 
 /** 表（変数の値の変わり方など）。cells の null は「この行では書かない」マス */
 export type TableBlock = {
@@ -37,7 +37,32 @@ export type StepsBlock = {
   steps: { label: string; expr: string; eq?: string; cell: Cell; unit?: string; why?: string; hex?: boolean }[];
 };
 
-export type Block = TableBlock | BitsBlock | StepsBlock;
+/** 図（SVG の HTML）。after は答え合わせのあとに差しかえる図（印をつけたもの） */
+export type FigBlock = { t: 'fig'; html: string; after?: string };
+
+/** プログラムの空欄（行の中の BLANKA・BLANKB… の場所に入る）。op は比べる記号、num は数、pick は選ぶ式 */
+export type CodeBlank = { kind: 'op' | 'num' | 'pick'; options?: string[]; ans: string; traps?: Trap[] };
+/** 確かめるときの入力（例：{ tensu: 60 }、{ Akibi: [3, 5, 4], tantou: 1 }） */
+export type CodeInput = Record<string, number | number[]>;
+/** 空欄をうめるプログラム。いくつかの入力で実際に動かして答え合わせをする */
+export type CodeBlock = {
+  t: 'code';
+  /** 書きかえる前のプログラム（for を while に、のとき） */
+  ref?: { title: string; lines: string[] };
+  /** プログラムの行（共通テスト用プログラム表記。空欄は BLANKA・BLANKB…、文を置く場所は ［①］…） */
+  lines: string[];
+  blanks: CodeBlank[];
+  /** プログラムの外に出す空欄（例：「goukei = 0」を置く場所） */
+  outer?: { label: string; blank: number }[];
+  /** 確かめる入力 */
+  tests: CodeInput[];
+  /** 空欄の値で、確かめる入力ごとに実行した結果（out：表示、why：途中の条件など） */
+  judge: (vals: string[]) => { out: string; why: string }[];
+  /** 空欄の値を入れたプログラム（確認のスクリプトで使う） */
+  fill: (vals: string[]) => string[];
+};
+
+export type Block = TableBlock | BitsBlock | StepsBlock | FigBlock | CodeBlock;
 
 export type Problem = {
   /** 問題の種類（パターンの kinds のどれか） */
@@ -51,6 +76,8 @@ export type Problem = {
   /** 問題の条件（例：横 640 画素） */
   facts?: { label: string; value: string }[];
   blocks: Block[];
+  /** 確認のスクリプトで使う、もとのデータ（画面には出さない） */
+  data?: Record<string, unknown>;
 };
 
 export type Rng = {
@@ -76,6 +103,7 @@ export function makeRng(seed: number): Rng {
 export const normalize = (s: string) =>
   s
     .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[−－‐ー]/g, '-')
     .replace(/[\s,，、]/g, '')
     .replace(/^＋|^\+/, '')
     .toUpperCase();
