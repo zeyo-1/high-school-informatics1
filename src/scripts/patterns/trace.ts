@@ -96,7 +96,7 @@ function byIter(evs: Ev[], cols: { head: string; e: E }[], given: number): Table
 }
 
 // ---- 問題の型（あとほど難しい） ----
-type Made = { kind: string; prompt: string; prog: S[]; table: (evs: Ev[]) => TableBlock };
+type Made = { kind: string; prompt: string; prog: S[]; table: (evs: Ev[]) => TableBlock; data?: Record<string, unknown> };
 
 /** 種類ごとの正しい考え方（答え合わせのあとに出す） */
 const METHOD: Record<string, string> = {
@@ -105,6 +105,7 @@ const METHOD: Record<string, string> = {
   回数を決めた繰り返し: '変数に最初の値を入れてブロックを実行し、決めた数ずつ増やしてまた実行します。変数が終わりの値をこえたら、繰り返しを終えます。',
   条件で続ける繰り返し: '毎回、ブロックの前にまず条件を確かめます。成り立てばブロックを実行して、また条件にもどります。成り立たなくなったところで終わります。',
   配列: '「Data[i]」は、配列 Data の「i 番」の値です。番号が 0 から始まるか 1 から始まるかは問題で決まり（このプログラムは 0 から）、2026年の共通テストでは 1 から始まる配列も出ました。i が変わるごとに、どの値を見ているかを書いて追います。',
+  実行回数: '繰り返しの中の行は、外側の1回ごとに、内側が何回まわるかを数えて足します。「j を a から b まで」は b − a + 1 回で、a が b より大きければ1回もまわりません。「もし」の行は、条件が成り立つかどうかに関係なく、来るたびに実行されます。数が大きいときは、小さい数で数えて決まりを見つけます。',
 };
 
 /** 比べる記号の読みとり（以上・より大きい など） */
@@ -346,11 +347,106 @@ const LEVELS: ((r: Rng) => Made)[] = [
   },
 ];
 
+/** 5-b 実行回数：二重の繰り返しの中の「もし」の行が何回実行されるか（共通テストでは「〇行目は何回実行されるか」の形で出る） */
+const countKind = (r: Rng): Made => {
+  const n = r.int(4, 5);
+  const v = r.int(0, 2); // 0：j は 0 から（n 回ずつ）、1：j は i + 1 から、2：j は i − 1 まで
+  const N = r.pick([10, 20, 40]);
+  let data: number[];
+  if (v === 0) data = Array.from({ length: n }, () => r.pick([60, 65, 70, 75, 80, 85, 90]));
+  else if (v === 1) {
+    // 同じ値が少なくとも1組ある
+    data = Array.from({ length: n }, () => r.int(1, 5));
+    if (new Set(data).size === n) data[n - 1] = data[r.int(0, n - 2)];
+  } else data = Array.from({ length: n }, () => r.int(1, 9));
+  const last = op('-', len('Data'), num(1));
+  const from = v === 1 ? op('+', vr('i'), num(1)) : num(0);
+  const to = v === 2 ? op('-', vr('i'), num(1)) : last;
+  const name = v === 0 ? 'jun' : v === 1 ? 'onaji' : 'kazu';
+  const c = v === 0 ? cmp('>', ix('Data', vr('j')), ix('Data', vr('i'))) : v === 1 ? cmp('==', ix('Data', vr('i')), ix('Data', vr('j'))) : cmp('<', ix('Data', vr('j')), ix('Data', vr('i')));
+  const iff: S = { k: 'if', branches: [{ c, body: [set(name, op('+', vr(name), num(1)))] }] };
+  const inner: S = { k: 'for', v: 'j', from, to, step: 1, body: [iff] };
+  const prog: S[] =
+    v === 0
+      ? [{ k: 'arr', name: 'Data', vals: data }, { k: 'for', v: 'i', from: num(0), to: last, step: 1, body: [set('jun', num(1)), inner, show('jun')] }]
+      : [{ k: 'arr', name: 'Data', vals: data }, set(name, num(0)), { k: 'for', v: 'i', from: num(0), to: last, step: 1, body: [inner] }, show(name)];
+  const L = String(render(prog).lineOf.get((iff as Extract<S, { k: 'if' }>).branches[0])!).padStart(2, '0');
+  const onlyTrue = `${L}行目の「もし」は、条件が成り立つかどうかに関係なく、j が変わるたびに実行されます。条件が成り立ったときだけ実行されるのは、その下の行です。`;
+  // j の始まり・終わりは、i で変わるときだけ列にする（変わらない列は書く手間になるだけなので）
+  const showS = v === 1;
+  const showE = v === 2;
+  const pad = [...(showS ? [null] : []), ...(showE ? [null] : [])];
+  const table = (): TableBlock => {
+    const rows: TableBlock['rows'] = [];
+    const counts: number[] = [];
+    let trues = 0;
+    for (let i = 0; i < n; i++) {
+      const env: Env = new Map<string, number | number[]>([['Data', data], ['i', i]]);
+      const s = ev(from, env);
+      const e = ev(to, env);
+      const k = Math.max(0, e - s + 1);
+      let t = 0;
+      for (let j = s; j <= e; j++) {
+        env.set('j', j);
+        if (ev(c, env) === 1) t++;
+      }
+      counts.push(k);
+      trues += t;
+      const g = i === 0;
+      const sTraps: Trap[] = v === 1 ? [{ v: String(i), msg: `j の始まりは i + 1 なので、i = ${i} のときは ${i + 1} です。` }] : [];
+      const eTraps: Trap[] = v === 2 ? [{ v: String(i), msg: `j の終わりは i − 1 なので、i = ${i} のときは ${i - 1} です。` }] : [];
+      // 終わりを1つ先まで数えた（要素数(Data) − 1 を 要素数(Data) と読んだ、i − 1 を i と読んだ）
+      const over: Trap = {
+        v: String(k + 1),
+        msg: v === 2 ? `j は 0 から i − 1 までなので、i = ${i} のときは ${k} 回です。` : `j の終わりは 要素数(Data) − 1 = ${n - 1} です（番号は 0 から ${n - 1} まで）。`,
+      };
+      const kTraps: Trap[] = k
+        ? [{ v: String(e - s), msg: `j は ${Array.from({ length: k }, (_, x) => s + x).join('、')} の ${k} 通りなので、${k} 回です（${e} − ${s} + 1）。` }, { v: String(t), msg: onlyTrue }, over]
+        : [{ v: '1', msg: `j の始まり（${s}）が終わり（${e}）より大きいので、1回も実行しません。` }];
+      rows.push({
+        label: `i = ${i}`,
+        cells: [...(showS ? [cell(s, g, sTraps)] : []), ...(showE ? [cell(e, g, eTraps)] : []), cell(k, g, kTraps)],
+        why: k ? `j は ${s} から ${e} まで → ${e} − ${s} + 1 = ${k} 回（そのうち条件が成り立ったのは ${t} 回）` : `j は ${s} から ${e} まで → 始まりが終わりより大きいので 0 回`,
+      });
+    }
+    const total = counts.reduce((a, b) => a + b, 0);
+    rows.push({ label: '合計', cells: [...pad, cell(total, false, [{ v: String(trues), msg: onlyTrue }])], why: `${counts.join(' + ')} = ${total}` });
+    // 要素数を大きくしたとき（小さい数で見つけた決まりを使う）
+    const big = v === 0 ? N * N : (N * (N - 1)) / 2;
+    const bigTraps: Trap[] =
+      v === 0
+        ? [
+            { v: String(N), msg: `${N} 回は外側（i）の回数です。i の1回ごとに、内側の j も ${N} 回まわります。` },
+            { v: String(2 * N), msg: `i の1回ごとに j が ${N} 回まわるので、足すのではなく、かけます（${N} × ${N}）。` },
+          ]
+        : [
+            { v: String(N * N), msg: v === 1 ? 'j は i + 1 から始まるので、i が大きくなるほど回数が減ります。毎回 要素数 回ではありません。' : 'j は i − 1 までなので、i が小さいほど回数が少なくなります。毎回 要素数 回ではありません。' },
+            { v: String(N * (N - 1)), msg: `${N} × ${N - 1} を 2 でわるのを忘れています（${v === 1 ? `${N - 1} + ${N - 2} + … + 1 + 0` : `0 + 1 + … + ${N - 1}`} は ${N} × ${N - 1} ÷ 2）。` },
+            { v: String((N * (N + 1)) / 2), msg: v === 1 ? `いちばん多いのは i = 0 のときの ${N - 1} 回です（${N} 回ではありません）。` : `i のときは i 回です（j は 0 から i − 1 まで。i + 1 回ではありません）。` },
+          ];
+    rows.push({
+      label: `要素数が ${N} なら`,
+      cells: [...pad, cell(big, false, bigTraps)],
+      why:
+        v === 0
+          ? `i の ${N} 回それぞれで j が ${N} 回まわるので、${N} × ${N} = ${big}`
+          : // 前と後ろを組にする（9 + 0、8 + 1、…）。公式を知らなくても求められる
+            `i ごとに ${v === 1 ? `${N - 1}、${N - 2}、…、1、0` : `0、1、…、${N - 1}`} 回。前と後ろを組にすると（${N - 1} + 0、${N - 2} + 1、…）どの組も ${N - 1} で、${N} ÷ 2 = ${N / 2} 組なので、${N - 1} × ${N / 2} = ${big}`,
+    });
+    return { t: 'table', head: '', cols: [...(showS ? ['j の始まり'] : []), ...(showE ? ['j の終わり'] : []), `${L}行目の回数`], rows };
+  };
+  return { kind: '実行回数', prompt: `${L}行目は何回実行されるか。i の値ごとに数えて合計し、要素数が ${N} のときの回数も求めよう。`, prog, table, data: { v, n, N, line: Number(L), data } };
+};
+
+/** 段ごとのもう1つの種類（解くたびに、どちらかが出る） */
+const ALT: Partial<Record<number, (r: Rng) => Made>> = { 4: countKind };
+
 export const TRACE_LEVELS = LEVELS.length;
 
-/** level は 0 から（あとほど難しい） */
-export function makeTrace(level: number, r: Rng): Problem {
-  const m = LEVELS[level](r);
+/** level は 0 から（あとほど難しい）。which：もう1つの種類がある段で、0＝もとの種類、1＝もう1つ（確認用。ふつうは乱数で決める） */
+export function makeTrace(level: number, r: Rng, which?: number): Problem {
+  const alt = ALT[level];
+  const m = alt && (which ?? r.int(0, 1)) === 1 ? alt(r) : LEVELS[level](r);
   const { lines, lineOf } = render(m.prog);
   const table = m.table(run(m.prog, lineOf));
   // 以上と「より大きい」などを取りちがえたときの答え（行の数が同じときだけ、マスごとにくらべる）
@@ -374,8 +470,8 @@ export function makeTrace(level: number, r: Rng): Problem {
       // 入れかえると止まらないなど：出さない
     }
   }
-  return { kind: m.kind, prompt: m.prompt, method: METHOD[m.kind], code: lines, blocks: [table] };
+  return { kind: m.kind, prompt: m.prompt, method: METHOD[m.kind], code: lines, blocks: [table], ...(m.data ? { data: m.data } : {}) };
 }
 
 /** 確認用：種を決めて作る */
-export const makeTraceSeeded = (level: number, seed: number) => makeTrace(level, makeRng(seed));
+export const makeTraceSeeded = (level: number, seed: number, which?: number) => makeTrace(level, makeRng(seed), which);
