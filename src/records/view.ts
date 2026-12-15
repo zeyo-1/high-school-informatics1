@@ -30,8 +30,8 @@ export function bar(done: number, total: number, label: string) {
   return `<span class="r-bar" role="img" aria-label="${esc(label)}"><span style="width:${w}%"></span></span>`;
 }
 
-/** 分野の名前（(3) コンピュータとプログラミング） */
-export const unitName = (cat: RecCatalog, no: number) => `(${no}) ${cat.units.find((u) => u.no === no)?.name ?? ''}`;
+/** 分野の名前（第3章 コンピュータとプログラミング） */
+export const unitName = (cat: RecCatalog, no: number) => `第${no}章 ${cat.units.find((u) => u.no === no)?.name ?? ''}`;
 
 /** 記録のまとめ（自分の記録・教員の一覧で使う） */
 export function summarize(cat: RecCatalog, items: Item[]) {
@@ -371,7 +371,7 @@ export function topicRatesHtml(cat: RecCatalog, S: ReturnType<typeof summarize>)
             rows: [['', `正解 ${s.correct}回 ／ 解いた ${s.tries}回`], ['', `解いた問題 ${s.answered}／${s.total}問`], ...(s.pending ? ([['', `間違えた問題 ${s.pending}問`]] as [string, string][]) : [])],
           };
           return `<div class="tr-row${s.rate === null ? ' none' : ''}" ${tipAttr(tip)}>
-            <span class="tr-name">${esc(t)}</span>
+            <span class="tr-name">${u.sec[t] ? `<span class="tr-sec">第${u.sec[t]}節</span> ` : ''}${esc(t)}</span>
             <span class="tr-bar"><span class="tr-track"><span style="width:${(s.rate ?? 0) * 100}%"></span></span>${ref}</span>
             <span class="tr-fig">${s.rate === null ? '—' : pct(s.rate)}</span>
             <span class="tr-n">${s.tries ? `${s.tries}回` : 'まだ'}</span>

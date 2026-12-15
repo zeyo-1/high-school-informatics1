@@ -1,7 +1,8 @@
 ---
-// しくみを学ぶ「プログラムを1行ずつ動かす」（分野 (3)「プログラミングの基本」）
+// しくみを学ぶ「プログラムを1行ずつ動かす」（第3章「プログラミングの基本」）
 //   開発環境（IDE）のような1画面：左に STEP・お題・ミッション、右にエディタ・コンソール・変数。
 //   動きは src/scripts/codelab.ts、プログラムを読んで動かすしくみは src/scripts/proglang.ts
+import { chapterLabel } from '../../../lib/chapters';
 import Base from '../../../layouts/Base.astro';
 import { getCatalog, href, modeHref, topicHref, patternHref } from '../../../lib/catalog';
 
@@ -17,7 +18,8 @@ const topic = topicsOf(lab.unit).find((t) => t.name === lab.topic)!;
       <ol class="crumb">
         <li><a href={href()}>トップ</a></li>
         <li><a href={modeHref('labs')}>しくみを学ぶ</a></li>
-        <li><a href={topicHref('labs', lab.unit, topic.slug)}>({lab.unit}) {topic.name}</a></li>
+        <li><a href={modeHref('labs', lab.unit)}>{chapterLabel(lab.unit)}</a></li>
+        <li><a href={topicHref('labs', lab.unit, topic.slug)}>{topic.name}</a></li>
       </ol>
     </div>
     <noscript><p class="wrap nojs">この教材を動かすには、JavaScript を有効にしてください。</p></noscript>

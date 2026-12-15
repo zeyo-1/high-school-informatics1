@@ -109,7 +109,7 @@ const full = (path: string) => new URL(path, Astro.site).href;
                   </td>
                   <td>{QUEST_TYPES[q.type]}</td>
                   <td>
-                    ({q.unit}) {q.topic}
+                    第{q.unit}章 {q.topic}
                   </td>
                   <td>約{q.minutes}分</td>
                   <td>{q.chapters.length}章</td>
@@ -159,7 +159,7 @@ const full = (path: string) => new URL(path, Astro.site).href;
           <section class="teach-unit" aria-labelledby={`tu-${u.no}`}>
             <h3 id={`tu-${u.no}`} class="tu-h">
               <a href={modeHref('labs', u.no)}>
-                <span class="no">({u.no})</span> {u.name}
+                <span class="no">第{u.no}章</span> {u.name}
               </a>
             </h3>
             {list.map((lab) => (

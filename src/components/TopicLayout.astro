@@ -6,6 +6,7 @@
 //  - ページの下：前後の細かい分野
 import Base from '../layouts/Base.astro';
 import { getCatalog, href, modeHref, modeOf, topicHref, TOPIC_MODES, type TopicModeKey } from '../lib/catalog';
+import { chapterLabel, sectionLabel, topicIcon, unitIcon } from '../lib/chapters';
 
 interface Props {
   mode: TopicModeKey;
@@ -35,20 +36,28 @@ const pageTitle = {
 }[mode];
 ---
 
-<Base title={`${pageTitle} (${no}) ${unit.name}`} description={description} current={mode}>
+<Base title={`${pageTitle}（${chapterLabel(no)} ${unit.name}）`} description={description} current={mode}>
   <header class="page-head">
     <div class="wrap">
       <ol class="crumb">
         <li><a href={href()}>トップ</a></li>
         <li><a href={modeHref(mode)}>{m.label}</a></li>
-        <li><a href={modeHref(mode, no)}>分野 ({no})</a></li>
+        <li><a href={modeHref(mode, no)}>{chapterLabel(no)}</a></li>
         <li aria-current="page">{topic.name}</li>
       </ol>
       <div class="title-row">
         <span class="mark" aria-hidden="true">{m.mark}</span>
         <div>
-          <p class="field"><span class="no">({no})</span> {unit.name}</p>
-          <h1 class="page-title">{topic.name}</h1>
+          <p class="field">
+            <span class="f-ic" aria-hidden="true" set:html={unitIcon(no)} />
+            <span class="no">{chapterLabel(no)}</span>
+            {unit.name}
+          </p>
+          <h1 class="page-title">
+            <span class="t-ic" aria-hidden="true" set:html={topicIcon(slug)} />
+            <span class="t-sec no">{sectionLabel(topic.sec)}</span>
+            {topic.name}
+          </h1>
         </div>
       </div>
 
@@ -78,19 +87,22 @@ const pageTitle = {
         </nav>
         {
           siblings.length > 1 && (
-            <nav class="pills" aria-label={`分野 (${no}) の細かい分野`}>
+            <nav class="pills" aria-label={`${chapterLabel(no)}の細かい分野`}>
               <span class="pills-h" aria-hidden="true">細かい分野</span>
               {siblings.map((t) =>
                 t.slug === slug ? (
                   <span class="pill on" aria-current="page">
+                    <span class="p-sec no">{sectionLabel(t.sec)}</span>
                     {t.name}
                   </span>
                 ) : topicCount(mode, t) > 0 ? (
                   <a class="pill" href={topicHref(mode, no, t.slug)}>
+                    <span class="p-sec no">{sectionLabel(t.sec)}</span>
                     {t.name}
                   </a>
                 ) : (
                   <span class="pill off" aria-disabled="true">
+                    <span class="p-sec no">{sectionLabel(t.sec)}</span>
                     {t.name}
                     <span class="cnt">準備中</span>
                   </span>
@@ -111,6 +123,7 @@ const pageTitle = {
         prev ? (
           <a href={topicHref(mode, prev.no, prev.slug)} rel="prev">
             <span class="dir">前の細かい分野</span>
+            <span class="pg-sec no">{chapterLabel(prev.no)} {sectionLabel(prev.sec)}</span>
             {prev.name}
           </a>
         ) : (
@@ -121,6 +134,7 @@ const pageTitle = {
         next && (
           <a class="next" href={topicHref(mode, next.no, next.slug)} rel="next">
             <span class="dir">次の細かい分野</span>
+            <span class="pg-sec no">{chapterLabel(next.no)} {sectionLabel(next.sec)}</span>
             {next.name}
           </a>
         )
@@ -132,7 +146,14 @@ const pageTitle = {
 <style>
   .title-row { display: flex; gap: 18px; align-items: flex-start; }
   .title-row .mark { font-size: 20px; margin-top: 4px; }
-  .field { margin: 0 0 2px; font-size: 14px; font-weight: 700; color: var(--accent); }
+  .field { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 0 0 4px; font-size: 14px; font-weight: 700; color: var(--accent); }
+  .f-ic { display: flex; font-size: 20px; }
+  .page-title .t-ic { display: inline-flex; vertical-align: -0.12em; margin-right: 0.3em; color: var(--accent); }
+  .page-title .t-sec { margin-right: 0.4em; font-size: 0.62em; color: var(--accent); vertical-align: 0.15em; letter-spacing: 0.04em; }
+  .p-sec { margin-right: -2px; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .pill.on .p-sec { color: inherit; }
+  .pill.off .p-sec { color: inherit; }
+  .pg-sec { display: block; font-size: 12px; font-weight: 700; color: var(--accent); }
 
   .navs { display: grid; gap: 10px; margin-top: 24px; }
   .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

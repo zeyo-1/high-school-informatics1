@@ -1,4 +1,5 @@
 // 分野・教材・用語・クイズのデータをまとめて読み、まちがいがないか確かめる
+import { hasTopicIcon, hasUnitIcon } from './chapters';
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -141,6 +142,8 @@ export async function getCatalog() {
   for (const u of units) {
     const slugs = u.topics.map((t) => t.slug);
     if (new Set(slugs).size !== slugs.length) problems.push(`units.yaml: 分野 ${u.no} の topics に同じ slug が2つ以上あります`);
+    if (!hasUnitIcon(u.no)) problems.push(`src/lib/chapters.ts: 第${u.no}章のアイコンがありません`);
+    for (const sl of slugs) if (!hasTopicIcon(sl)) problems.push(`src/lib/chapters.ts: 細かい分野「${sl}」（節）のアイコンがありません`);
   }
 
   for (const lab of labs) {
@@ -340,8 +343,9 @@ export async function getCatalog() {
 
   /** 分野の「細かい分野」と、そこに入る用語・クイズ・教材 */
   const topicsOf = (no: number) =>
-    (unitOf(no)?.topics ?? []).map((t) => ({
+    (unitOf(no)?.topics ?? []).map((t, i) => ({
       ...t,
+      sec: i + 1, // 章の中での節の番号（第1節…）
       terms: termsOf(no).filter((x) => x.topic === t.name),
       questions: questionsOf(no).filter((x) => x.topic === t.name),
       labs: labsOf(no).filter((x) => x.topic === t.name),

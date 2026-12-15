@@ -13,7 +13,12 @@ export async function recCatalog() {
   const c = await getCatalog();
   const slugOf = (no: number, topic: string) => c.units.find((u) => u.no === no)?.topics.find((t) => t.name === topic)?.slug ?? '';
   // 細かい分野は、units.yaml の順（クイズの問題があるものだけ）
-  const units = c.units.map((u) => ({ no: u.no, name: u.name, topics: u.topics.map((t) => t.name).filter((t) => c.questionsOf(u.no).some((q) => q.topic === t)) }));
+  const units = c.units.map((u) => ({
+    no: u.no,
+    name: u.name,
+    topics: u.topics.map((t) => t.name).filter((t) => c.questionsOf(u.no).some((q) => q.topic === t)),
+    sec: Object.fromEntries(u.topics.map((t, i) => [t.name, i + 1])) as Record<string, number>, // 細かい分野の名前 → 第何節か
+  }));
   const questions = c.units.flatMap((u) =>
     c.questionsOf(u.no).map((q) => ({ id: q.id, unit: u.no, topic: q.topic, q: q.q, href: topicHref('quiz', u.no, slugOf(u.no, q.topic)) })),
   );

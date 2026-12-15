@@ -30,7 +30,7 @@ const more = [
   mode="quiz"
   no={no}
   slug={slug}
-  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」のクイズ（全${questions.length}問）。1問ずつ答えると、すぐに解説が出ます。`}
+  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」のクイズ（全${questions.length}問）。1問ずつ答えると、すぐに解説が出ます。`}
 >
   <p class="intro">全{questions.length}問です。1問ずつ答え合わせをすると、解説と関係する用語・教材が出ます。結果はどこにも送られません。</p>
   <QuizPlayer questions={questions} labById={labById} termHrefOf={termHrefOf} more={more} />

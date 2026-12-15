@@ -1,5 +1,6 @@
 ---
 // 共通テスト演習：大問を解くページ（例：/exams/play/ranking-program/）
+import { chapterLabel } from '../../../lib/chapters';
 import Base from '../../../layouts/Base.astro';
 import ExamPlayer from '../../../components/ExamPlayer.astro';
 import { getCatalog, topicHref, href, modeHref } from '../../../lib/catalog';
@@ -39,7 +40,7 @@ const more = topic
         {
           topic && unit ? (
             <>
-              <li><a href={modeHref('exams', unit.no)}>分野 ({unit.no})</a></li>
+              <li><a href={modeHref('exams', unit.no)}>{chapterLabel(unit.no)}</a></li>
               <li><a href={back}>{topic.name}</a></li>
             </>
           ) : (
@@ -47,7 +48,7 @@ const more = topic
           )
         }
       </ol>
-      <p class="kind">第{exam.part}問の形 ・ {unit ? `(${unit.no}) ${unit.name}` : '分野をまたぐ'}</p>
+      <p class="kind">第{exam.part}問の形 ・ {unit ? `${chapterLabel(unit.no)} ${unit.name}` : '分野をまたぐ'}</p>
       <h1 class="page-title phrase">{exam.title}</h1>
     </div>
   </header>

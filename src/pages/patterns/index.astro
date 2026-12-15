@@ -44,7 +44,7 @@ const unitName = (no: number) => units.find((u) => u.no === no)?.name ?? '';
                 ))}
               </span>
               <span class="pat-foot">
-                <span class="pat-units">{p.units.map((u) => `(${u}) ${unitName(u)}`).join('・')}</span>
+                <span class="pat-units">{p.units.map((u) => `第${u}章 ${unitName(u)}`).join('・')}</span>
                 <span class="pat-go">{SET_SIZE}問を解く →</span>
               </span>
             </a>

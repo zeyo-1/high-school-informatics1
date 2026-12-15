@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { getCatalog, href, modeHref, MODES, TOPIC_MODES } from '../lib/catalog';
 import { SITE_NAME, SITE_SUB } from '../lib/site';
+import { chapterLabel, unitIcon } from '../lib/chapters';
 
 const { units, hasPage, countText, totalText } = await getCatalog();
 const description =
@@ -39,7 +40,6 @@ const description =
 
   <section class="wrap index-sec" aria-labelledby="index-h">
     <h2 id="index-h" class="sec-h">分野と学び方の一覧</h2>
-    <p class="sec-note">分野は、高校「情報Ⅰ」の学習指導要領の4つの内容です。数字を押すと、その学習ページが開きます。</p>
     <div class="table-wrap">
       <table class="index">
         <thead>
@@ -53,9 +53,13 @@ const description =
             units.map((u) => (
               <tr>
                 <th scope="row">
-                  <span class="f-no no">({u.no})</span>
-                  <span class="f-name">{u.name}</span>
-                  <span class="f-plain phrase">{u.plain}</span>
+                  <span class="f-head">
+                    <span class="f-ic" aria-hidden="true" set:html={unitIcon(u.no)} />
+                    <span>
+                      <span class="f-no no">{chapterLabel(u.no)}</span>
+                      <span class="f-name phrase">{u.name}</span>
+                    </span>
+                  </span>
                 </th>
                 {TOPIC_MODES.map((m) => (
                   <td data-label={m.label}>
@@ -98,7 +102,6 @@ const description =
   .lead { margin: 22px 0 0; max-width: 40em; font-size: 17px; color: var(--ink-2); }
 
   .sec-h { font-size: 20px; }
-  .sec-note { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
 
   .modes-sec { padding-top: 48px; }
   .modes {
@@ -142,9 +145,10 @@ const description =
   .index thead th:not(:first-child) { width: 13%; }
   .index tbody th, .index td { padding: 18px 14px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
   .index tbody th { font-weight: 400; }
-  .f-no { display: inline-block; min-width: 2.4em; font-weight: 700; color: var(--accent); }
-  .f-name { font-weight: 700; }
-  .f-plain { display: block; margin-left: 2.4em; font-size: 13px; color: var(--muted); }
+  .f-head { display: flex; align-items: center; gap: 12px; }
+  .f-ic { display: flex; flex: none; font-size: 28px; color: var(--accent); }
+  .f-no { display: block; font-size: 13px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+  .f-name { display: block; font-weight: 700; }
   .index td a { font-weight: 700; }
   .wait { color: var(--faint); }
 
@@ -184,7 +188,7 @@ const description =
     .index, .index tbody, .index tr, .index th, .index td { display: block; }
     .index tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
     .index tbody th { padding: 0 0 8px; border: 0; }
-    .index td { display: flex; justify-content: space-between; padding: 6px 0 6px 2.4em; border: 0; }
+    .index td { display: flex; justify-content: space-between; padding: 6px 0 6px 40px; border: 0; }
     .index td::before { content: attr(data-label); color: var(--ink-2); }
     .guide-sec { grid-template-columns: 1fr; }
   }

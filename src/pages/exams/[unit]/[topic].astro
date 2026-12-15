@@ -24,7 +24,7 @@ const topic = topicsOf(no).find((t) => t.slug === slug)!;
   mode="exams"
   no={no}
   slug={slug}
-  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」の共通テスト演習。${topic.exams.map((e) => e.title).join('・')}`}
+  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」の共通テスト演習。${topic.exams.map((e) => e.title).join('・')}`}
 >
   <p class="intro phrase">大学入学共通テスト「情報Ⅰ」と同じ形の、オリジナルの大問です。最後まで解いてから、まとめて答え合わせをします。</p>
   <ExamList exams={topic.exams} />

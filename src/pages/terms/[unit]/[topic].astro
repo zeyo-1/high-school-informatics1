@@ -24,7 +24,7 @@ const topic = topicsOf(no).find((t) => t.slug === slug)!;
   mode="terms"
   no={no}
   slug={slug}
-  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」の用語。${topic.terms.slice(0, 6).map((t) => t.term).join('・')}など${topic.terms.length}語。一覧で読むほか、単語カードで覚えられます。`}
+  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」の用語。${topic.terms.slice(0, 6).map((t) => t.term).join('・')}など${topic.terms.length}語。一覧で読むほか、単語カードで覚えられます。`}
 >
   <TermGlossary terms={topic.terms} topics={[topic.name]} labById={labById} />
 </TopicLayout>

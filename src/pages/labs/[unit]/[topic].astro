@@ -28,9 +28,9 @@ const titleOf = (id?: string) => (id ? labById(id)?.title : undefined);
   mode="labs"
   no={no}
   slug={slug}
-  description={`高校「情報Ⅰ」(${no}) ${unit.name}「${topic.name}」を、動かして確かめるデジタル教材。${topic.labs.map((l) => l.title).join('・')}`}
+  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」を、動かして確かめるデジタル教材。${topic.labs.map((l) => l.title).join('・')}`}
 >
-  {all.length > 1 && <p class="intro">番号は、分野 ({no}) の中でのおすすめの順番です。どの教材からでも始められます。</p>}
+  {all.length > 1 && <p class="intro">番号は、第{no}章の中でのおすすめの順番です。どの教材からでも始められます。</p>}
   <div class="list">
     {topic.labs.map((lab) => <LabItem lab={lab} num={all.length > 1 ? numOf(lab.id) : undefined} beforeTitle={titleOf(lab.before)} />)}
   </div>

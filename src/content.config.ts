@@ -14,7 +14,6 @@ const units = defineCollection({
   schema: z.object({
     no: unitNo,
     name: z.string(), // 学習指導要領での名前
-    plain: z.string(), // ふつうの言葉での一言
     // 分野の中の「細かい分野」（並べる順）。name は用語・教材の topic に書く名前、slug は URL に使う名前
     topics: z
       .array(
