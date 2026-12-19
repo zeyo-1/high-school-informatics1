@@ -8,11 +8,11 @@
 //        （何度でも受け取れる。受け取るたびに最初から）。解き終わったあとの「解き直す」も出す
 // 選択肢は毎回シャッフルする（ア・イ…は出した順）。
 // 答えたあとは、正解・不正解を ○・× でも見せる（結果の行と、正解の選択肢・選んだまちがいの選択肢）。
-// 解説の「関連」の用語は、押すとページを移らずに、その用語の説明のカード（<dialog>）を出す。カードの ☆ でお気に入りにできる。
+// 解説の「関連」の用語は、押すとページを移らずに、その用語の説明のカード（TermCard.astro）を出す。
 // 出し方の設定（まちがえた問題だけ・正答率の表示・問題のシャッフル）は、ふつうのクイズと range で出す。
 // 設定と、問題ごとの最後の正誤は、この端末のブラウザ（localStorage）にだけ残し、次に開いたときに引き継ぐ
 import { labHref, type Question, type Lab, type Term } from '../lib/catalog';
-import { richHtml } from '../lib/rich';
+import TermCard from './TermCard.astro';
 import { figHtml } from '../lib/quizfig';
 import { runProgram } from '../scripts/proglang';
 
@@ -27,14 +27,8 @@ interface Props {
   range?: boolean;
 }
 const { questions, labById, termOf, termHrefOf, more, seeds, review = false, range = false } = Astro.props;
-// 解説の「関連」に出す用語のカード（用語の名前は全体で重ならない）
-const termCards: Record<string, { reading: string; en: string; desc: string }> = {};
-for (const q of questions)
-  for (const name of q.terms) {
-    const t = termOf(q.unit, name);
-    if (t) termCards[name] = { reading: t.reading ?? '', en: t.en ?? '', desc: richHtml(t.desc) };
-  }
-const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.9l2.79 5.66 6.25.91-4.52 4.4 1.07 6.22L12 17.16l-5.59 2.93 1.07-6.22-4.52-4.4 6.25-.91z"/></svg>';
+// 解説の「関連」に出す用語のカード（TermCard。用語の名前は全体で重ならない）
+const cardTerms = [...new Map(questions.flatMap((q) => q.terms.map((n) => termOf(q.unit, n))).filter((t) => t !== undefined).map((t) => [t.term, t])).values()];
 const KANA = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ'];
 // 並べかえの問題の、はじめの並び（毎回同じ。はじめから正解の並びにはしない）
 const flat = (a: string[]) => a.map((x) => x.replace(/\s/g, '')).join('\n');
@@ -172,19 +166,9 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     }
   </div>
 
-  <dialog class="tcard" data-tcard aria-labelledby="quiz-tc-word">
-    <div class="tc-box">
-      <div class="tc-head">
-        <p class="tc-word" id="quiz-tc-word" data-tc-word></p>
-        <button type="button" class="fav" data-tc-fav aria-pressed="false" aria-label="お気に入り" set:html={STAR} />
-        <button type="button" class="tc-x" data-tc-close aria-label="閉じる">×</button>
-      </div>
-      <p class="tc-meta" data-tc-meta></p>
-      <p class="tc-desc" data-tc-desc></p>
-    </div>
-  </dialog>
+  <TermCard terms={cardTerms} />
 
-  <script is:inline type="application/json" data-data set:html={JSON.stringify({ kana: KANA, items: data, terms: termCards }).replace(/</g, '\\u003c')} />
+  <script is:inline type="application/json" data-data set:html={JSON.stringify({ kana: KANA, items: data, cards: cardTerms.map((t) => t.term) }).replace(/</g, '\\u003c')} />
 </div>
 
 <script>
@@ -208,10 +192,10 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   };
   const root = document.querySelector<HTMLElement>('[data-quiz]');
   if (root) {
-    const { kana, items, terms } = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}') as {
+    const { kana, items, cards } = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}') as {
       kana: string[];
       items: Item[];
-      terms: Record<string, { reading: string; en: string; desc: string }>;
+      cards: string[]; // 用語のカードがある用語（TermCard）
     };
     // 正解・不正解の印
     const MARK_OK = '<svg class="vmark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/></svg>';
@@ -521,7 +505,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       emitLearn({ type: 'quiz-answer', id: it.id, ok, answer });
       $('[data-explain]').textContent = it.explain;
       const rel = [
-        ...it.terms.map((t) => `<a href="${t.href}"${terms[t.term] ? ` data-term="${esc(t.term)}"` : ''}>用語「${esc(t.term)}」</a>`),
+        ...it.terms.map((t) => `<a href="${t.href}"${cards.includes(t.term) ? ` data-term="${esc(t.term)}"` : ''}>用語「${esc(t.term)}」</a>`),
         ...(it.lab ? [`<a href="${it.lab.href}">しくみを学ぶ「${esc(it.lab.title)}」</a>`] : []),
       ];
       $('[data-rel]').innerHTML = rel.length ? `関連：${rel.join('　')}` : '';
@@ -532,55 +516,6 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       // 解説が長いと「次の問題へ」が画面の外に出るので、フォーカスを移すときに画面を動かさない
       nextBtn.focus({ preventScroll: true });
     });
-    // ---- 用語のカード（関連の用語を押すと出す。ページは移らない） ----
-    const tcard = $<HTMLDialogElement>('[data-tcard]');
-    const tcFav = $<HTMLButtonElement>('[data-tc-fav]');
-    const FAV_KEY = 'sawatte.fav.v1'; // 用語のお気に入り（TermGlossary と同じ）
-    const readFavs = (): string[] => {
-      try {
-        const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
-        return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-      } catch {
-        return [];
-      }
-    };
-    let tcTerm = '';
-    function openTerm(name: string) {
-      const t = terms[name];
-      if (!t) return;
-      tcTerm = name;
-      $('[data-tc-word]').textContent = name;
-      const meta = $('[data-tc-meta]');
-      meta.innerHTML = [t.reading, t.en && `<span lang="en">${esc(t.en)}</span>`].filter(Boolean).map((x) => (x.startsWith('<') ? x : esc(x))).join('　');
-      meta.hidden = !meta.innerHTML;
-      $('[data-tc-desc]').innerHTML = t.desc;
-      tcFav.setAttribute('aria-pressed', String(readFavs().includes(name)));
-      tcard.showModal();
-    }
-    $('[data-rel]').addEventListener('click', (e) => {
-      const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-term]');
-      // Ctrl・⌘ を押しながら・中ボタンのときは、ふつうのリンクとして開く
-      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
-      e.preventDefault();
-      openTerm(a.dataset.term!);
-    });
-    $('[data-tc-close]').addEventListener('click', () => tcard.close());
-    tcard.addEventListener('click', (e) => {
-      if (e.target === tcard) tcard.close(); // カードの外（うしろの暗いところ）を押したら閉じる
-    });
-    tcFav.addEventListener('click', () => {
-      const favs = new Set(readFavs());
-      const on = !favs.has(tcTerm);
-      if (on) favs.add(tcTerm);
-      else favs.delete(tcTerm);
-      try {
-        localStorage.setItem(FAV_KEY, JSON.stringify([...favs]));
-      } catch {}
-      tcFav.setAttribute('aria-pressed', String(on));
-      // 同じページの用語の一覧にも知らせる
-      document.dispatchEvent(new CustomEvent('sawatte:fav', { detail: { term: tcTerm, on } }));
-    });
-
     // 選択肢を選んだまま Enter で「答え」
     choicesBox.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing || checkBtn.hidden || checkBtn.disabled) return;
@@ -761,30 +696,6 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 
-  /* 用語のカード */
-  .tcard {
-    width: min(520px, calc(100% - 32px));
-    padding: 0;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r);
-    background: var(--bg);
-    color: var(--ink);
-    --star: #f6b40e;
-    --star-line: #b37700;
-  }
-  .tcard::backdrop { background: rgb(15 23 42 / 0.45); }
-  .tc-box { padding: 16px 18px 20px; }
-  .tc-head { display: flex; align-items: flex-start; gap: 2px; }
-  .tc-word { flex: 1; min-width: 0; margin: 4px 0 0; font-size: 21px; font-weight: 700; line-height: 1.4; }
-  .tc-meta { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
-  .tc-meta[hidden] { display: none; }
-  .tc-desc { margin: 12px 0 0; line-height: 1.8; }
-  .tc-x { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--ink-2); font-size: 26px; line-height: 1; cursor: pointer; border-radius: var(--r); }
-  .tc-x:hover { background: var(--accent-tint); color: var(--accent); }
-  .fav { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; }
-  .fav :global(svg) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
-  .fav[aria-pressed='true'] :global(svg) { fill: var(--star); stroke: var(--star-line); }
-  .fav:hover { background: var(--bg-alt); color: var(--star-line); }
 
   .end:focus { outline: none; }
   .score { margin: 0; font-size: 18px; font-weight: 700; }

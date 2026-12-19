@@ -10,7 +10,7 @@ export async function getStaticPaths() {
   return exams.map((e) => ({ params: { id: e.id } }));
 }
 
-const { exams, topicsOf, termHrefOf, units } = await getCatalog();
+const { exams, topicsOf, termOf, termHrefOf, units } = await getCatalog();
 const exam = exams.find((e) => e.id === Astro.params.id)!;
 // 分野をまたぐ大問（第1問の形など）は、分野と細かい分野がない
 const topic = exam.unit === undefined ? null : topicsOf(exam.unit).find((t) => t.name === exam.topic)!;
@@ -21,6 +21,15 @@ const back = unit ? modeHref('exams', unit.no) : modeHref('exams') + '#mixed';
 const termLinks = Object.fromEntries(
   exam.sections.flatMap((s) => s.blanks.flatMap((b) => b.terms.map((t) => [t, termHrefOf((exam.unit ?? b.unit)!, t)]))),
 );
+// 解説の用語を押したときに出すカード（TermCard）
+const cardTerms = [
+  ...new Map(
+    exam.sections
+      .flatMap((s) => s.blanks.flatMap((b) => b.terms.map((t) => termOf((exam.unit ?? b.unit)!, t))))
+      .filter((t) => t !== undefined)
+      .map((t) => [t.term, t]),
+  ).values(),
+];
 const more = topic
   ? [
       ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', exam.unit!, topic.slug) }] : []),
@@ -48,7 +57,7 @@ const more = topic
     </div>
   </header>
   <div class="wrap">
-    <ExamPlayer exam={exam} termLinks={termLinks} back={back} more={more} />
+    <ExamPlayer exam={exam} termLinks={termLinks} cardTerms={cardTerms} back={back} more={more} />
   </div>
 </Base>
 

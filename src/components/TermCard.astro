@@ -1,0 +1,110 @@
+---
+// 用語のカード（クイズ・共通テスト演習の解説の「関連」の用語を押すと出す <dialog>）
+//   使い方：<TermCard terms={…} /> を、用語のリンクを出す部品の中に置く。
+//   その部品の中の a[data-term="用語の名前"] を押すと、ページを移らずにカードを出す
+//   （Ctrl・⌘・Shift を押しながら・中ボタンのときは、ふつうのリンクとして開く）。
+//   カードの ☆ でお気に入り（sawatte.fav.v1。TermGlossary と同じ）。押したら sawatte:fav イベントで同じページの用語の一覧に知らせる
+import type { Term } from '../lib/catalog';
+import { richHtml } from '../lib/rich';
+
+interface Props {
+  terms: Term[];
+}
+const { terms } = Astro.props;
+const cards: Record<string, { reading: string; en: string; desc: string }> = {};
+for (const t of terms) cards[t.term] = { reading: t.reading ?? '', en: t.en ?? '', desc: richHtml(t.desc) };
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.9l2.79 5.66 6.25.91-4.52 4.4 1.07 6.22L12 17.16l-5.59 2.93 1.07-6.22-4.52-4.4 6.25-.91z"/></svg>';
+---
+
+<dialog class="tcard" data-tcard aria-label="用語">
+  <div class="tc-box">
+    <div class="tc-head">
+      <p class="tc-word" data-tc-word></p>
+      <button type="button" class="fav" data-tc-fav aria-pressed="false" aria-label="お気に入り" set:html={STAR} />
+      <button type="button" class="tc-x" data-tc-close aria-label="閉じる">×</button>
+    </div>
+    <p class="tc-meta" data-tc-meta></p>
+    <p class="tc-desc" data-tc-desc></p>
+  </div>
+  <script is:inline type="application/json" data-tc-data set:html={JSON.stringify(cards).replace(/</g, '\\u003c')} />
+</dialog>
+
+<script>
+  const FAV_KEY = 'sawatte.fav.v1';
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const readFavs = (): string[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  for (const dlg of document.querySelectorAll<HTMLDialogElement>('dialog[data-tcard]')) {
+    const scope = dlg.parentElement!;
+    const cards = JSON.parse(dlg.querySelector('[data-tc-data]')!.textContent || '{}') as Record<string, { reading: string; en: string; desc: string }>;
+    const $ = (s: string) => dlg.querySelector<HTMLElement>(s)!;
+    const fav = $('[data-tc-fav]');
+    let cur = '';
+    function open(name: string) {
+      const t = cards[name];
+      if (!t) return false;
+      cur = name;
+      $('[data-tc-word]').textContent = name;
+      dlg.setAttribute('aria-label', name);
+      const meta = $('[data-tc-meta]');
+      meta.innerHTML = [t.reading && esc(t.reading), t.en && `<span lang="en">${esc(t.en)}</span>`].filter(Boolean).join('　');
+      meta.hidden = !meta.innerHTML;
+      $('[data-tc-desc]').innerHTML = t.desc;
+      fav.setAttribute('aria-pressed', String(readFavs().includes(name)));
+      dlg.showModal();
+      return true;
+    }
+    scope.addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-term]');
+      if (!a || !scope.contains(a) || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      if (open(a.dataset.term!)) e.preventDefault();
+    });
+    $('[data-tc-close]').addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close(); // カードの外（うしろの暗いところ）を押したら閉じる
+    });
+    fav.addEventListener('click', () => {
+      const favs = new Set(readFavs());
+      const on = !favs.has(cur);
+      if (on) favs.add(cur);
+      else favs.delete(cur);
+      try {
+        localStorage.setItem(FAV_KEY, JSON.stringify([...favs]));
+      } catch {}
+      fav.setAttribute('aria-pressed', String(on));
+      document.dispatchEvent(new CustomEvent('sawatte:fav', { detail: { term: cur, on } }));
+    });
+  }
+</script>
+
+<style>
+  .tcard {
+    width: min(520px, calc(100% - 32px));
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--ink);
+    --star: #f6b40e;
+    --star-line: #b37700;
+  }
+  .tcard::backdrop { background: rgb(15 23 42 / 0.45); }
+  .tc-box { padding: 16px 18px 20px; }
+  .tc-head { display: flex; align-items: flex-start; gap: 2px; }
+  .tc-word { flex: 1; min-width: 0; margin: 4px 0 0; font-size: 21px; font-weight: 700; line-height: 1.4; }
+  .tc-meta { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+  .tc-meta[hidden] { display: none; }
+  .tc-desc { margin: 12px 0 0; line-height: 1.8; }
+  .tc-x { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--ink-2); font-size: 26px; line-height: 1; cursor: pointer; border-radius: var(--r); }
+  .tc-x:hover { background: var(--accent-tint); color: var(--accent); }
+  .fav { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; }
+  .fav :global(svg) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .fav[aria-pressed='true'] :global(svg) { fill: var(--star); stroke: var(--star-line); }
+  .fav:hover { background: var(--bg-alt); color: var(--star-line); }
+</style>

@@ -3,7 +3,10 @@
 //   解きはじめる → 問1・問2…の空欄（ア・イ…）を解答群から選ぶ → 最後にまとめて答え合わせ
 //   時間は打ち切らない。目安の時間と、かかった時間を出す
 //   答え合わせのとき、学習の出来事（exam-end）を出す（公開版では聞く人がいない）
-import { type Exam, blankId, patternHref } from '../lib/catalog';
+//   選択肢は縦に1列。答え合わせのあとは、正解の選択肢に ○、選んだまちがいに × を出し（線の太さは同じ）、
+//   解説の用語は、押すとページを移らずに説明のカード（TermCard）を出す
+import { type Exam, type Term, blankId, patternHref } from '../lib/catalog';
+import TermCard from './TermCard.astro';
 import { patternOf } from '../lib/patterns';
 import { figHtml } from '../lib/quizfig';
 import { highlight } from '../scripts/proglang';
@@ -11,10 +14,11 @@ import { highlight } from '../scripts/proglang';
 interface Props {
   exam: Exam;
   termLinks: Record<string, string>;
+  cardTerms: Term[];
   back: string;
   more: { label: string; href: string }[];
 }
-const { exam, termLinks, back, more } = Astro.props;
+const { exam, termLinks, cardTerms, back, more } = Astro.props;
 
 const NUMS = '⓪①②③④⑤⑥⑦';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -35,7 +39,7 @@ const data = {
       answer: b.answer,
       explain: b.explain,
       code: b.codeChoices,
-      terms: b.terms.map((t) => ({ t, href: termLinks[t] })),
+      terms: b.terms.map((t) => ({ t, href: termLinks[t], card: cardTerms.some((x) => x.term === t) })),
       pattern: b.pattern ? { name: patternOf(b.pattern)!.name, href: patternHref(b.pattern) } : null,
     })),
   ),
@@ -58,30 +62,30 @@ const data = {
   </section>
 
   <section class="result" data-result hidden aria-labelledby="result-h" tabindex="-1">
-    <h2 id="result-h" class="result-h">答え合わせ</h2>
-    <p class="score"><b data-score>0</b><span class="of">／{total}こ 正解</span></p>
-    <p class="time" data-time></p>
-    <ol class="marks" data-marks></ol>
-    <div class="pats" data-pats hidden></div>
-    <p class="result-note">空欄ごとの正解と解説は、問題の中に出ています。まちがえた空欄は、なぜその答えを選びたくなったのかも考えてみましょう。</p>
+    <div class="r-head">
+      <h2 id="result-h" class="result-h">答え合わせ</h2>
+      <p class="score"><b data-score>0</b><span class="of">／{total}</span><span class="of-t">正解</span></p>
+      <p class="time" data-time></p>
+    </div>
+    <ol class="marks" data-marks aria-label="空欄ごとの結果（押すとその空欄へ）"></ol>
+    <div class="next">
+      <h3 class="next-h">復習する</h3>
+      <ul class="next-list" data-next-list>
+        {
+          more.map((m) => (
+            <li>
+              <a href={m.href}>
+                <span class="nx-t">{m.label}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
     <div class="result-actions">
       <button type="button" class="btn" data-retry>もう一度解く</button>
       <a class="btn" href={back}>大問の一覧へ</a>
     </div>
-    {
-      more.length > 0 && (
-        <div class="more">
-          <p class="more-h">考え方を確かめる</p>
-          <ul>
-            {more.map((m) => (
-              <li>
-                <a href={m.href}>{m.label}</a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )
-    }
   </section>
 
   <div class="paper" data-paper>
@@ -129,6 +133,7 @@ const data = {
                 <legend>
                   <span class="bx">{b.mark}</span>
                   <span class="legend-t">の解答群</span>
+                  <span class="lg-mark" data-lg-mark />
                 </legend>
                 <div class="opts">
                   {b.choices.map((c, k) => (
@@ -147,6 +152,8 @@ const data = {
       ))
     }
   </div>
+
+  <TermCard terms={cardTerms} />
 
   <div class="bar" data-bar hidden>
     <div class="bar-in">
@@ -174,11 +181,15 @@ const data = {
     answer: string;
     explain: string;
     code: boolean;
-    terms: { t: string; href?: string }[];
+    terms: { t: string; href?: string; card: boolean }[];
+    pattern: { name: string; href: string } | null;
   };
   type Data = { id: string; minutes: number; sections: { code: string[] | null }[]; blanks: Blank[] };
   const NUMS = '⓪①②③④⑤⑥⑦';
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  // 正解・不正解の印（○ と × は同じ線の太さ）
+  const MARK_OK = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/></svg>';
+  const MARK_NG = '<svg class="mk" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-exam-root]')) {
     const D: Data = JSON.parse(root.querySelector('[data-exam-data]')!.textContent!);
@@ -254,6 +265,8 @@ const data = {
       });
       root.querySelectorAll<HTMLElement>('[data-blank]').forEach((f) => f.classList.remove('ok', 'ng'));
       root.querySelectorAll<HTMLElement>('.opt').forEach((o) => o.classList.remove('correct', 'wrong'));
+      root.querySelectorAll<HTMLElement>('.omark').forEach((m) => m.remove());
+      root.querySelectorAll<HTMLElement>('[data-lg-mark]').forEach((m) => (m.innerHTML = ''));
       root.querySelectorAll<HTMLElement>('[data-res]').forEach((r) => {
         r.hidden = true;
         r.innerHTML = '';
@@ -296,19 +309,25 @@ const data = {
         f.querySelectorAll<HTMLInputElement>('input').forEach((x) => {
           x.disabled = true;
           const opt = x.closest('.opt')!;
-          opt.classList.toggle('correct', x.value === b.answer);
-          opt.classList.toggle('wrong', x.checked && x.value !== b.answer);
+          const right = x.value === b.answer;
+          const wrong = x.checked && !right;
+          opt.classList.toggle('correct', right);
+          opt.classList.toggle('wrong', wrong);
+          // 正解の選択肢に ○、選んだまちがいに ×（読み上げ用の言葉もつける）
+          if (right || wrong)
+            opt.insertAdjacentHTML(
+              'beforeend',
+              `<span class="omark ${right ? 'ok' : 'ng'}">${right ? MARK_OK : MARK_NG}<span class="sr-only">${right ? '正解' : 'あなたの答え（不正解）'}</span></span>`,
+            );
         });
-        const k = b.choices.indexOf(b.answer);
-        const mine = a.answer ? `${NUMS[b.choices.indexOf(a.answer)]} ${esc(a.answer)}` : '選んでいません';
-        const terms = b.terms.filter((t) => t.href).map((t) => `<a href="${t.href}">${esc(t.t)}</a>`);
+        f.querySelector<HTMLElement>('[data-lg-mark]')!.innerHTML = `${a.ok ? MARK_OK : MARK_NG}<span>${a.ok ? '正解' : a.answer ? '不正解' : '選んでいません'}</span>`;
+        const terms = b.terms
+          .filter((t) => t.href)
+          .map((t) => `<a href="${t.href}"${t.card ? ` data-term="${esc(t.t)}"` : ''}>用語「${esc(t.t)}」</a>`);
         const res = f.querySelector<HTMLElement>('[data-res]')!;
         res.innerHTML = `
-          <p class="verdict">${a.ok ? '正解' : '不正解'}</p>
-          ${a.ok ? '' : `<p class="line"><span class="k">あなたの答え</span>${mine}</p>`}
-          <p class="line"><span class="k">正解</span>${NUMS[k]} ${esc(b.answer)}</p>
           <p class="explain">${esc(b.explain)}</p>
-          ${terms.length ? `<p class="terms">用語：${terms.join('、')}</p>` : ''}
+          ${terms.length ? `<p class="rel">関連：${terms.join('')}</p>` : ''}
           ${!a.ok && b.pattern ? `<p class="to-pat"><a href="${b.pattern.href}">パターン「${esc(b.pattern.name)}」を練習する →</a></p>` : ''}`;
         res.hidden = false;
       });
@@ -316,10 +335,12 @@ const data = {
       const score = answers.filter((a) => a.ok).length;
       $('[data-score]').textContent = String(score);
       const over = sec - D.minutes * 60;
-      $('[data-time]').textContent =
-        `かかった時間 ${fmt(sec)}（目安 ${D.minutes}:00）` + (over > 0 ? `　目安より ${fmt(over)} 長くかかりました` : '　目安の時間内です');
+      $('[data-time]').innerHTML = `かかった時間 <b>${fmt(sec)}</b>（目安 ${D.minutes}:00）` + (over > 0 ? `<span class="over">目安より ${fmt(over)} 長い</span>` : '');
       $('[data-marks]').innerHTML = D.blanks
-        .map((b, i) => `<li class="${answers[i].ok ? 'ok' : 'ng'}"><a href="#" data-jump="${esc(b.id)}"><span class="bx">${b.mark}</span><span class="sym">${answers[i].ok ? '○' : '×'}</span></a></li>`)
+        .map(
+          (b, i) =>
+            `<li class="${answers[i].ok ? 'ok' : 'ng'}"><a href="#" data-jump="${esc(b.id)}"><span class="bx">${b.mark}</span>${answers[i].ok ? MARK_OK : MARK_NG}<span class="sr-only">${answers[i].ok ? '正解' : '不正解'}</span></a></li>`,
+        )
         .join('');
       // まちがえた空欄に関係するパターン（次に何をするか）
       const pats = new Map<string, { name: string; href: string; marks: string[] }>();
@@ -329,11 +350,15 @@ const data = {
         x.marks.push(b.mark);
         pats.set(b.pattern.href, x);
       });
-      const patsEl = $('[data-pats]');
-      patsEl.innerHTML = [...pats.values()]
-        .map((x) => `<a class="pat-go" href="${x.href}"><span class="pat-k">${x.marks.map((m) => `<span class="bx">${m}</span>`).join('')} をまちがえたら</span><span class="pat-n">パターン「${esc(x.name)}」を練習する →</span></a>`)
-        .join('');
-      patsEl.hidden = pats.size === 0;
+      // 「復習する」の先頭に、まちがえた空欄のパターンを足す（クイズ・用語へのリンクはその下）
+      const list = $('[data-next-list]');
+      list.querySelectorAll('[data-pat]').forEach((x) => x.remove());
+      list.insertAdjacentHTML(
+        'afterbegin',
+        [...pats.values()]
+          .map((x) => `<li data-pat><a href="${x.href}"><span class="nx-t">パターン「${esc(x.name)}」を練習する<span class="nx-m">${x.marks.map((m) => `<span class="bx ng">${m}</span>`).join('')}</span></span></a></li>`)
+          .join(''),
+      );
       result.hidden = false;
       result.focus();
       result.scrollIntoView({ block: 'start' });
@@ -455,30 +480,41 @@ const data = {
   .qfig :global(.fig-table thead th) { background: var(--bg-alt); font-weight: 700; }
   .qfig :global(.fig-table td.n) { text-align: right; }
 
-  /* 解答群 */
+  /* 解答群（選択肢は縦に1列） */
   .blank { margin: 16px 0 0; padding: 12px 14px 14px; border: 1px solid var(--line-strong); border-radius: var(--r); }
   .blank legend { display: flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 14px; font-weight: 700; }
   .legend-t { color: var(--muted); }
-  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: 6px 10px; }
-  .opt { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; line-height: 1.5; }
+  .opts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .opt { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); cursor: pointer; line-height: 1.5; }
+  .opt:hover { border-color: var(--line-strong); }
   .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
   .opt:has(input:disabled) { cursor: default; }
   .opt input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
   .num { flex: none; font-weight: 700; color: var(--muted); }
+  .opt-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .opt-code { padding: 1px 6px; border-radius: 4px; background: #0f1a2a; color: #f2f5fa; font-size: 14px; }
-  .opt.correct { border-color: var(--ok); background: var(--ok-tint); }
-  .opt.wrong { border-color: var(--ng); background: var(--ng-tint); }
+  .opt:has(.opt-code) .omark { margin-left: auto; }
+
+  /* 答え合わせのあと */
+  .exam :global(.mk) { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+  .exam.graded .opt { border-color: var(--line); background: var(--bg); }
+  .exam.graded .opt.correct { border-color: var(--ok); background: var(--ok-tint); }
+  .exam.graded .opt.wrong { border-color: var(--ng); background: var(--ng-tint); }
+  .opt :global(.omark) { flex: none; display: inline-flex; margin-left: auto; }
+  .opt :global(.omark.ok) { color: var(--ok); }
+  .opt :global(.omark.ng) { color: var(--ng); }
   .blank.ok { border-color: var(--ok); }
   .blank.ng { border-color: var(--ng); }
-  .res { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+  .lg-mark { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; }
+  .lg-mark:empty { display: none; }
+  .blank.ok .lg-mark { color: var(--ok); }
+  .blank.ng .lg-mark { color: var(--ng); }
+  .lg-mark :global(.mk) { width: 18px; height: 18px; }
+  .res { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--bg-alt); }
   .res[hidden] { display: none; }
-  .res :global(.verdict) { margin: 0 0 4px; font-weight: 700; }
-  .blank.ok .res :global(.verdict) { color: var(--ok); }
-  .blank.ng .res :global(.verdict) { color: var(--ng); }
-  .res :global(.line) { margin: 0; font-size: 15px; }
-  .res :global(.line .k) { display: inline-block; min-width: 7em; color: var(--muted); font-size: 13px; }
-  .res :global(.explain) { margin: 8px 0 0; }
-  .res :global(.terms) { margin: 6px 0 0; font-size: 14px; }
+  .res :global(.explain) { margin: 0; line-height: 1.8; }
+  .res :global(.rel) { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  .res :global(.rel a) { color: var(--accent); }
 
   /* 下の帯 */
   .bar { position: sticky; bottom: 0; z-index: 5; margin-top: 32px; border-top: 2px solid var(--ink); background: var(--bg); }
@@ -491,33 +527,43 @@ const data = {
   .confirm p { margin: 0; flex-basis: 100%; font-weight: 700; color: var(--ng); }
 
   /* 答え合わせの結果 */
-  .result { max-width: 46em; margin: 0 0 8px; padding: 20px 22px; border: 2px solid var(--ink); border-radius: var(--r); }
+  .result { max-width: 52em; margin: 0 0 28px; padding: 20px 22px 22px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--bg); }
   .result:focus { outline: none; }
-  .result-h { margin: 0; font-size: 20px; }
-  .score { margin: 8px 0 0; }
-  .score b { font-size: 40px; line-height: 1; }
-  .of { margin-left: 4px; color: var(--muted); }
-  .time { margin: 4px 0 0; }
-  .marks { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
-  .marks :global(a) { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); color: inherit; text-decoration: none; }
-  .marks :global(li.ok .sym) { color: var(--ok); font-weight: 700; }
-  .marks :global(li.ng .sym) { color: var(--ng); font-weight: 700; }
-  .result-note { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
-  .result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .pats { display: grid; gap: 8px; margin: 14px 0 0; }
-  .pats :global(.pat-go) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 12px 16px; border: 2px solid var(--accent); border-radius: var(--r); background: var(--accent-tint); color: var(--ink); text-decoration: none; }
-  .pats :global(.pat-go:hover) { background: #dce8f3; }
-  .pats :global(.pat-k) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 14px; color: var(--ink-2); }
-  .pats :global(.pat-n) { font-weight: 700; color: var(--accent); }
+  .r-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; }
+  .result-h { flex-basis: 100%; margin: 0; font-size: 15px; color: var(--muted); }
+  .score { margin: 0; font-variant-numeric: tabular-nums; }
+  .score b { font-size: 44px; line-height: 1.1; }
+  .of { margin-left: 2px; font-size: 20px; font-weight: 700; color: var(--ink-2); }
+  .of-t { margin-left: 6px; font-weight: 700; color: var(--ink-2); }
+  .time { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .time :global(.over) { margin-left: 8px; color: var(--ng); font-weight: 700; }
+  .marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; margin: 16px 0 0; padding: 0; list-style: none; }
+  .marks :global(a) { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 4px; border: 1px solid; border-radius: var(--r-sm); color: inherit; text-decoration: none; }
+  .marks :global(.bx) { margin: 0; }
+  .marks :global(li.ok a) { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
+  .marks :global(li.ng a) { border-color: var(--ng); background: var(--ng-tint); color: var(--ng); }
+  .marks :global(a:hover) { filter: brightness(0.97); }
+  .next { margin-top: 20px; }
+  .next-h { margin: 0 0 6px; font-size: 15px; color: var(--muted); }
+  .next-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .next-list :global(li) { border-bottom: 1px solid var(--line); }
+  .next-list :global(a) { display: flex; align-items: center; gap: 8px 12px; min-height: 48px; padding: 8px 4px; color: var(--ink); text-decoration: none; }
+  .next-list :global(a::after) { content: '→'; margin-left: auto; color: var(--accent); font-weight: 700; }
+  .next-list :global(a:hover) { background: var(--accent-tint); }
+  .next-list :global(.nx-t) { font-weight: 700; color: var(--accent); }
+  .next-list :global(.nx-m) { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: 1px; white-space: nowrap; }
+  .next-list :global(.nx-m .bx) { margin: 0; font-size: 13px; min-width: 1.9em; }
+  .result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
   .exam :global(.to-pat) { margin: 8px 0 0; font-size: 14px; font-weight: 700; }
-  .more { margin-top: 16px; }
-  .more-h { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
-  .more ul { margin: 0; padding-left: 1.2em; }
 
   @media (max-width: 640px) {
     .lead { padding: 14px; }
     .lines { font-size: 14px; }
     .bar-in { gap: 4px 14px; }
     .bar [data-grade] { width: 100%; margin-left: 0; }
+    .result { padding: 16px 14px 18px; }
+    .score b { font-size: 38px; }
+    .marks { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
+    .opt { padding: 9px 10px; }
   }
 </style>
