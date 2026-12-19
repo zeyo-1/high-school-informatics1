@@ -2,42 +2,57 @@
 // 用語集。「一覧で読む」と「カードで覚える」を切りかえられる
 //  - 一覧で読む：用語・説明をそれぞれ隠せる。隠したものは1つずつ押して確かめられる
 //  - カードで覚える：はじめは説明を見せて用語を答える。1つのボタンで「答えを見る」→「次へ」
+//    答えを見ているときの「前へ」は、そのカードの問題に戻る
+// 説明の **…** は太字（大事なところ）。
+// range：任意の範囲のページ用。全部の用語を出しておき、sawatte:range イベント（detail.topics に
+//        細かい分野の名前）を受けたら、その細かい分野だけを見せる
+// お気に入り：用語ごとの ☆ を押すと登録・解除。「お気に入りだけ」で、一覧もカードも登録した用語だけにする。
+//            登録した用語と「お気に入りだけ」は、この端末のブラウザ（localStorage）にだけ残す
 // （JavaScript が動かないときは、一覧だけが出る）
 import { labHref, termId, type Term, type Lab } from '../lib/catalog';
+import { richHtml } from '../lib/rich';
 
 interface Props {
   terms: Term[];
   topics: string[]; // 並べる順の細かい分野。2つ以上なら見出しをつける
   labById: (id: string) => Lab | undefined;
+  /** 見出しに出す名前（省くと細かい分野の名前） */
+  headOf?: (topic: string) => string;
+  range?: boolean;
 }
-const { terms, topics, labById } = Astro.props;
+const { terms, topics, labById, headOf = (t: string) => t, range = false } = Astro.props;
 const groups = topics.map((t) => ({ topic: t, items: terms.filter((x) => x.topic === t) })).filter((g) => g.items.length);
 const showGroupHeads = groups.length > 1;
-const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading: t.reading ?? '', en: t.en ?? '', desc: t.desc }));
+const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading: t.reading ?? '', en: t.en ?? '', desc: t.desc, topic: t.topic }));
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.9l2.79 5.66 6.25.91-4.52 4.4 1.07 6.22L12 17.16l-5.59 2.93 1.07-6.22-4.52-4.4 6.25-.91z"/></svg>';
 ---
 
-<div class="glossary" data-glossary>
+<div class="glossary" data-glossary data-range={range ? '' : undefined}>
   <div class="tools" data-tools hidden>
     <div class="seg" role="group" aria-label="表示のしかた">
       <button type="button" class="seg-btn" data-view="list" aria-pressed="true">一覧で読む</button>
       <button type="button" class="seg-btn" data-view="cards" aria-pressed="false">カードで覚える</button>
     </div>
-    <div class="show" role="group" aria-label="一覧に表示するもの" data-show>
-      <label class="sw"><input type="checkbox" checked data-show-term /><span>用語を表示</span></label>
-      <label class="sw"><input type="checkbox" checked data-show-desc /><span>説明を表示</span></label>
+    <div class="show">
+      <label class="sw"><input type="checkbox" data-fav-only /><span class="star-s" set:html={STAR} /><span>お気に入りだけ<span class="fav-n">（<span data-fav-n>0</span>）</span></span></label>
+      <span class="show-list" role="group" aria-label="一覧に表示するもの" data-show>
+        <label class="sw"><input type="checkbox" checked data-show-term /><span>用語を表示</span></label>
+        <label class="sw"><input type="checkbox" checked data-show-desc /><span>説明を表示</span></label>
+      </span>
     </div>
   </div>
-  <p class="show-note" data-show-note hidden>隠したところを押すと、1つずつ確かめられます。</p>
+  <p class="empty" data-empty hidden>お気に入りの用語は、まだありません。</p>
 
   <div class="list" data-list>
     {
       groups.map((g) => (
-        <section class="group" aria-label={g.topic}>
-          {showGroupHeads && <h2>{g.topic}</h2>}
+        <section class="group" aria-label={headOf(g.topic)} data-topic={g.topic}>
+          {showGroupHeads && <h2>{headOf(g.topic)}</h2>}
           <dl class="terms">
             {g.items.map((t) => (
-              <div class="term" id={termId(t.term)}>
+              <div class="term" id={termId(t.term)} data-term={t.term}>
                 <dt>
+                  <button type="button" class="fav" data-fav aria-pressed="false" aria-label="お気に入り" hidden set:html={STAR} />
                   <span class="cv" data-cv="term">
                     <span class="cv-text">
                       <span class="word">{t.term}</span>
@@ -55,7 +70,7 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
                 </dt>
                 <dd>
                   <span class="cv" data-cv="desc">
-                    <span class="cv-text desc">{t.desc}</span>
+                    <span class="cv-text desc" set:html={richHtml(t.desc)} />
                     <button type="button" class="cv-btn" hidden>
                       説明を表示
                     </button>
@@ -82,39 +97,54 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
 
   <section class="cards" data-cards hidden aria-label="単語カード">
     <div class="card-top">
-      <p class="pos"><span data-pos>1</span> / {cards.length}</p>
+      <p class="pos"><span data-pos>1</span> / <span data-count>{cards.length}</span></p>
       <div class="opts">
         <label><input type="checkbox" data-shuffle /> 順番をシャッフル</label>
         <label><input type="checkbox" data-term-first /> 用語から見る</label>
       </div>
     </div>
-    <button type="button" class="card" data-card>
-      <span class="side" data-side>問題</span>
-      <span class="ask" data-ask></span>
-      <span class="face" data-face></span>
-    </button>
+    <div class="card-wrap">
+      <button type="button" class="card" data-card>
+        <span class="side" data-side>問題</span>
+        <span class="ask" data-ask></span>
+        <span class="face" data-face></span>
+      </button>
+      <button type="button" class="fav card-fav" data-card-fav aria-pressed="false" aria-label="お気に入り" set:html={STAR} />
+    </div>
     <p class="sr-only" aria-live="polite" data-live></p>
     <div class="controls">
       <button type="button" class="btn sub" data-prev>前へ</button>
       <button type="button" class="btn main" data-main>答えを見る</button>
     </div>
-    <p class="hint">カードかボタンを押すと答えが出て、もう一度押すと次へ進みます。キーボードの ← → でも前後に移れます。</p>
+    <p class="hint">カードかボタンを押すと答えが出て、もう一度押すと次へ進みます。キーボードの ← → でも、問題と答えを1つずつ移れます。</p>
   </section>
 
   <script is:inline type="application/json" data-data set:html={JSON.stringify(cards).replace(/</g, '\\u003c')} />
 </div>
 
 <script>
-  type Card = { term: string; reading: string; en: string; desc: string };
+  import { richHtml } from '../lib/rich';
+  type Card = { term: string; reading: string; en: string; desc: string; topic: string };
   const root = document.querySelector<HTMLElement>('[data-glossary]');
   if (root) {
     const data: Card[] = JSON.parse(root.querySelector('[data-data]')!.textContent || '[]');
     const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+    // ---- お気に入り（登録した用語の名前と「お気に入りだけ」を、この端末のブラウザにだけ残す） ----
+    const FAV_KEY = 'sawatte.fav.v1';
+    const FAV_ONLY_KEY = 'sawatte.fav-only.v1';
+    const favs = new Set<string>();
+    const favOnly = $<HTMLInputElement>('[data-fav-only]');
+    try {
+      const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+      if (Array.isArray(v)) v.forEach((x) => typeof x === 'string' && favs.add(x));
+      favOnly.checked = localStorage.getItem(FAV_ONLY_KEY) === '1';
+    } catch {}
+    const rows = [...root.querySelectorAll<HTMLElement>('.term[data-term]')];
+
     // ---- 一覧で読む：用語・説明の表示／非表示 ----
     const showBox = $('[data-show]');
-    const showNote = $('[data-show-note]');
     const showTerm = $<HTMLInputElement>('[data-show-term]');
     const showDesc = $<HTMLInputElement>('[data-show-desc]');
     function applyMask() {
@@ -124,7 +154,6 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
         cv.classList.toggle('masked', hidden);
         cv.querySelector<HTMLButtonElement>('.cv-btn')!.hidden = !hidden;
       });
-      showNote.hidden = !(hide.term || hide.desc);
       // 用語を隠しているときは、答えのヒントになる「しくみを学ぶ」の教材名も隠す
       root!.querySelector('[data-list]')!.classList.toggle('hide-rel', hide.term);
     }
@@ -149,7 +178,10 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
     const shuffle = $<HTMLInputElement>('[data-shuffle]');
     const termFirst = $<HTMLInputElement>('[data-term-first]');
 
-    let order = data.map((_, i) => i);
+    let onTopics: Set<string> | null = null; // 任意の範囲で選んだ細かい分野（null は全部）
+    let inRange = data.map((_, i) => i); // 範囲の中の用語
+    let base = [...inRange]; // 出す用語（「お気に入りだけ」のときは、範囲の中のお気に入り）
+    let order = [...base];
     let pos = 0;
     let answered = false; // 答え（裏）を見せているか
 
@@ -157,24 +189,36 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
       const meta = [c.reading, c.en].filter(Boolean).map(esc).join('　');
       return `<span class="f-term">${esc(c.term)}</span>${meta ? `<span class="f-meta">${meta}</span>` : ''}`;
     }
+    const cardFav = $<HTMLButtonElement>('[data-card-fav]');
     function render() {
+      if (!order.length) return;
       const c = data[order[pos]];
+      cardFav.setAttribute('aria-pressed', String(favs.has(c.term)));
       const tf = termFirst.checked;
       const showTermSide = tf ? !answered : answered;
       $('[data-pos]').textContent = String(pos + 1);
+      $('[data-count]').textContent = String(order.length);
       side.textContent = answered ? '答え' : '問題';
       ask.textContent = answered ? '' : tf ? 'この用語の意味は？' : 'この説明にあてはまる用語は？';
-      face.innerHTML = showTermSide ? termHtml(c) : `<span class="f-desc">${esc(c.desc)}</span>`;
+      face.innerHTML = showTermSide ? termHtml(c) : `<span class="f-desc">${richHtml(c.desc)}</span>`;
       card.classList.toggle('is-back', answered);
       card.setAttribute('aria-label', answered ? 'カード（答え）。押すと次へ進みます' : 'カード（問題）。押すと答えが出ます');
       const last = pos === order.length - 1;
       mainBtn.textContent = !answered ? '答えを見る' : last ? '最初に戻る' : '次へ';
-      live.textContent = answered ? `答え：${showTermSide ? c.term : c.desc}` : `${pos + 1}枚目。${showTermSide ? c.term : c.desc}`;
+      const plain = c.desc.replace(/\*\*/g, '');
+      live.textContent = answered ? `答え：${showTermSide ? c.term : plain}` : `${pos + 1}枚目。${showTermSide ? c.term : plain}`;
     }
     function go(d: number) {
       pos = (pos + d + order.length) % order.length;
       answered = false;
       render();
+    }
+    // 「前へ」：答えを見ているときは、そのカードの問題に戻る。問題のときは前のカードへ
+    function back() {
+      if (answered) {
+        answered = false;
+        render();
+      } else go(-1);
     }
     // 1回目は答えを見せる、2回目は次へ
     function advance() {
@@ -186,9 +230,9 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
 
     card.addEventListener('click', advance);
     mainBtn.addEventListener('click', advance);
-    $('[data-prev]').addEventListener('click', () => go(-1));
-    shuffle.addEventListener('change', () => {
-      order = data.map((_, i) => i);
+    $('[data-prev]').addEventListener('click', back);
+    function reorder() {
+      order = [...base];
       if (shuffle.checked)
         for (let i = order.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
@@ -196,18 +240,34 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
         }
       pos = 0;
       answered = false;
+    }
+    shuffle.addEventListener('change', () => {
+      reorder();
       render();
     });
     termFirst.addEventListener('change', () => {
       answered = false;
       render();
     });
-    cardsBox.addEventListener('keydown', (e) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT') return;
-      if (e.key === 'ArrowLeft') go(-1);
-      else if (e.key === 'ArrowRight') go(1);
-      else return;
+    // キーボードの ← → は1面ずつ：→ は 問題 → 答え → 次の問題 …、← はその逆（問題のときは前のカードの答えへ）
+    function stepBack() {
+      if (answered) answered = false;
+      else {
+        pos = (pos - 1 + order.length) % order.length;
+        answered = true;
+      }
+      render();
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      // カードが見えているときだけ（入力欄・タブ・ボタンの並びで ← → を使っているときは動かさない）
+      if (cardsBox.hidden || !cardsBox.offsetParent || !order.length) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, select, textarea, [data-tabs], [role="tablist"]')) return;
       e.preventDefault();
+      if (e.key === 'ArrowRight') advance();
+      else stepBack();
     });
 
     // ---- 表示のしかたの切りかえ ----
@@ -218,22 +278,80 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
         list.hidden = isCards;
         showBox.hidden = isCards;
         cardsBox.hidden = !isCards;
+        if (favOnly.checked) refresh(); // 外したお気に入りを、ここで除く
         if (isCards) {
-          showNote.hidden = true;
           answered = false;
           render();
-          card.focus();
+          if (order.length) card.focus();
         } else applyMask();
       }),
     );
+    // ---- 出す用語を決めなおす（範囲・「お気に入りだけ」が変わったとき） ----
+    const empty = $('[data-empty]');
+    const favN = $('[data-fav-n]');
+    const drawFavN = () => (favN.textContent = String(inRange.filter((i) => favs.has(data[i].term)).length));
+    function refresh() {
+      const only = favOnly.checked;
+      inRange = data.map((_, i) => i).filter((i) => !onTopics || onTopics.has(data[i].topic));
+      base = only ? inRange.filter((i) => favs.has(data[i].term)) : inRange;
+      rows.forEach((r) => (r.hidden = only && !favs.has(r.dataset.term!)));
+      root!.querySelectorAll<HTMLElement>('.group[data-topic]').forEach((g) => {
+        g.hidden = (onTopics !== null && !onTopics.has(g.dataset.topic!)) || !g.querySelector('.term:not([hidden])');
+      });
+      drawFavN();
+      empty.hidden = !(only && !base.length);
+      cardsBox.classList.toggle('none', !base.length);
+      reorder();
+      render();
+    }
+    function setFav(term: string, on: boolean) {
+      if (on) favs.add(term);
+      else favs.delete(term);
+      try {
+        localStorage.setItem(FAV_KEY, JSON.stringify([...favs]));
+      } catch {}
+      // 「お気に入りだけ」のときに外しても、見ている一覧・カードからはすぐには消さない（次に出しなおすとき）
+      rows.forEach((r) => r.dataset.term === term && r.querySelector('[data-fav]')!.setAttribute('aria-pressed', String(on)));
+      if (order.length && data[order[pos]].term === term) cardFav.setAttribute('aria-pressed', String(on));
+      drawFavN();
+    }
+    rows.forEach((r) => {
+      const b = r.querySelector<HTMLButtonElement>('[data-fav]')!;
+      const t = r.dataset.term!;
+      b.setAttribute('aria-pressed', String(favs.has(t)));
+      b.hidden = false;
+      b.addEventListener('click', () => setFav(t, !favs.has(t)));
+    });
+    cardFav.addEventListener('click', () => {
+      if (!order.length) return;
+      const t = data[order[pos]].term;
+      setFav(t, !favs.has(t));
+    });
+    // クイズの用語のカードで ☆ を押したとき（同じページ）
+    document.addEventListener('sawatte:fav', (e) => {
+      const { term, on } = (e as CustomEvent<{ term: string; on: boolean }>).detail;
+      if (favs.has(term) !== on) setFav(term, on);
+    });
+    favOnly.addEventListener('change', () => {
+      try {
+        localStorage.setItem(FAV_ONLY_KEY, favOnly.checked ? '1' : '0');
+      } catch {}
+      refresh();
+    });
+    // ---- 任意の範囲：選んだ細かい分野だけを見せる ----
+    if (root.hasAttribute('data-range'))
+      root.addEventListener('sawatte:range', (e) => {
+        onTopics = new Set((e as CustomEvent<{ topics: string[] }>).detail.topics);
+        refresh();
+      });
     $('[data-tools]').hidden = false;
-    render();
+    refresh();
   }
 </script>
 
 <style>
   .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 8px; }
-  .tools[hidden], .cards[hidden], .list[hidden], .show[hidden], .show-note[hidden] { display: none; }
+  .tools[hidden], .cards[hidden], .list[hidden], .show-list[hidden], .empty[hidden], .term[hidden] { display: none; }
   .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
   .seg-btn {
     min-height: 40px;
@@ -250,7 +368,32 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   .seg-btn[aria-pressed='true'] { background: var(--ink); color: #fff; }
 
   /* 表示する／しないのスイッチ */
-  .show { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  .show, .show-list { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+  .star-s { display: inline-flex; margin-right: -4px; }
+  .star-s :global(svg) { width: 16px; height: 16px; fill: var(--star); stroke: var(--star-line); stroke-width: 1.6; stroke-linejoin: round; }
+  .fav-n { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .empty { margin: 24px 0; padding: 28px 16px; border: 1px dashed var(--line-strong); border-radius: var(--r); color: var(--muted); text-align: center; }
+
+  /* お気に入りの ☆ */
+  .glossary { --star: #f6b40e; --star-line: #b37700; }
+  .fav {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--faint);
+    cursor: pointer;
+  }
+  .fav[hidden] { display: none; }
+  .fav :global(svg) { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .fav[aria-pressed='true'] :global(svg) { fill: var(--star); stroke: var(--star-line); }
+  .fav:hover { background: var(--bg-alt); color: var(--star-line); }
+  .fav:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
   .sw { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
   .sw input {
     appearance: none;
@@ -279,8 +422,8 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   .sw input:checked { background: var(--accent); }
   .sw input:checked::after { transform: translateX(16px); }
   .sw input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .show-note { margin: 0 0 4px; text-align: right; font-size: 13px; color: var(--muted); }
 
+  .group[hidden] { display: none; }
   .group h2 { margin-top: 32px; font-size: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--ink); }
   .terms { margin: 0; border-top: 1px solid var(--line); }
   .group h2 + .terms { border-top: 0; }
@@ -294,9 +437,13 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
   }
   .term:target { background: var(--accent-tint); box-shadow: -12px 0 0 var(--accent-tint), 12px 0 0 var(--accent-tint); }
   .term dt, .term dd { margin: 0; }
+  .term dt { display: flex; align-items: flex-start; gap: 4px; }
+  .term dt .fav { margin: -5px 0 0 -8px; }
+  .term dt .cv { flex: 1; min-width: 0; }
   .word { display: block; font-size: 18px; font-weight: 700; font-feature-settings: 'palt' 1; }
   .meta { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); }
   .desc { display: block; }
+  .desc :global(strong), .card :global(.f-desc strong) { font-weight: 700; color: var(--ink); }
   .rel { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
   .list.hide-rel .rel { display: none; }
 
@@ -324,6 +471,10 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
 
   /* 単語カード */
   .cards { max-width: 720px; margin-top: 8px; }
+  .cards.none > * { display: none; }
+  .card-wrap { position: relative; }
+  .card-fav { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; }
+  .card-fav :global(svg) { width: 26px; height: 26px; }
   .card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 16px 0 12px; }
   .pos { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .opts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-2); }
@@ -364,7 +515,6 @@ const cards = groups.flatMap((g) => g.items).map((t) => ({ term: t.term, reading
 
   @media (max-width: 600px) {
     .term { grid-template-columns: 1fr; gap: 4px; }
-    .show-note { text-align: left; }
     .card { min-height: 260px; padding: 48px 20px 36px; }
     .card :global(.f-desc) { font-size: 16px; }
   }

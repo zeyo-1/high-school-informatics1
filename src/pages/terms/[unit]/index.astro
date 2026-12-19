@@ -1,5 +1,5 @@
 ---
-// 以前の /terms/<分野>/ のURL。その分野を開いた「分野を選ぶ」ページへ移動する
+// 以前の /terms/<分野>/ のURL。トップの「情報Ⅰ」で、その章を開いた所へ移動する
 import FieldRedirect from '../../../components/FieldRedirect.astro';
 import { getCatalog } from '../../../lib/catalog';
 
@@ -9,4 +9,4 @@ export async function getStaticPaths() {
 }
 ---
 
-<FieldRedirect mode="terms" no={Number(Astro.params.unit)} />
+<FieldRedirect no={Number(Astro.params.unit)} />

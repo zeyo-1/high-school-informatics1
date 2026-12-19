@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { href, modeHref, MODES } from '../lib/catalog';
+import { href, MENU } from '../lib/catalog';
 ---
 
 <Base title="ページが見つかりません" description="お探しのページは見つかりませんでした。">
@@ -14,7 +14,7 @@ import { href, modeHref, MODES } from '../lib/catalog';
     <p class="first">次のページから探してください。</p>
     <ul>
       <li><a href={href()}>トップ</a></li>
-      {MODES.map((m) => <li><a href={modeHref(m.key)}>{m.label}</a></li>)}
+      {MENU.map((m) => <li><a href={m.href}>{m.label}</a></li>)}
     </ul>
   </div>
 </Base>

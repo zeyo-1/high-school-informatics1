@@ -43,8 +43,8 @@ export default defineConfig({
     records,
     sitemap({
       customPages: labPages,
-      // /terms/4/ /quiz/4/ /labs/4/ などは、前のURLから移動させるためだけのページなので載せない
-      filter: (page) => !/\/(terms|quiz|labs)\/\d+\/$/.test(page),
+      // /terms/ /quiz/ /labs/ と /terms/4/ など、/exams/3/programming/ などは、前のURLから移動させるためだけのページなので載せない
+      filter: (page) => !/\/(terms|quiz|labs)\/(\d+\/)?$/.test(page) && !/\/exams\/\d+\/[^/]+\/$/.test(page),
     }),
   ],
 });

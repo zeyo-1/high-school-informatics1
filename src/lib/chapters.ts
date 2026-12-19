@@ -53,6 +53,27 @@ const svg = (inner: string) =>
 export const unitIcon = (no: number) => svg(UNIT[no] ?? '');
 /** 節のアイコン（SVG の文字列） */
 export const topicIcon = (slug: string) => svg(TOPIC[slug] ?? '');
+/** トップの行のアイコン（任意の範囲・パターンを学ぶ・共通テスト演習・過去問）と、外のサイトへのリンクの印 */
+const GROUP: Record<string, string> = {
+  range: '<rect x="3" y="4" width="5.5" height="5.5" rx="1"/><path d="M4.4 6.8l1.1 1.1 1.7-1.9M11.5 6.8H21"/><rect x="3" y="14.5" width="5.5" height="5.5" rx="1"/><path d="M4.4 17.3l1.1 1.1 1.7-1.9M11.5 17.3H21"/>', // チェックの並び
+  patterns: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.2"/><path d="M17.25 13.5v7.5M13.5 17.25H21"/>', // 型のくり返し
+  exams: '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/><path d="M8.3 12.8l1.4 1.4 2.6-2.8M8.3 17.3l1.4 1.4 2.6-2.8M14.5 13h1.8M14.5 17.5h1.8"/>', // 解答用紙
+  past: '<path d="M3 5.5c2.5-1 5.5-1 9 1 3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1z"/><path d="M12 6.5V20"/>', // 本
+  external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', // 外のサイト
+};
+/** パターンのアイコン（パターンの id ごと） */
+const PATTERN: Record<string, string> = {
+  trace: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M3 14.5h18M10 4v16"/>', // 表
+  code: '<path d="M8 6l-4.5 6L8 18M16 6l4.5 6L16 18"/><rect x="9.5" y="10" width="5" height="4" rx=".6"/>', // 空欄のあるプログラム
+  algo: TOPIC.algorithm, // 流れ図
+  numbers: '<path d="M5.5 8.5L8 6.5v11"/><rect x="11.5" y="6.5" width="6.5" height="11" rx="3.25"/>', // 1と0
+  charts: `<path d="M3.5 3v17.5H21"/>${dot(8, 15.5)}${dot(11, 12.5)}${dot(14.5, 13)}${dot(17.5, 8.5)}<path d="M6.5 17l13-10"/>`, // 散布図と直線
+  claims: '<path d="M3.5 8l2.5 2.5L10.5 6M14 5.5l5 5M19 5.5l-5 5"/><path d="M3.5 15.5h17M3.5 19h11"/>', // ○と×
+};
+export const groupIcon = (key: string) => svg(GROUP[key] ?? '');
+export const patternIcon = (id: string) => svg(PATTERN[id] ?? '');
+export const hasPatternIcon = (id: string) => id in PATTERN;
+
 /** アイコンが用意されているか（ビルドのときに確かめる） */
 export const hasTopicIcon = (slug: string) => slug in TOPIC;
 export const hasUnitIcon = (no: number) => no in UNIT;

@@ -1,7 +1,7 @@
 ---
-// 用語を学ぶ：細かい分野ごとの学習ページ（例：/terms/4/network/）
-import TopicLayout from '../../../components/TopicLayout.astro';
-import TermGlossary from '../../../components/TermGlossary.astro';
+// 用語を学ぶ：節のページ（例：/terms/4/network/）。中身は SectionPage.astro（用語・しくみ・クイズを1ページに入れ、
+// タブで切りかえる）。このURLで開くと、最初に「用語」のタブが開く
+import SectionPage from '../../../components/SectionPage.astro';
 import { getCatalog } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
@@ -14,17 +14,7 @@ export async function getStaticPaths() {
 }
 
 const no = Number(Astro.params.unit);
-const slug = Astro.params.topic;
-const { units, topicsOf, labById } = await getCatalog();
-const unit = units.find((u) => u.no === no)!;
-const topic = topicsOf(no).find((t) => t.slug === slug)!;
+const slug = Astro.params.topic!;
 ---
 
-<TopicLayout
-  mode="terms"
-  no={no}
-  slug={slug}
-  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」の用語。${topic.terms.slice(0, 6).map((t) => t.term).join('・')}など${topic.terms.length}語。一覧で読むほか、単語カードで覚えられます。`}
->
-  <TermGlossary terms={topic.terms} topics={[topic.name]} labById={labById} />
-</TopicLayout>
+<SectionPage mode="terms" no={no} slug={slug} />

@@ -3,6 +3,7 @@
 import Base from '../../../layouts/Base.astro';
 import QuestPlayer from '../../../components/QuestPlayer.astro';
 import { getCatalog, topicHref, labHref } from '../../../lib/catalog';
+import { plainText } from '../../../lib/rich';
 
 export async function getStaticPaths() {
   const { quests } = await getCatalog();
@@ -20,7 +21,7 @@ const used = new Set(
 const terms = Object.fromEntries(
   termsOf(quest.unit)
     .filter((t) => used.has(t.term))
-    .map((t) => [t.term, { desc: t.desc, href: termHrefOf(quest.unit, t.term) }]),
+    .map((t) => [t.term, { desc: plainText(t.desc), href: termHrefOf(quest.unit, t.term) }]),
 );
 const next = [
   ...quest.labs.map((id) => ({ label: `しくみを学ぶ「${labById(id)?.title}」`, href: labHref(id) })),
@@ -28,7 +29,7 @@ const next = [
 ];
 ---
 
-<Base title={`${quest.title}（謎解き）`} description={`謎解きで学ぶ：${quest.summary}`} current="nazo">
+<Base title={`${quest.title}（謎解き）`} description={`謎解きで学ぶ：${quest.summary}`}>
   <div class="play">
     <QuestPlayer quest={quest} terms={terms} backHref={topicHref('nazo', quest.unit, topic.slug)} next={next} />
   </div>

@@ -1,0 +1,289 @@
+---
+// トップの本体：「情報Ⅰ」と「共通テスト」の2つ。どちらも同じ形の行で、押すとその場で開き、カードが縦に並ぶ。
+//  情報Ⅰ
+//   - 任意の範囲：押すとポップアップ（RangePicker.astro）で章・節を選び、「決定」で学習ページ（/range/）へ
+//   - 第1章〜第4章：節のカード。押すとその節の学習ページ（最初は「用語」。タブで しくみ・クイズ）
+//  共通テスト
+//   - パターンを学ぶ：パターンのカード ／ 共通テスト演習：大問のカード（分野をまたぐ大問が先）
+//   - 過去問：大学入試センターのサイトへのリンク（問題はこのサイトに載せない。別のタブで開く）
+// 開いた行は、このタブを閉じるまで覚えておく（戻ってきたときも開いたまま）。#field-4 でその章を開く。
+import { getCatalog, topicHref, fieldAnchor, examHref, patternHref, TOPIC_MODES, PAST_EXAMS_URL, RANGE } from '../lib/catalog';
+import { PATTERNS } from '../lib/patterns';
+import { chapterLabel, sectionLabel, topicIcon, unitIcon, groupIcon, patternIcon } from '../lib/chapters';
+import RangePicker from './RangePicker.astro';
+
+const { units, topicsOf, topicCount, topicCountText, exams, mixedExams } = await getCatalog();
+const all = units.flatMap((u) => topicsOf(u.no).map((t) => ({ ...t, no: u.no })));
+// 大問：分野をまたぐもの → 章・節の順
+const examCards = [
+  ...mixedExams.map((e) => ({ e, t: undefined as (typeof all)[number] | undefined })),
+  ...all.flatMap((t) => exams.filter((e) => e.unit === t.no && e.topic === t.name).map((e) => ({ e, t }))),
+];
+---
+
+<div data-toplist>
+  <section class="grp" id="joho1" aria-labelledby="joho1-h">
+    <h2 id="joho1-h" class="grp-h">情報Ⅰ</h2>
+    <div class="acc">
+      <div class="fld">
+        <button type="button" class="row" data-range-open aria-haspopup="dialog">
+          <span class="ic" aria-hidden="true" set:html={groupIcon('range')} />
+          <span class="body">
+            <span class="name">{RANGE.label}</span>
+          </span>
+          <span class="count" />
+          <span class="chev side" aria-hidden="true" />
+        </button>
+      </div>
+      {
+        units.map((u) => {
+          const topics = topicsOf(u.no);
+          return (
+            <details class="fld" id={fieldAnchor(u.no)}>
+              <summary class="row">
+                <span class="ic" aria-hidden="true" set:html={unitIcon(u.no)} />
+                <span class="body">
+                  <span class="chap no">{chapterLabel(u.no)}</span>
+                  <span class="name phrase">{u.name}</span>
+                </span>
+                <span class="count">{topics.length}節</span>
+                <span class="chev" aria-hidden="true" />
+              </summary>
+              <ul class="secs">
+                {topics.map((t) => {
+                  const modes = TOPIC_MODES.filter((m) => topicCount(m.key, t) > 0);
+                  return (
+                    <li>
+                      <a class="sec" href={topicHref(modes[0]?.key ?? 'terms', u.no, t.slug)}>
+                        <span class="s-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
+                        <span class="s-title">
+                          <span class="s-no no">{sectionLabel(t.sec)}</span>
+                          <span class="s-name phrase">{t.name}</span>
+                        </span>
+                        <span class="s-terms">{t.terms.map((x) => x.term).join('、')}</span>
+                        <span class="s-modes">
+                          {modes.map((m) => (
+                            <span class="s-mode">
+                              {m.short}
+                              <span class="s-n">{topicCountText(m.key, t)}</span>
+                            </span>
+                          ))}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
+          );
+        })
+      }
+    </div>
+  </section>
+
+  <section class="grp" id="kyotsu" aria-labelledby="kyotsu-h">
+    <h2 id="kyotsu-h" class="grp-h">共通テスト</h2>
+    <div class="acc">
+      <details class="fld" id="patterns">
+        <summary class="row">
+          <span class="ic" aria-hidden="true" set:html={groupIcon('patterns')} />
+          <span class="body">
+            <span class="name">パターンを学ぶ</span>
+          </span>
+          <span class="count">{PATTERNS.length}パターン</span>
+          <span class="chev" aria-hidden="true" />
+        </summary>
+        <ul class="secs">
+          {PATTERNS.map((p) => (
+            <li>
+              <a class="sec" href={patternHref(p.id)}>
+                <span class="s-ic" aria-hidden="true" set:html={patternIcon(p.id)} />
+                <span class="s-title">
+                  <span class="s-no no">{p.units.map(chapterLabel).join('・')}</span>
+                  <span class="s-name phrase">{p.name}</span>
+                </span>
+                <span class="s-terms">{p.lead}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <details class="fld" id="exam-list">
+        <summary class="row">
+          <span class="ic" aria-hidden="true" set:html={groupIcon('exams')} />
+          <span class="body">
+            <span class="name">共通テスト演習</span>
+          </span>
+          <span class="count">{exams.length}題</span>
+          <span class="chev" aria-hidden="true" />
+        </summary>
+        <ul class="secs">
+          {examCards.map(({ e, t }) => (
+            <li>
+              <a class="sec exam" href={examHref(e.id)}>
+                <span class="s-ic" aria-hidden="true" set:html={t ? topicIcon(t.slug) : groupIcon('exams')} />
+                <span class="s-title">
+                  <span class="s-no no">
+                    第{e.part}問の形<span class="s-where">{t ? `${chapterLabel(t.no)} ${sectionLabel(t.sec)} ${t.name}` : '分野をまたぐ'}</span>
+                  </span>
+                  <span class="s-name phrase">{e.title}</span>
+                </span>
+                <span class="s-modes">
+                  <span class="s-mode">
+                    目安<span class="s-n">{e.minutes}分</span>
+                  </span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <div class="fld">
+        <a class="row" href={PAST_EXAMS_URL} target="_blank" rel="noopener">
+          <span class="ic" aria-hidden="true" set:html={groupIcon('past')} />
+          <span class="body">
+            <span class="chap">大学入試センター</span>
+            <span class="name">過去問</span>
+          </span>
+          <span class="count">過去3年分</span>
+          <span class="ext" aria-hidden="true" set:html={groupIcon('external')} />
+          <span class="sr-only">（別のタブで開きます）</span>
+        </a>
+      </div>
+    </div>
+  </section>
+</div>
+
+<RangePicker />
+
+<script>
+  const KEY = 'sawatte.fields.open';
+  const box = document.querySelector<HTMLElement>('[data-toplist]');
+  if (box) {
+    const all = [...box.querySelectorAll<HTMLDetailsElement>('details')];
+    // このタブで開いていた行を開き直す（端末の外には出さない）
+    try {
+      const open: string[] = JSON.parse(sessionStorage.getItem(KEY) || '[]');
+      all.forEach((d) => (d.open = open.includes(d.id)));
+    } catch {}
+    const save = () => {
+      try {
+        sessionStorage.setItem(KEY, JSON.stringify(all.filter((d) => d.open).map((d) => d.id)));
+      } catch {}
+    };
+    all.forEach((d) => d.addEventListener('toggle', save));
+    // URL の #field-4 のように章が指定されていたら、その章を開いて見せる
+    const fromHash = () => {
+      const id = decodeURIComponent(location.hash.slice(1));
+      const el = /^(field-\d|patterns|exam-list)$/.test(id) ? document.getElementById(id) : null;
+      if (el instanceof HTMLDetailsElement) {
+        el.open = true;
+        el.scrollIntoView({ block: 'start' });
+      }
+    };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+  }
+</script>
+
+<style>
+  .grp { scroll-margin-top: 12px; }
+  .grp + .grp { margin-top: 48px; }
+  .grp-h { margin: 0 0 14px; font-size: 22px; letter-spacing: 0.04em; }
+  .acc { border-top: 1px solid var(--line); }
+  .fld { border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
+  .row {
+    display: grid;
+    grid-template-columns: 3.2em 1fr auto auto;
+    align-items: center;
+    gap: 4px 20px;
+    width: 100%;
+    padding: 22px 8px 22px 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    list-style: none;
+    cursor: pointer;
+  }
+  .row::-webkit-details-marker { display: none; }
+  .row:hover { background: var(--accent-tint); }
+  .row:hover .name { color: var(--accent); }
+  .fld[open] > summary.row { background: var(--accent-tint); }
+
+  .ic { display: flex; justify-content: center; font-size: 32px; color: var(--accent); }
+  .body { display: flex; flex-direction: column; }
+  .chap { font-size: 13px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+  .name { font-size: 19px; font-weight: 700; font-feature-settings: 'palt' 1; letter-spacing: 0.02em; }
+  .count { font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .chev {
+    width: 10px;
+    height: 10px;
+    margin: 0 6px 4px;
+    border-right: 2px solid var(--ink-2);
+    border-bottom: 2px solid var(--ink-2);
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .fld[open] .chev { transform: rotate(-135deg); margin-bottom: -4px; }
+  /* ポップアップを開く行：右向きの印 */
+  .chev.side { transform: rotate(-45deg); margin: 0 8px 0 4px; }
+  .ext { display: flex; margin: 0 2px; font-size: 18px; color: var(--ink-2); }
+
+  /* カード：縦に並べ、どれも同じ大きさにする */
+  .secs { display: grid; gap: 10px; margin: 0; padding: 4px 8px 26px calc(3.2em + 24px); list-style: none; background: var(--accent-tint); }
+  .sec {
+    display: grid;
+    grid-template-columns: 28px 15em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 16px;
+    min-height: 76px;
+    padding: 12px 20px 12px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: inherit;
+    text-decoration: none;
+  }
+  .sec:hover { border-color: var(--accent); }
+  .sec:hover .s-name { color: var(--accent); text-decoration: underline; text-underline-offset: 0.22em; }
+  .s-ic { display: flex; font-size: 26px; color: var(--accent); }
+  .s-title { display: flex; flex-direction: column; min-width: 0; }
+  .s-no { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
+  .s-name { font-size: 17px; font-weight: 700; font-feature-settings: 'palt' 1; }
+  .s-terms { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; color: var(--muted); }
+  .s-modes { display: flex; gap: 4px 14px; justify-content: flex-end; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+  .s-n { margin-left: 4px; font-weight: 400; color: var(--muted); }
+  /* 大問のカード：章・節は小さい行に入れ、名前を横いっぱいに */
+  .sec.exam { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .sec.exam .s-no { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .s-where { margin-left: 1em; font-weight: 400; color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .sec { grid-template-columns: 28px minmax(0, 1fr) auto; }
+    .s-title { grid-column: 2; grid-row: 1; }
+    .s-modes { grid-column: 3; grid-row: 1; }
+    .s-terms { grid-column: 2 / span 2; grid-row: 2; }
+    .s-ic { grid-row: 1 / span 2; }
+  }
+  @media (max-width: 600px) {
+    .grp + .grp { margin-top: 36px; }
+    .grp-h { font-size: 20px; }
+    .row { grid-template-columns: 2.4em 1fr auto auto; padding: 18px 4px; }
+    .ic { font-size: 26px; }
+    .name { font-size: 17px; }
+    .secs { padding: 4px 12px 20px; }
+    .sec { grid-template-columns: 26px minmax(0, 1fr); gap: 2px 12px; padding: 12px 14px; }
+    .s-ic { grid-row: 1 / span 3; align-self: start; margin-top: 2px; }
+    .s-title { grid-column: 2; grid-row: 1; }
+    .s-terms { grid-column: 2; grid-row: 2; font-size: 13px; }
+    .s-modes { grid-column: 2; grid-row: 3; justify-content: flex-start; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
+  }
+  /* せまいスマホでも、学び方の数を1行に収める（カードの高さをそろえる） */
+  @media (max-width: 370px) {
+    .s-modes { gap: 0 8px; font-size: 11px; }
+    .s-n { margin-left: 2px; }
+  }
+</style>

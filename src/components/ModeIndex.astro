@@ -1,17 +1,13 @@
 ---
-// 学び方ごとの「分野を選ぶ」ページ（/terms/ /quiz/ /labs/）
+// 謎解きの一覧ページ（/nazo/）の枠。謎解きはメニューに出さない学び方で、先生向けのページから案内する
 import Base from '../layouts/Base.astro';
 import FieldAccordion from './FieldAccordion.astro';
-import { href, modeOf, type TopicModeKey } from '../lib/catalog';
+import { href, modeOf } from '../lib/catalog';
 
-interface Props {
-  mode: TopicModeKey;
-}
-const { mode } = Astro.props;
-const m = modeOf(mode);
+const m = modeOf('nazo');
 ---
 
-<Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の分野から選べます。`} current={mode}>
+<Base title={m.label} description={`${m.label}：${m.desc}高校「情報Ⅰ」の章から選べます。`}>
   <header class="page-head">
     <div class="wrap">
       <ol class="crumb">
@@ -28,15 +24,12 @@ const m = modeOf(mode);
     </div>
   </header>
 
-  <slot />
-  <section class="wrap section" aria-labelledby="pick">
-    <h2 id="pick" class="pick">分野を選ぶ</h2>
-    <FieldAccordion mode={mode} />
+  <section class="wrap section" aria-label="章">
+    <FieldAccordion />
   </section>
 </Base>
 
 <style>
   .title-row { display: flex; gap: 18px; align-items: flex-start; }
   .title-row .mark { font-size: 20px; margin-top: 4px; }
-  .pick { margin-bottom: 14px; font-size: 18px; }
 </style>

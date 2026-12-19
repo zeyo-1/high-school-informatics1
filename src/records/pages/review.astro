@@ -4,7 +4,7 @@ import RecordsLayout from '../RecordsLayout.astro';
 import QuizPlayer from '../../components/QuizPlayer.astro';
 import { getCatalog } from '../../lib/catalog';
 
-const { units, topicsOf, labById, termHrefOf } = await getCatalog();
+const { units, topicsOf, labById, termOf, termHrefOf } = await getCatalog();
 // すべての問題（並べかえの問題のはじめの並びは、クイズのページと同じにする）
 const list = units.flatMap((u) => topicsOf(u.no).flatMap((t) => t.questions.map((q, i) => ({ q, seed: i + 1 }))));
 ---
@@ -12,7 +12,7 @@ const list = units.flatMap((u) => topicsOf(u.no).flatMap((t) => t.questions.map(
 <RecordsLayout title="間違えた問題" description="間違えた問題を解き直す（開発版）">
   <p slot="lead" class="page-lead">2回続けて正解すると、ここから消えます。</p>
   <div class="rv-quiz" data-rv-quiz hidden>
-    <QuizPlayer review questions={list.map((x) => x.q)} seeds={list.map((x) => x.seed)} labById={labById} termHrefOf={termHrefOf} more={[]} />
+    <QuizPlayer review questions={list.map((x) => x.q)} seeds={list.map((x) => x.seed)} labById={labById} termOf={termOf} termHrefOf={termHrefOf} more={[]} />
   </div>
   <div data-rv><p class="r-load">読みこみ中…</p></div>
 </RecordsLayout>
@@ -48,7 +48,7 @@ const list = units.flatMap((u) => topicsOf(u.no).flatMap((t) => t.questions.map(
       const chip = (no: number, label: string, n: number) =>
         `<button type="button" class="chip" data-unit="${no}" aria-pressed="${unit === no}"${n || no === 0 ? '' : ' disabled'}>${label}<span class="n">${n}</span></button>`;
       const chips = `<div class="chips" role="group" aria-label="分野で絞る">${chip(0, 'すべて', all.length)}${unitNos
-        .map((no) => chip(no, `(${no})`, all.filter((p) => p.q.unit === no).length))
+        .map((no) => chip(no, `第${no}章`, all.filter((p) => p.q.unit === no).length))
         .join('')}</div>`;
       if (!all.length) {
         root.innerHTML = `${ran ? '<h2>残りの間違えた問題</h2>' : ''}<div class="r-empty"><p>間違えた問題はありません。</p><a class="btn sub" href="${cat.links.quiz}">クイズを解く</a></div>`;
@@ -62,7 +62,7 @@ const list = units.flatMap((u) => topicsOf(u.no).flatMap((t) => t.questions.map(
         <ol class="rv-list">${shown
           .map(
             (p) =>
-              `<li><span class="r-unit">(${p.q.unit})</span><span class="rv-q"><span class="rv-t">${esc(p.q.topic)}</span>${esc(p.q.q)}</span>${dots(p.streak)}<span class="r-time">${fmtTime(p.last, false)}</span></li>`,
+              `<li><span class="r-unit">第${p.q.unit}章</span><span class="rv-q"><span class="rv-t">${esc(p.q.topic)}</span>${esc(p.q.q)}</span>${dots(p.streak)}<span class="r-time">${fmtTime(p.last, false)}</span></li>`,
           )
           .join('')}</ol>
         <p class="rv-legend"><span class="r-streak" aria-hidden="true"><i class="on"></i><i></i></span> 続けて正解した回数</p>`;

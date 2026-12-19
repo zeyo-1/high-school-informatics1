@@ -1,9 +1,9 @@
 ---
 // 共通テスト演習：大問を解くページ（例：/exams/play/ranking-program/）
-import { chapterLabel } from '../../../lib/chapters';
+import { chapterLabel, sectionLabel } from '../../../lib/chapters';
 import Base from '../../../layouts/Base.astro';
 import ExamPlayer from '../../../components/ExamPlayer.astro';
-import { getCatalog, topicHref, href, modeHref } from '../../../lib/catalog';
+import { getCatalog, topicHref, href, modeHref, rangeHref, RANGE } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
   const { exams } = await getCatalog();
@@ -15,7 +15,8 @@ const exam = exams.find((e) => e.id === Astro.params.id)!;
 // 分野をまたぐ大問（第1問の形など）は、分野と細かい分野がない
 const topic = exam.unit === undefined ? null : topicsOf(exam.unit).find((t) => t.name === exam.topic)!;
 const unit = exam.unit === undefined ? null : units.find((u) => u.no === exam.unit)!;
-const back = topic ? topicHref('exams', exam.unit!, topic.slug) : modeHref('exams') + '#mixed';
+// 戻る先：共通テスト演習の一覧の、その章（分野をまたぐ大問は、いちばん上）
+const back = unit ? modeHref('exams', unit.no) : modeHref('exams') + '#mixed';
 // 解説の下に出す、用語のページへのリンク（分野をまたぐ大問は、空欄ごとの unit の分野）
 const termLinks = Object.fromEntries(
   exam.sections.flatMap((s) => s.blanks.flatMap((b) => b.terms.map((t) => [t, termHrefOf((exam.unit ?? b.unit)!, t)]))),
@@ -25,13 +26,10 @@ const more = topic
       ...(topic.questions.length ? [{ label: `クイズで学ぶ「${topic.name}」`, href: topicHref('quiz', exam.unit!, topic.slug) }] : []),
       { label: `用語を学ぶ「${topic.name}」`, href: topicHref('terms', exam.unit!, topic.slug) },
     ]
-  : [
-      { label: 'クイズで学ぶ（分野を選ぶ）', href: modeHref('quiz') },
-      { label: '用語を学ぶ（分野を選ぶ）', href: modeHref('terms') },
-    ];
+  : [{ label: `${RANGE.label}で、用語・しくみ・クイズを復習する`, href: rangeHref() }];
 ---
 
-<Base title={`${exam.title}（共通テスト演習 第${exam.part}問の形）`} description={`共通テスト演習：${exam.summary}`} current="exams">
+<Base title={`${exam.title}（共通テスト演習 第${exam.part}問の形）`} description={`共通テスト演習：${exam.summary}`} current="kyotsu">
   <header class="page-head">
     <div class="wrap">
       <ol class="crumb">
@@ -39,16 +37,13 @@ const more = topic
         <li><a href={modeHref('exams')}>共通テスト演習</a></li>
         {
           topic && unit ? (
-            <>
-              <li><a href={modeHref('exams', unit.no)}>{chapterLabel(unit.no)}</a></li>
-              <li><a href={back}>{topic.name}</a></li>
-            </>
+            <li><a href={back}>{chapterLabel(unit.no)}</a></li>
           ) : (
             <li><a href={back}>分野をまたぐ問題</a></li>
           )
         }
       </ol>
-      <p class="kind">第{exam.part}問の形 ・ {unit ? `${chapterLabel(unit.no)} ${unit.name}` : '分野をまたぐ'}</p>
+      <p class="kind">第{exam.part}問の形 ・ {unit && topic ? `${chapterLabel(unit.no)} ${sectionLabel(topic.sec)} ${topic.name}` : '分野をまたぐ'}</p>
       <h1 class="page-title phrase">{exam.title}</h1>
     </div>
   </header>

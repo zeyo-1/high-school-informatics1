@@ -1,13 +1,13 @@
 ---
 // すべてのページに共通の枠（ヘッダー・フッター・共有用の情報）
 import '../styles/global.css';
-import { href, MODES, modeHref, type ModeKey } from '../lib/catalog';
+import { href, MENU, type MenuKey } from '../lib/catalog';
 import { SITE_NAME, SITE_SUB, REPO } from '../lib/site';
 
 interface Props {
   title?: string; // ページ名（トップでは省略）
   description: string;
-  current?: ModeKey | 'teachers' | 'about';
+  current?: MenuKey | 'teachers' | 'about';
 }
 const { title, description, current } = Astro.props;
 // 学習記録の開発版だけ：ヘッダーにテスト用のログインを出す（公開用のビルドでは、読みこみもしない）
@@ -52,12 +52,12 @@ const ogImage = new URL(href('og.png'), Astro.site);
             <span class="brand-sub">{SITE_SUB}</span>
           </span>
         </a>
-        <nav aria-label="学び方">
+        <nav aria-label="メニュー">
           <ul>
             {
-              MODES.map((m) => (
+              MENU.map((m) => (
                 <li>
-                  <a href={modeHref(m.key)} aria-current={current === m.key ? 'page' : undefined}>
+                  <a href={m.href} aria-current={current === m.key ? 'page' : undefined}>
                     <span class="full">{m.label}</span>
                     <span class="short" aria-hidden="true">{m.short}</span>
                   </a>
@@ -81,7 +81,7 @@ const ogImage = new URL(href('og.png'), Astro.site);
           <p class="foot-sub">{SITE_SUB}</p>
         </div>
         <ul class="foot-links">
-          {MODES.map((m) => <li><a href={modeHref(m.key)}>{m.label}</a></li>)}
+          {MENU.map((m) => <li><a href={m.href}>{m.label}</a></li>)}
           <li><a href={href('for-teachers/')} aria-current={current === 'teachers' ? 'page' : undefined}>授業で使う方へ</a></li>
           <li><a href={href('about/')} aria-current={current === 'about' ? 'page' : undefined}>このサイトについて</a></li>
           <li><a href={REPO}>GitHub</a></li>

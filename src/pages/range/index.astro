@@ -1,0 +1,249 @@
+---
+// 任意の範囲の学習ページ（/range/?s=節の slug をカンマで）。トップの「任意の範囲」のポップアップで選んで開く。
+//  - 用語・しくみ・クイズをタブで切りかえる（全部をページに入れておき、選んだ範囲だけを見せる。読みこみなしで切りかわる）
+//  - 「範囲を変える」で同じポップアップ（RangePicker.astro の inline）を開き、決定するとその場で入れかえる
+//  - 範囲は URL（?s=…、&v=labs / &v=quiz でそのタブ）と、この端末（localStorage の sawatte.range.v1）。URL があればそちら
+//    範囲が決まっていないときは、開いてすぐポップアップを出す
+//  - クイズの答えは、ふつうのクイズと同じく学習記録に残る（学習記録の開発版）
+import Base from '../../layouts/Base.astro';
+import TermGlossary from '../../components/TermGlossary.astro';
+import QuizPlayer from '../../components/QuizPlayer.astro';
+import LabItem from '../../components/LabItem.astro';
+import RangePicker from '../../components/RangePicker.astro';
+import { getCatalog, href, RANGE } from '../../lib/catalog';
+import { chapterLabel, sectionLabel, groupIcon } from '../../lib/chapters';
+
+const { units, topicsOf, labById, termOf, termHrefOf } = await getCatalog();
+const all = units.flatMap((u) => topicsOf(u.no).map((t) => ({ ...t, no: u.no })));
+// 用語の見出しは細かい分野の名前で見分けるので、名前が重なってはいけない
+const names = all.map((t) => t.name);
+if (new Set(names).size !== names.length) throw new Error('range: 細かい分野の名前が重なっています（任意の範囲では、名前で見分けます）');
+const terms = all.flatMap((t) => t.terms);
+const questions = all.flatMap((t) => t.questions);
+// 並べかえの問題の、はじめの並び：節のページと同じ（節の中で何問目か）
+const seeds = all.flatMap((t) => t.questions.map((_, i) => i + 1));
+const headOfName = (name: string) => {
+  const t = all.find((x) => x.name === name)!;
+  return `${chapterLabel(t.no)} ${sectionLabel(t.sec)} ${t.name}`;
+};
+const titleOf = (id?: string) => (id ? labById(id)?.title : undefined);
+// ブラウザで使う、節の一覧（slug・名前・章・節・数・クイズの ID）
+const secs = all.map((t) => ({ slug: t.slug, name: t.name, no: t.no, sec: t.sec, terms: t.terms.length, labs: t.labs.length, quiz: t.questions.map((q) => q.id) }));
+const TABS = [
+  { key: 'terms', label: '用語' },
+  { key: 'labs', label: 'しくみ' },
+  { key: 'quiz', label: 'クイズ' },
+] as const;
+---
+
+<Base title={RANGE.label} description={`${RANGE.label}：${RANGE.desc}`} current="joho">
+  <header class="page-head with-tabs">
+    <div class="wrap" data-range-page>
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">{RANGE.label}</li>
+      </ol>
+      <h1 class="page-title">
+        <span class="t-ic" aria-hidden="true" set:html={groupIcon('range')} />
+        {RANGE.label}
+      </h1>
+      <div class="bar">
+        <p class="sum" data-sum>選んでいません</p>
+        <button type="button" class="btn sub change" data-range-open aria-haspopup="dialog">範囲を変える</button>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="学び方" data-shown hidden>
+        {
+          TABS.map((x) => (
+            <button type="button" class="tab" role="tab" id={`tab-${x.key}`} aria-controls={`panel-${x.key}`} aria-selected="false" data-tab={x.key}>
+              {x.label}
+              <span class="cnt" data-n={x.key} />
+            </button>
+          ))
+        }
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap section" data-shown hidden>
+    <div class="panel" id="panel-terms" role="tabpanel" aria-labelledby="tab-terms" data-panel="terms">
+      <TermGlossary terms={terms} topics={names} labById={labById} headOf={headOfName} range />
+    </div>
+    <div class="panel" id="panel-labs" role="tabpanel" aria-labelledby="tab-labs" data-panel="labs" hidden>
+      {
+        all
+          .filter((t) => t.labs.length > 0)
+          .map((t) => (
+            <section class="lab-group" data-lab-topic={t.slug} aria-label={headOfName(t.name)}>
+              <h2 class="lab-h">{headOfName(t.name)}</h2>
+              <div class="list">
+                {t.labs.map((lab) => (
+                  <LabItem lab={lab} beforeTitle={titleOf(lab.before)} />
+                ))}
+              </div>
+            </section>
+          ))
+      }
+    </div>
+    <div class="panel" id="panel-quiz" role="tabpanel" aria-labelledby="tab-quiz" data-panel="quiz" hidden>
+      <QuizPlayer questions={questions} labById={labById} termOf={termOf} termHrefOf={termHrefOf} more={[]} seeds={seeds} range />
+    </div>
+  </div>
+
+  <RangePicker inline />
+  <script is:inline type="application/json" data-secs set:html={JSON.stringify(secs)} />
+
+<script>
+  type Sec = { slug: string; name: string; no: number; sec: number; terms: number; labs: number; quiz: string[] };
+  type Tab = 'terms' | 'labs' | 'quiz';
+  const KEY = 'sawatte.range.v1';
+  const head = document.querySelector<HTMLElement>('[data-range-page]');
+  if (head) {
+    const secs: Sec[] = JSON.parse(document.querySelector('[data-secs]')!.textContent || '[]');
+    const dlg = document.querySelector<HTMLDialogElement>('[data-range-dialog]')!;
+    const glossary = document.querySelector<HTMLElement>('[data-glossary]')!;
+    const quiz = document.querySelector<HTMLElement>('[data-quiz]')!;
+    const tabs = [...head.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+    const known = new Set(secs.map((s) => s.slug));
+
+    // ---- はじめの範囲：URL（?s=）→ この端末に覚えた範囲 ----
+    const params = new URLSearchParams(location.search);
+    let picked: string[] = [];
+    if (params.has('s')) picked = (params.get('s') || '').split(',');
+    else
+      try {
+        picked = JSON.parse(localStorage.getItem(KEY) || '[]');
+      } catch {}
+    picked = picked.filter((s) => known.has(s));
+    const v = params.get('v');
+    let tab: Tab = v === 'quiz' || v === 'labs' ? v : 'terms';
+    let quizDirty = true; // 範囲が変わって、クイズを最初からにする必要があるか
+
+    const selected = () => secs.filter((s) => picked.includes(s.slug));
+    const count = (k: 'terms' | 'labs') => selected().reduce((n, s) => n + s[k], 0);
+
+    // 範囲の短い説明：章の節をぜんぶ選んだら「第1章」、一部なら「第1章（第1節・第3節）」
+    function summary(sel: Sec[]) {
+      if (!sel.length) return '選んでいません';
+      const nos = [...new Set(sel.map((s) => s.no))];
+      return nos
+        .map((no) => {
+          const inCh = secs.filter((s) => s.no === no);
+          const on = sel.filter((s) => s.no === no);
+          return on.length === inCh.length ? `第${no}章` : `第${no}章（${on.map((s) => `第${s.sec}節`).join('・')}）`;
+        })
+        .join('、');
+    }
+
+    function startQuiz() {
+      const ids = selected().flatMap((s) => s.quiz);
+      if (ids.length) quiz.dispatchEvent(new CustomEvent('sawatte:quiz-start', { detail: { ids } }));
+      quizDirty = false;
+    }
+
+    function saveUrl() {
+      const q = new URLSearchParams();
+      if (picked.length) q.set('s', picked.join(','));
+      if (tab !== 'terms') q.set('v', tab);
+      const qs = q.toString().replace(/%2C/g, ',');
+      history.replaceState(history.state, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+      dlg.dataset.current = picked.join(',');
+    }
+
+    function showTab(t: Tab, focus = false) {
+      // しくみがない範囲では、しくみのタブは出さない
+      if (t === 'labs' && count('labs') === 0) t = 'terms';
+      tab = t;
+      tabs.forEach((b) => {
+        const on = b.dataset.tab === t;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      });
+      document.querySelectorAll<HTMLElement>('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== t));
+      if (t === 'quiz' && quizDirty) startQuiz();
+      saveUrl();
+    }
+
+    function apply() {
+      const sel = selected();
+      head!.querySelector('[data-sum]')!.textContent = summary(sel);
+      head!.querySelector('[data-n="terms"]')!.textContent = `${count('terms')}語`;
+      head!.querySelector('[data-n="labs"]')!.textContent = `${count('labs')}本`;
+      head!.querySelector('[data-n="quiz"]')!.textContent = `${sel.reduce((n, s) => n + s.quiz.length, 0)}問`;
+      tabs.find((b) => b.dataset.tab === 'labs')!.hidden = count('labs') === 0;
+      document.querySelectorAll<HTMLElement>('[data-shown]').forEach((x) => (x.hidden = sel.length === 0));
+      document.querySelectorAll<HTMLElement>('[data-lab-topic]').forEach((g) => (g.hidden = !picked.includes(g.dataset.labTopic!)));
+      glossary.dispatchEvent(new CustomEvent('sawatte:range', { detail: { topics: sel.map((s) => s.name) } }));
+      quizDirty = true;
+      showTab(tab);
+    }
+
+    // 「範囲を変える」のポップアップで決定したとき
+    document.addEventListener('sawatte:range-picked', (e) => {
+      picked = (e as CustomEvent<{ slugs: string[] }>).detail.slugs.filter((s) => known.has(s));
+      apply();
+    });
+    tabs.forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab as Tab)));
+    // タブは ← → でも移れる
+    head.querySelector('[role="tablist"]')!.addEventListener('keydown', (e) => {
+      const k = (e as KeyboardEvent).key;
+      if (k !== 'ArrowLeft' && k !== 'ArrowRight') return;
+      e.preventDefault();
+      const shown = tabs.filter((b) => !b.hidden);
+      const i = shown.findIndex((b) => b.dataset.tab === tab);
+      showTab(shown[(i + (k === 'ArrowRight' ? 1 : -1) + shown.length) % shown.length].dataset.tab as Tab, true);
+    });
+
+    if (picked.length)
+      try {
+        localStorage.setItem(KEY, JSON.stringify(picked));
+      } catch {}
+    apply();
+    // 範囲が決まっていなければ、すぐに選ぶポップアップを出す
+    if (!picked.length) head.querySelector<HTMLButtonElement>('[data-range-open]')!.click();
+  }
+</script>
+</Base>
+
+<style>
+  .page-head.with-tabs { padding-bottom: 0; }
+  .page-title .t-ic { display: inline-flex; vertical-align: -0.12em; margin-right: 0.3em; color: var(--accent); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 14px; }
+  .sum { margin: 0; font-weight: 700; color: var(--ink-2); }
+  .change { padding-top: 6px; padding-bottom: 6px; font-size: 14px; }
+
+  /* 学び方のタブ（節のページと同じ見た目） */
+  .tabs { display: flex; gap: 4px; margin-top: 22px; }
+  .tabs[hidden], [data-shown][hidden], .panel[hidden], .tab[hidden], .lab-group[hidden] { display: none; }
+  .tab {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    flex: none;
+    margin-bottom: -1px;
+    padding: 12px 20px 11px;
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: var(--r) var(--r) 0 0;
+    background: none;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .tab:hover { background: var(--accent-tint); color: var(--accent); }
+  .tab[aria-selected='true'] { border-color: var(--line-strong); background: var(--bg); color: var(--ink); box-shadow: inset 0 3px 0 var(--accent); }
+  .cnt { font-size: 12px; font-weight: 400; color: var(--muted); }
+
+  .lab-group + .lab-group { margin-top: 36px; }
+  .lab-h { margin: 0 0 8px; font-size: 18px; }
+  .list { border-top: 2px solid var(--ink); }
+
+  @media (max-width: 600px) {
+    .tabs { margin-top: 18px; gap: 0; }
+    .tab { flex: 1 1 0; flex-direction: column; align-items: center; gap: 0; min-width: 0; padding: 8px 4px 7px; font-size: 15px; line-height: 1.4; }
+    .tab .cnt { font-size: 11px; }
+  }
+</style>

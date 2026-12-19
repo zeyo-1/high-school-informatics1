@@ -14,7 +14,7 @@ const { exams } = await getCatalog();
 const using = exams.filter((e) => e.sections.some((s) => s.blanks.some((b) => b.pattern === p.id))).map((e) => ({ title: e.title, part: e.part, href: examHref(e.id) }));
 ---
 
-<Base title={`${p.name}（${m.label}）`} description={`${m.label}「${p.name}」：${p.lead}${SET_SIZE}問を解くたびに、数値やプログラムが変わります。`} current="patterns">
+<Base title={`${p.name}（${m.label}）`} description={`${m.label}「${p.name}」：${p.lead}${SET_SIZE}問を解くたびに、数値やプログラムが変わります。`} current="kyotsu">
   <header class="page-head">
     <div class="wrap">
       <ol class="crumb">

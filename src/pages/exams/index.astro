@@ -1,24 +1,80 @@
 ---
-// 共通テスト演習：分野を選ぶページ。分野をまたぐ大問（第1問の形など）は、いちばん上に並べる
-import ModeIndex from '../../components/ModeIndex.astro';
+// 共通テスト演習：すべての大問の一覧。いちばん上に分野をまたぐ大問（第1問の形など）、
+// その下に章・節ごとの大問（節の名前は、その節の学習ページへのリンク）。トップの「共通テスト」にも同じ大問が並ぶ。
+// 章の見出しには #field-4 のような名前をつけている（以前の URL や、大問のページのパンくずから来る）
+import Base from '../../layouts/Base.astro';
 import ExamList from '../../components/ExamList.astro';
-import { getCatalog } from '../../lib/catalog';
-const { mixedExams } = await getCatalog();
+import { getCatalog, href, modeOf, topicHref, fieldAnchor } from '../../lib/catalog';
+import { chapterLabel, sectionLabel, topicIcon, unitIcon } from '../../lib/chapters';
+const { units, topicsOf, mixedExams } = await getCatalog();
+const m = modeOf('exams');
+const chapters = units
+  .map((u) => ({ u, topics: topicsOf(u.no).filter((t) => t.exams.length > 0) }))
+  .filter((c) => c.topics.length > 0);
 ---
 
-<ModeIndex mode="exams">
+<Base title={m.label} description={`${m.label}：${m.desc}`} current="kyotsu">
+  <header class="page-head">
+    <div class="wrap">
+      <ol class="crumb">
+        <li><a href={href()}>トップ</a></li>
+        <li aria-current="page">{m.label}</li>
+      </ol>
+      <div class="title-row">
+        <span class="mark" aria-hidden="true">{m.mark}</span>
+        <div>
+          <h1 class="page-title">{m.label}</h1>
+          <p class="page-lead">{m.desc}</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
   {
     mixedExams.length > 0 && (
       <section class="wrap section" id="mixed" aria-labelledby="mixed-h">
-        <h2 id="mixed-h" class="mixed-h">分野をまたぐ問題</h2>
-        <p class="mixed-note">いくつもの分野から出る小問です。最後まで解いてから、まとめて答え合わせをします。</p>
+        <h2 id="mixed-h" class="ch-h">分野をまたぐ問題</h2>
         <ExamList exams={mixedExams} />
       </section>
     )
   }
-</ModeIndex>
+
+  {
+    chapters.map(({ u, topics }) => (
+      <section class="wrap section" id={fieldAnchor(u.no)} aria-labelledby={`ch-${u.no}`}>
+        <h2 id={`ch-${u.no}`} class="ch-h">
+          <span class="ch-ic" aria-hidden="true" set:html={unitIcon(u.no)} />
+          <span class="ch-no no">{chapterLabel(u.no)}</span>
+          {u.name}
+        </h2>
+        {topics.map((t) => (
+          <div class="sec">
+            <h3 class="sec-h">
+              <a href={topicHref('terms', u.no, t.slug)}>
+                <span class="sec-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
+                <span class="sec-no no">{sectionLabel(t.sec)}</span>
+                {t.name}
+              </a>
+            </h3>
+            <ExamList exams={t.exams} hn="h4" />
+          </div>
+        ))}
+      </section>
+    ))
+  }
+</Base>
 
 <style>
-  .mixed-h { font-size: 18px; }
-  .mixed-note { margin: 2px 0 14px; color: var(--muted); font-size: 14px; }
+  .title-row { display: flex; gap: 18px; align-items: flex-start; }
+  .title-row .mark { font-size: 20px; margin-top: 4px; }
+  .section { scroll-margin-top: 12px; }
+  .ch-h { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-bottom: 14px; font-size: 20px; }
+  .ch-ic { display: flex; font-size: 26px; color: var(--accent); }
+  .ch-no { font-size: 14px; color: var(--accent); }
+  .sec + .sec { margin-top: 28px; }
+  .sec-h { margin: 0 0 8px; font-size: 16px; }
+  .sec-h a { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); text-decoration: none; }
+  .sec-h a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 0.22em; }
+  .sec-ic { display: flex; font-size: 20px; color: var(--accent); }
+  .sec-no { font-size: 12px; color: var(--accent); }
 </style>

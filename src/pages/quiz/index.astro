@@ -1,5 +1,7 @@
 ---
-import ModeIndex from '../../components/ModeIndex.astro';
+// 以前の「クイズで学ぶ」の入口。トップの「情報Ⅰ」へ移動する
+// （/quiz/#field-4 のように章が指定されていたら、その章を開く）
+import FieldRedirect from '../../components/FieldRedirect.astro';
 ---
 
-<ModeIndex mode="quiz" />
+<FieldRedirect />

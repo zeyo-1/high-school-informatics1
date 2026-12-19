@@ -1,0 +1,184 @@
+---
+// 任意の範囲：章・節を選ぶポップアップ（<dialog>）。
+//  - [data-range-open] を押すと開く。はじめは、この端末で前に選んだ範囲（localStorage の sawatte.range.v1）にチェックが入る
+//  - 「決定」：選んだ範囲を覚えて、学習ページ（/range/?s=節,節）へ移る
+//    inline のとき（学習ページの「範囲を変える」）は移らずに、sawatte:range-picked イベント（detail.slugs）を出す
+//    そのときのはじめのチェックは、data-current（今の範囲）
+// 範囲はどこにも送らない
+import { getCatalog, rangeHref } from '../lib/catalog';
+import { chapterLabel, sectionLabel, unitIcon } from '../lib/chapters';
+
+interface Props {
+  inline?: boolean;
+}
+const { inline = false } = Astro.props;
+const { units, topicsOf } = await getCatalog();
+const chapters = units.map((u) => ({ u, topics: topicsOf(u.no) }));
+const secs = chapters.flatMap(({ u, topics }) =>
+  topics.map((t) => ({ slug: t.slug, no: u.no, sec: t.sec, terms: t.terms.length, labs: t.labs.length, quiz: t.questions.length })),
+);
+const nums = (t: (typeof secs)[number]) => [`${t.terms}語`, ...(t.labs ? [`${t.labs}本`] : []), `${t.quiz}問`].join('・');
+---
+
+<dialog class="rp" data-range-dialog data-inline={inline ? '' : undefined} data-href={rangeHref()} aria-labelledby="rp-h">
+  <div class="rp-box">
+    <header class="rp-head">
+      <h2 id="rp-h" class="rp-title">任意の範囲</h2>
+      <button type="button" class="rp-x" data-rp-close aria-label="閉じる">×</button>
+    </header>
+    <div class="rp-body">
+      {
+        chapters.map(({ u, topics }) => (
+          <fieldset class="rp-ch">
+            <legend class="sr-only">
+              {chapterLabel(u.no)} {u.name}
+            </legend>
+            <label class="rp-chap">
+              <input type="checkbox" data-rp-chap={u.no} />
+              <span class="rp-ic" aria-hidden="true" set:html={unitIcon(u.no)} />
+              <span class="rp-cno no">{chapterLabel(u.no)}</span>
+              <span class="rp-cname phrase">{u.name}</span>
+            </label>
+            <div class="rp-secs">
+              {topics.map((t) => (
+                <label class="rp-sec">
+                  <input type="checkbox" data-rp-sec={t.slug} data-unit={u.no} />
+                  <span class="rp-sno no">{sectionLabel(t.sec)}</span>
+                  <span class="rp-st phrase">{t.name}</span>
+                  <span class="rp-n">{nums(secs.find((x) => x.slug === t.slug)!)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))
+      }
+    </div>
+    <footer class="rp-foot">
+      <p class="rp-sum" data-rp-sum aria-live="polite">選んでいません</p>
+      <div class="rp-btns">
+        <button type="button" class="btn sub" data-rp-close>キャンセル</button>
+        <button type="button" class="btn" data-rp-ok disabled>決定</button>
+      </div>
+    </footer>
+  </div>
+  <script is:inline type="application/json" data-rp-secs set:html={JSON.stringify(secs)} />
+</dialog>
+
+<script>
+  type Sec = { slug: string; no: number; sec: number; terms: number; labs: number; quiz: number };
+  const KEY = 'sawatte.range.v1';
+  const dlg = document.querySelector<HTMLDialogElement>('[data-range-dialog]');
+  if (dlg) {
+    const secs: Sec[] = JSON.parse(dlg.querySelector('[data-rp-secs]')!.textContent || '[]');
+    const boxes = [...dlg.querySelectorAll<HTMLInputElement>('[data-rp-sec]')];
+    const chaps = [...dlg.querySelectorAll<HTMLInputElement>('[data-rp-chap]')];
+    const ok = dlg.querySelector<HTMLButtonElement>('[data-rp-ok]')!;
+    const sum = dlg.querySelector<HTMLElement>('[data-rp-sum]')!;
+    const picked = () => boxes.filter((b) => b.checked).map((b) => b.dataset.rpSec!);
+
+    function update() {
+      chaps.forEach((c) => {
+        const mine = boxes.filter((b) => b.dataset.unit === c.dataset.rpChap);
+        const n = mine.filter((b) => b.checked).length;
+        c.checked = n === mine.length;
+        c.indeterminate = n > 0 && n < mine.length;
+      });
+      const sel = secs.filter((s) => picked().includes(s.slug));
+      const n = (k: 'terms' | 'labs' | 'quiz') => sel.reduce((a, s) => a + s[k], 0);
+      sum.textContent = sel.length
+        ? [`${sel.length}節`, `用語 ${n('terms')}語`, ...(n('labs') ? [`しくみ ${n('labs')}本`] : []), `クイズ ${n('quiz')}問`].join('・')
+        : '選んでいません';
+      ok.disabled = sel.length === 0;
+    }
+    function open() {
+      let start: string[] = [];
+      if (dlg!.dataset.current !== undefined) start = dlg!.dataset.current.split(',').filter(Boolean);
+      else
+        try {
+          start = JSON.parse(localStorage.getItem(KEY) || '[]');
+        } catch {}
+      boxes.forEach((b) => (b.checked = start.includes(b.dataset.rpSec!)));
+      update();
+      dlg!.showModal();
+      dlg!.querySelector<HTMLElement>('.rp-body')!.scrollTop = 0;
+    }
+
+    boxes.forEach((b) => b.addEventListener('change', update));
+    chaps.forEach((c) =>
+      c.addEventListener('change', () => {
+        boxes.filter((b) => b.dataset.unit === c.dataset.rpChap).forEach((b) => (b.checked = c.checked));
+        update();
+      }),
+    );
+    dlg.querySelectorAll('[data-rp-close]').forEach((b) => b.addEventListener('click', () => dlg.close()));
+    // ポップアップの外（うすい黒の所）を押しても閉じる
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+    ok.addEventListener('click', () => {
+      const slugs = picked();
+      if (!slugs.length) return;
+      try {
+        localStorage.setItem(KEY, JSON.stringify(slugs));
+      } catch {}
+      if (dlg.hasAttribute('data-inline')) {
+        dlg.close();
+        document.dispatchEvent(new CustomEvent('sawatte:range-picked', { detail: { slugs } }));
+      } else location.href = `${dlg.dataset.href}?s=${slugs.join(',')}`;
+    });
+    document.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest('[data-range-open]');
+      if (!b) return;
+      e.preventDefault();
+      open();
+    });
+  }
+</script>
+
+<style>
+  .rp {
+    width: min(920px, calc(100% - 32px));
+    max-height: min(86vh, 900px);
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .rp::backdrop { background: rgb(15 23 42 / 0.45); }
+  .rp[open] { display: flex; }
+  .rp-box { display: flex; flex-direction: column; width: 100%; max-height: inherit; min-height: 0; }
+  .rp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .rp-title { margin: 0; font-size: 19px; }
+  .rp-x { width: 40px; height: 40px; margin: -6px -8px -6px 0; border: 0; background: none; color: var(--ink-2); font-size: 26px; line-height: 1; cursor: pointer; border-radius: var(--r); }
+  .rp-x:hover { background: var(--accent-tint); color: var(--accent); }
+  .rp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px 12px; overscroll-behavior: contain; }
+  .rp-ch { margin: 0; padding: 10px 0 6px; border: 0; min-width: 0; }
+  .rp-ch + .rp-ch { border-top: 1px solid var(--line); }
+  .rp-chap { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-weight: 700; cursor: pointer; }
+  .rp-chap > :not(.rp-cname) { flex: none; }
+  .rp-cname { min-width: 0; }
+  .rp-ic { display: flex; font-size: 22px; color: var(--accent); }
+  .rp-cno { font-size: 13px; color: var(--accent); }
+  .rp-secs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 28px; margin: 4px 0 0 26px; }
+  .rp-sec { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 6px 0; cursor: pointer; font-size: 15px; }
+  .rp-sno { font-size: 12px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+  .rp-n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .rp input[type='checkbox'] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); align-self: center; }
+  .rp-sec:hover .rp-st, .rp-chap:hover .rp-cname { color: var(--accent); }
+  .rp-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--bg-alt); }
+  .rp-sum { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+  .rp-btns { display: flex; gap: 10px; margin-left: auto; }
+
+  @media (max-width: 600px) {
+    .rp { width: calc(100% - 16px); max-height: 92vh; }
+    .rp-head, .rp-foot { padding: 12px 14px; }
+    .rp-body { padding: 4px 14px 10px; }
+    .rp-secs { margin-left: 0; grid-template-columns: 1fr; }
+    .rp-sec { font-size: 14px; padding: 8px 0; }
+    /* スマホでは、節ごとの数を出さない（名前を1行に収める。合計は下に出る） */
+    .rp-n { display: none; }
+    .rp-btns { width: 100%; }
+    .rp-btns .btn { flex: 1; }
+  }
+</style>

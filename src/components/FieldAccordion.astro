@@ -1,27 +1,14 @@
 ---
-// 「分野を選ぶ」の一覧（3つの学び方で共通）。
-// 分野を押すとその場で開き、細かい分野と、その中身の一部（主な用語・出てくる用語・教材名）が出る。
-// 細かい分野を押すと、その学習ページへ移る。
-import { getCatalog, labHref, topicHref, fieldAnchor, QUEST_TYPES, type TopicModeKey } from '../lib/catalog';
+// 謎解きの一覧（/nazo/。謎解きは授業で使う教材なので、メニューには出さず、先生向けのページから案内する）。
+// 分野（章）を押すとその場で開き、節ごとに謎解きのカード（サムネイルとゲームの名前）が出る。
+// 章はいくつでも同時に開ける。カードを押すと、その節の謎解きのページへ移る。
+// （ふだんの学習は、トップの「情報Ⅰ」＝ TopList.astro から）
+import { getCatalog, topicHref, fieldAnchor, QUEST_TYPES } from '../lib/catalog';
 import { questThumb } from '../lib/thumb';
 import { chapterLabel, sectionLabel, topicIcon, unitIcon } from '../lib/chapters';
 
-interface Props {
-  mode: TopicModeKey;
-}
-const { mode } = Astro.props;
-const MAIN = 4; // 細かい分野のカードに出す数
-const { units, topicsOf, topicCount, topicCountText, hasPage, countText, relatedLabsOf } = await getCatalog();
-
-/** 細かい分野のカードに出す見出しと中身 */
-function preview(t: ReturnType<typeof topicsOf>[number]) {
-  if (mode === 'terms') return { head: '主な用語', items: t.terms.map((x) => x.term) };
-  if (mode === 'labs') return { head: '教材', items: t.labs.map((x) => x.title) };
-  if (mode === 'nazo') return { head: '謎解き', items: t.quests.map((x) => x.title) };
-  if (mode === 'exams') return { head: '大問', items: t.exams.map((x) => `第${x.part}問の形「${x.title}」`) };
-  const words = [...new Set(t.questions.flatMap((q) => q.terms))];
-  return words.length ? { head: '出てくる用語', items: words } : { head: '問題の例', items: t.questions.slice(0, 1).map((q) => q.q) };
-}
+const mode = 'nazo';
+const { units, topicsOf, topicCount, topicCountText, hasPage, countText } = await getCatalog();
 ---
 
 <div class="acc">
@@ -44,130 +31,55 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
             <div class="row">{head}</div>
           </div>
         );
-      const topics = topicsOf(u.no);
-      const related = mode === 'labs' ? relatedLabsOf(u.no) : [];
       return (
-        <details class="fld" id={fieldAnchor(u.no)} name="fields">
+        <details class="fld" id={fieldAnchor(u.no)}>
           <summary class="row">
             {head}
             <span class="chev" aria-hidden="true" />
           </summary>
           <div class="panel">
-            {topics.length > 0 && (
-              <>
-                <p class="panel-h">細かい分野を選ぶ</p>
-                <ul class="topics">
-                  {topics.map((t) => {
-                    const n = topicCount(mode, t);
-                    const p = preview(t);
-                    const shown = p.items.slice(0, MAIN);
-                    const rest = p.items.length - shown.length;
-                    // 謎解きは、サムネイルとゲームの名前を出す
-                    if (mode === 'nazo')
-                      return (
-                        <li>
-                          {n > 0 ? (
-                            <a class="topic game" href={topicHref(mode, u.no, t.slug)}>
-                              <span class="g-thumb" set:html={questThumb(t.quests[0])} />
-                              <span class="t-top">
-                                <span class="t-head">
-                                  <span class="t-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
-                                  <span class="t-title">
-                                    <span class="t-sec no">{sectionLabel(t.sec)}</span>
-                                    <span class="t-name phrase">{t.name}</span>
-                                  </span>
-                                </span>
-                                <span class="t-count">{topicCountText(mode, t)}</span>
-                              </span>
-                              <span class="g-list">
-                                {t.quests.map((q) => (
-                                  <span class="g-title">
-                                    <span class="g-type">{QUEST_TYPES[q.type]}</span>
-                                    <span class="phrase">{q.title}</span>
-                                  </span>
-                                ))}
-                              </span>
-                            </a>
-                          ) : (
-                            <div class="topic game off" aria-disabled="true">
-                              <span class="g-thumb none" aria-hidden="true" />
-                              <span class="t-top">
-                                <span class="t-head">
-                                  <span class="t-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
-                                  <span class="t-title">
-                                    <span class="t-sec no">{sectionLabel(t.sec)}</span>
-                                    <span class="t-name phrase">{t.name}</span>
-                                  </span>
-                                </span>
-                                <span class="t-count">準備中</span>
-                              </span>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    return (
-                      <li>
-                        {n > 0 ? (
-                          <a class="topic" href={topicHref(mode, u.no, t.slug)}>
-                            <span class="t-top">
-                              <span class="t-head">
-                                <span class="t-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
-                                <span class="t-title">
-                                  <span class="t-sec no">{sectionLabel(t.sec)}</span>
-                                  <span class="t-name phrase">{t.name}</span>
-                                </span>
-                              </span>
-                              <span class="t-count">{topicCountText(mode, t)}</span>
-                            </span>
-                            <span class="t-main-h">{p.head}</span>
-                            <span class="t-main">
-                              {shown.map((x, i) => (
-                                <>
-                                  <span class={p.head === '問題の例' ? 't-q' : 'tm'}>{x}</span>
-                                  {i < shown.length - 1 && '、'}
-                                </>
-                              ))}
-                              {rest > 0 && <span class="t-rest">ほか{rest}{p.head === '教材' || p.head === '謎解き' ? '本' : '語'}</span>}
-                            </span>
-                          </a>
-                        ) : (
-                          <div class="topic off" aria-disabled="true">
-                            <span class="t-top">
-                              <span class="t-head">
-                                <span class="t-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
-                                <span class="t-title">
-                                  <span class="t-sec no">{sectionLabel(t.sec)}</span>
-                                  <span class="t-name phrase">{t.name}</span>
-                                </span>
-                              </span>
-                              <span class="t-count">準備中</span>
-                            </span>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            {related.length > 0 && (
-              <>
-                <p class="panel-h">この分野にも関係する教材（ほかの分野の教材）</p>
-                <ul class="topics">
-                  {related.map((lab) => (
-                    <li>
-                      <a class="topic" href={labHref(lab.id)}>
+            <ul class="topics">
+              {topicsOf(u.no).map((t) => {
+                const title = (
+                  <span class="t-head">
+                    <span class="t-ic" aria-hidden="true" set:html={topicIcon(t.slug)} />
+                    <span class="t-title">
+                      <span class="t-sec no">{sectionLabel(t.sec)}</span>
+                      <span class="t-name phrase">{t.name}</span>
+                    </span>
+                  </span>
+                );
+                return (
+                  <li>
+                    {topicCount(mode, t) > 0 ? (
+                      <a class="topic game" href={topicHref(mode, u.no, t.slug)}>
+                        <span class="g-thumb" set:html={questThumb(t.quests[0])} />
                         <span class="t-top">
-                          <span class="t-name phrase">{lab.title}</span>
-                          <span class="t-count">{chapterLabel(lab.unit)}</span>
+                          {title}
+                          <span class="t-count">{topicCountText(mode, t)}</span>
                         </span>
-                        <span class="t-main">{lab.catch}</span>
+                        <span class="g-list">
+                          {t.quests.map((q) => (
+                            <span class="g-title">
+                              <span class="g-type">{QUEST_TYPES[q.type]}</span>
+                              <span class="phrase">{q.title}</span>
+                            </span>
+                          ))}
+                        </span>
                       </a>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+                    ) : (
+                      <div class="topic game off" aria-disabled="true">
+                        <span class="g-thumb none" aria-hidden="true" />
+                        <span class="t-top">
+                          {title}
+                          <span class="t-count">準備中</span>
+                        </span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </details>
       );
@@ -226,9 +138,7 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
   }
   .fld[open] .chev { transform: rotate(-135deg); margin-bottom: -4px; }
 
-  .panel { padding: 4px 8px 26px calc(3.2em + 24px); background: var(--accent-tint); }
-  .panel-h { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
-  .topics + .panel-h { margin-top: 22px; }
+  .panel { padding: 14px 8px 26px calc(3.2em + 24px); background: var(--accent-tint); }
   .topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
   .topic {
     display: flex;
@@ -250,11 +160,6 @@ function preview(t: ReturnType<typeof topicsOf>[number]) {
   .t-sec { font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: 0.04em; }
   .t-name { font-size: 17px; font-weight: 700; font-feature-settings: 'palt' 1; }
   .t-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
-  .t-main-h { margin-top: 10px; font-size: 12px; font-weight: 700; color: var(--muted); }
-  .t-main { font-size: 15px; color: var(--ink-2); }
-  .t-top + .t-main { margin-top: 6px; font-size: 14px; }
-  .tm, .t-rest { white-space: nowrap; }
-  .t-rest { margin-left: 0.6em; font-size: 13px; color: var(--muted); }
   .topic.off, .topic.off .t-name, .topic.off .t-ic, .topic.off .t-sec { color: var(--faint); }
 
   /* 謎解き：サムネイルつきのカード */

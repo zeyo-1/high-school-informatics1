@@ -1,8 +1,8 @@
 ---
-// 共通テスト演習：細かい分野ごとの大問の一覧（例：/exams/3/programming/）
-import TopicLayout from '../../../components/TopicLayout.astro';
-import ExamList from '../../../components/ExamList.astro';
-import { getCatalog } from '../../../lib/catalog';
+// 以前の「節ごとの共通テスト演習」のURL（例：/exams/3/programming/）。
+// 演習は節のページのタブから外し、「共通テスト」の共通テスト演習の一覧にまとめたので、その一覧の章の所へ移動する
+import FieldRedirect from '../../../components/FieldRedirect.astro';
+import { getCatalog, modeHref } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
   const { units, topicsOf } = await getCatalog();
@@ -14,22 +14,6 @@ export async function getStaticPaths() {
 }
 
 const no = Number(Astro.params.unit);
-const slug = Astro.params.topic;
-const { units, topicsOf } = await getCatalog();
-const unit = units.find((u) => u.no === no)!;
-const topic = topicsOf(no).find((t) => t.slug === slug)!;
 ---
 
-<TopicLayout
-  mode="exams"
-  no={no}
-  slug={slug}
-  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」の共通テスト演習。${topic.exams.map((e) => e.title).join('・')}`}
->
-  <p class="intro phrase">大学入学共通テスト「情報Ⅰ」と同じ形の、オリジナルの大問です。最後まで解いてから、まとめて答え合わせをします。</p>
-  <ExamList exams={topic.exams} />
-</TopicLayout>
-
-<style>
-  .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; max-width: 46em; }
-</style>
+<FieldRedirect to={modeHref('exams', no)} label="共通テスト演習の一覧" />

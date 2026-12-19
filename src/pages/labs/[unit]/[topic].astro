@@ -1,7 +1,7 @@
 ---
-// しくみを学ぶ：細かい分野ごとの教材（例：/labs/4/network/）
-import TopicLayout from '../../../components/TopicLayout.astro';
-import LabItem from '../../../components/LabItem.astro';
+// しくみを学ぶ：節のページ（例：/labs/4/network/）。中身は SectionPage.astro（用語・しくみ・クイズを1ページに入れ、
+// タブで切りかえる）。このURLで開くと、最初に「しくみ」のタブが開く
+import SectionPage from '../../../components/SectionPage.astro';
 import { getCatalog } from '../../../lib/catalog';
 
 export async function getStaticPaths() {
@@ -14,29 +14,7 @@ export async function getStaticPaths() {
 }
 
 const no = Number(Astro.params.unit);
-const slug = Astro.params.topic;
-const { units, topicsOf, labsOf, labById } = await getCatalog();
-const unit = units.find((u) => u.no === no)!;
-const topic = topicsOf(no).find((t) => t.slug === slug)!;
-const all = labsOf(no);
-// 番号は、分野全体の中でのおすすめの順番
-const numOf = (id: string) => all.findIndex((l) => l.id === id) + 1;
-const titleOf = (id?: string) => (id ? labById(id)?.title : undefined);
+const slug = Astro.params.topic!;
 ---
 
-<TopicLayout
-  mode="labs"
-  no={no}
-  slug={slug}
-  description={`高校「情報Ⅰ」第${no}章 ${unit.name}「${topic.name}」を、動かして確かめるデジタル教材。${topic.labs.map((l) => l.title).join('・')}`}
->
-  {all.length > 1 && <p class="intro">番号は、第{no}章の中でのおすすめの順番です。どの教材からでも始められます。</p>}
-  <div class="list">
-    {topic.labs.map((lab) => <LabItem lab={lab} num={all.length > 1 ? numOf(lab.id) : undefined} beforeTitle={titleOf(lab.before)} />)}
-  </div>
-</TopicLayout>
-
-<style>
-  .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
-  .list { border-top: 2px solid var(--ink); }
-</style>
+<SectionPage mode="labs" no={no} slug={slug} />

@@ -1,0 +1,72 @@
+---
+// 節のページ（学習ページ）：用語・しくみ・クイズの中身を1ページに入れ、タブで切りかえる。
+// /terms/4/network/ /labs/4/network/ /quiz/4/network/ は、どれもこのページ。URL のちがいは、最初に開くタブだけ。
+// （タブの切りかえは TopicLayout.astro。ページを読みこまないので、すぐに切りかわる）
+import TopicLayout from './TopicLayout.astro';
+import TermGlossary from './TermGlossary.astro';
+import LabItem from './LabItem.astro';
+import QuizPlayer from './QuizPlayer.astro';
+import { getCatalog, topicHref, type SectionModeKey } from '../lib/catalog';
+import { chapterLabel } from '../lib/chapters';
+
+interface Props {
+  mode: SectionModeKey;
+  no: number;
+  slug: string;
+}
+const { mode, no, slug } = Astro.props;
+const { units, topicsOf, labsOf, labById, termOf, termHrefOf } = await getCatalog();
+const unit = units.find((u) => u.no === no)!;
+const topic = topicsOf(no).find((t) => t.slug === slug)!;
+const where = `高校「情報Ⅰ」${chapterLabel(no)} ${unit.name}「${topic.name}」`;
+const description = {
+  terms: `${where}の用語。${topic.terms.slice(0, 6).map((t) => t.term).join('・')}など${topic.terms.length}語。一覧で読むほか、単語カードで覚えられます。`,
+  labs: `${where}を、動かして確かめるデジタル教材。${topic.labs.map((l) => l.title).join('・')}`,
+  quiz: `${where}のクイズ（全${topic.questions.length}問）。1問ずつ答えると、すぐに解説が出ます。`,
+}[mode];
+
+// しくみ：番号は、章全体の中でのおすすめの順番
+const allLabs = labsOf(no);
+const numOf = (id: string) => allLabs.findIndex((l) => l.id === id) + 1;
+const titleOf = (id?: string) => (id ? labById(id)?.title : undefined);
+// クイズを解き終わったあとに出す「同じ節の、ほかの学び方」（このページのタブに切りかえる）
+const more = [
+  ...(topic.terms.length ? [{ label: `「${topic.name}」の用語を見る`, href: topicHref('terms', no, slug), tab: 'terms' }] : []),
+  ...(topic.labs.length ? [{ label: `「${topic.name}」のしくみを学ぶ`, href: topicHref('labs', no, slug), tab: 'labs' }] : []),
+];
+---
+
+<TopicLayout mode={mode} no={no} slug={slug} description={description}>
+  {
+    topic.terms.length > 0 && (
+      <div data-panel="terms" hidden={mode !== 'terms'}>
+        <TermGlossary terms={topic.terms} topics={[topic.name]} labById={labById} />
+      </div>
+    )
+  }
+  {
+    topic.labs.length > 0 && (
+      <div data-panel="labs" hidden={mode !== 'labs'}>
+        {allLabs.length > 1 && <p class="intro">番号は、{chapterLabel(no)}の中でのおすすめの順番です。どの教材からでも始められます。</p>}
+        <div class="list">
+          {topic.labs.map((lab) => (
+            <LabItem lab={lab} num={allLabs.length > 1 ? numOf(lab.id) : undefined} beforeTitle={titleOf(lab.before)} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+  {
+    topic.questions.length > 0 && (
+      <div data-panel="quiz" hidden={mode !== 'quiz'}>
+        <QuizPlayer questions={topic.questions} labById={labById} termOf={termOf} termHrefOf={termHrefOf} more={more} />
+      </div>
+    )
+  }
+</TopicLayout>
+
+<style>
+  [data-panel][hidden] { display: none; }
+  .intro { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
+  .list { border-top: 2px solid var(--ink); }
+</style>

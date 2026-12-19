@@ -1,5 +1,6 @@
 // 分野・教材・用語・クイズのデータをまとめて読み、まちがいがないか確かめる
-import { hasTopicIcon, hasUnitIcon } from './chapters';
+import { hasPatternIcon, hasTopicIcon, hasUnitIcon } from './chapters';
+import { richProblem } from './rich';
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -107,14 +108,42 @@ export type ModeKey = ModeInfo['key'];
 /** 分野・細かい分野ごとに並べる学び方 */
 export type TopicModeKey = Extract<ModeInfo, { byTopic: true }>['key'];
 export const modeOf = <K extends ModeKey>(key: K) => ALL_MODES.find((m) => m.key === key)! as Extract<ModeInfo, { key: K }>;
-/** メニューに出す5つの学び方 */
-export const MODES = ALL_MODES.filter((m) => m.menu);
-/** メニューに出す学び方のうち、分野ごとに並べるもの（トップの一覧表と、学習ページの「学び方」のボタン） */
-export const TOPIC_MODES = ALL_MODES.filter((m): m is Extract<ModeInfo, { byTopic: true; menu: true }> => m.menu && m.byTopic);
+/**
+ * 節のページ（学習ページ）のタブに並べる学び方：用語・しくみ・クイズ
+ * （共通テスト演習は「共通テスト」の側から開く。謎解きはメニューに出さない）
+ */
+export const TOPIC_MODES = ALL_MODES.filter(
+  (m): m is Extract<ModeInfo, { key: 'terms' | 'labs' | 'quiz' }> => m.key === 'terms' || m.key === 'labs' || m.key === 'quiz',
+);
+export type SectionModeKey = (typeof TOPIC_MODES)[number]['key'];
 
 export const fieldAnchor = (unit: number) => `field-${unit}`;
-/** 学び方のページ。分野を指定すると、その分野を開いた状態の「分野を選ぶ」ページ */
+/** 学び方のページ（パターン・共通テスト演習・謎解き）。分野を指定すると、その分野の所 */
 export const modeHref = (key: ModeKey, unit?: number) => href(unit ? `${key}/#${fieldAnchor(unit)}` : `${key}/`);
+/** トップの「情報Ⅰ」。分野（章）を指定すると、その章を開いた状態 */
+export const fieldsHref = (unit?: number) => href(unit ? `#${fieldAnchor(unit)}` : '#joho1');
+/** トップの「共通テスト」 */
+export const examPrepHref = () => href('#kyotsu');
+/** 任意の範囲（トップのポップアップで章・節を選び、/range/?s=… の学習ページへ） */
+export const RANGE = {
+  key: 'range',
+  mark: '範',
+  label: '任意の範囲',
+  desc: '章・節を自由に選んで、その範囲の用語・しくみ・クイズをまとめて学びます。テスト前の復習に。',
+} as const;
+export const rangeHref = () => href('range/');
+/** 大学入試センターの「過去３年分の試験問題」（リンクだけ。問題はこのサイトに載せない） */
+export const PAST_EXAMS_URL = 'https://www.dnc.ac.jp/kyotsu/kakomondai/index.html';
+/**
+ * サイトのメニュー。トップの2つの分け方と同じ。
+ *  - 情報Ⅰ：任意の範囲・第1章〜第4章 → 節（学習ページで用語・しくみ・クイズを切りかえる）
+ *  - 共通テスト：パターンを学ぶ・共通テスト演習・過去問（大学入試センターへのリンク）
+ */
+export const MENU = [
+  { key: 'joho', label: '情報Ⅰ', short: '情報Ⅰ', href: fieldsHref() },
+  { key: 'kyotsu', label: '共通テスト', short: '共通テスト', href: examPrepHref() },
+] as const;
+export type MenuKey = (typeof MENU)[number]['key'];
 /** 細かい分野の学習ページ（例：/quiz/4/network/） */
 export const topicHref = (key: TopicModeKey, unit: number, slug: string) => href(`${key}/${unit}/${slug}/`);
 
@@ -145,6 +174,7 @@ export async function getCatalog() {
     if (!hasUnitIcon(u.no)) problems.push(`src/lib/chapters.ts: 第${u.no}章のアイコンがありません`);
     for (const sl of slugs) if (!hasTopicIcon(sl)) problems.push(`src/lib/chapters.ts: 細かい分野「${sl}」（節）のアイコンがありません`);
   }
+  for (const p of PATTERNS) if (!hasPatternIcon(p.id)) problems.push(`src/lib/chapters.ts: パターン「${p.id}」のアイコンがありません`);
 
   for (const lab of labs) {
     const unit = unitOf(lab.unit);
@@ -166,6 +196,15 @@ export async function getCatalog() {
       if (seen.has(t.term)) problems.push(`terms/${f.unit}.yaml: 用語「${t.term}」が2回出てきます`);
       seen.add(t.term);
       if (!topicNames(f.unit).includes(t.topic)) problems.push(`terms/${f.unit}.yaml:「${t.term}」の ${badTopic(f.unit, t.topic)}`);
+      const rp = richProblem(t.desc);
+      if (rp) problems.push(`terms/${f.unit}.yaml:「${t.term}」の desc：${rp}`);
+      // 読み方：漢字や英字をふくむ用語には reading（ふりがな）を書く。カタカナだけの用語は reading を書かず、en（英語）を書く
+      if (/[\p{Script=Han}A-Za-z]/u.test(t.term)) {
+        if (!t.reading) problems.push(`terms/${f.unit}.yaml:「${t.term}」に reading（読み方）を書いてください`);
+      } else {
+        if (t.reading) problems.push(`terms/${f.unit}.yaml:「${t.term}」はカタカナだけなので、reading は書かずに en（英語）を書いてください`);
+        if (!t.en) problems.push(`terms/${f.unit}.yaml:「${t.term}」に en（英語）を書いてください`);
+      }
       for (const id of t.labs)
         if (!labIds.has(id)) problems.push(`terms/${f.unit}.yaml:「${t.term}」の labs に書いた「${id}」という教材がありません`);
       terms.push({ ...t, unit: f.unit });
@@ -358,6 +397,8 @@ export async function getCatalog() {
   /** 細かい分野の、学び方ごとの数 */
   const topicCount = (mode: TopicModeKey, t: Topic) => itemsOf(mode, t).length;
 
+  /** 分野の中の用語（名前から） */
+  const termOf = (no: number, term: string) => termsOf(no).find((x) => x.term === term);
   /** 用語のページ内の場所へのリンク（例：/terms/4/network/#term-TCP） */
   const termHrefOf = (no: number, term: string) => {
     const t = termsOf(no).find((x) => x.term === term);
@@ -399,6 +440,7 @@ export async function getCatalog() {
     topicsOf,
     topicCount,
     topicSequence,
+    termOf,
     termHrefOf,
     countOf,
     /** その分野を、その学び方で開けるか（しくみを学ぶは、ほかの分野の関連教材だけでも開ける） */

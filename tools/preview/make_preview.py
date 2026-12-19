@@ -46,16 +46,19 @@ if RECORDS:
         'records/review/': 'review.html',
         'records/teacher/': 'teacher.html',
         'records/yearend/': 'yearend.html',
-        'quiz/': 'quiz.html',
+        # トップ（情報Ⅰ・共通テスト）と、任意の範囲
+        '': 'top.html',
+        'range/': 'range.html',
         **{f'quiz/{d.parent.name}/{d.name}/': f'quiz-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'quiz').glob('*/*')) if d.is_dir()},
+        # 節の学習ページ（/labs/… で開くと「しくみ」のタブ）
+        **{f'labs/{d.parent.name}/{d.name}/': f'labs-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'labs').glob('*/*')) if d.is_dir() and d.parent.name.isdigit()},
         # クイズの解説からリンクする用語のページ
         **{f'terms/{d.parent.name}/{d.name}/': f'terms-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'terms').glob('*/*')) if d.is_dir()},
         # パターンを学ぶ（一覧・パターンごと）
         'patterns/': 'patterns.html',
         **{f'patterns/{d.name}/': f'pattern-{d.name}.html' for d in sorted((DIST / 'patterns').glob('*')) if d.is_dir()},
-        # 共通テスト演習（一覧・細かい分野・大問）
+        # 共通テスト演習（一覧・大問。/exams/<章>/<節>/ は一覧へ移動するだけのページなので載せない）
         'exams/': 'exams.html',
-        **{f'exams/{d.parent.name}/{d.name}/': f'exams-{d.parent.name}-{d.name}.html' for d in sorted((DIST / 'exams').glob('*/*')) if d.is_dir() and d.parent.name != 'play'},
         **{f'exams/play/{d.name}/': f'exam-{d.name}.html' for d in sorted((DIST / 'exams' / 'play').glob('*')) if d.is_dir()},
         'nazo/': 'nazo.html',
         **{f'nazo/play/{d.name}/': f'play-{d.name}.html' for d in sorted((DIST / 'nazo' / 'play').glob('*')) if d.is_dir()},
@@ -88,7 +91,7 @@ def main():
         sys.exit('dist がありません。先に npm run build を実行してください。')
     OUT.mkdir(parents=True, exist_ok=True)
     for src, out in PAGES.items():
-        h = (DIST / src / 'index.html').read_text()
+        h = (DIST / src / 'index.html').read_text() if src else (DIST / 'index.html').read_text()
         h = re.sub(r'<link rel="stylesheet" href="' + BASE + r'([^"]+)">', lambda m: '<style>' + (DIST / m.group(1)).read_text() + '</style>', h)
 
         def copy_deps(js):

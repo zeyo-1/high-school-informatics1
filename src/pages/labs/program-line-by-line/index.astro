@@ -2,24 +2,23 @@
 // しくみを学ぶ「プログラムを1行ずつ動かす」（第3章「プログラミングの基本」）
 //   開発環境（IDE）のような1画面：左に STEP・お題・ミッション、右にエディタ・コンソール・変数。
 //   動きは src/scripts/codelab.ts、プログラムを読んで動かすしくみは src/scripts/proglang.ts
-import { chapterLabel } from '../../../lib/chapters';
+import { chapterLabel, sectionLabel } from '../../../lib/chapters';
 import Base from '../../../layouts/Base.astro';
-import { getCatalog, href, modeHref, topicHref, patternHref } from '../../../lib/catalog';
+import { getCatalog, href, fieldsHref, topicHref, patternHref } from '../../../lib/catalog';
 
 const { labById, topicsOf } = await getCatalog();
 const lab = labById('program-line-by-line')!;
 const topic = topicsOf(lab.unit).find((t) => t.name === lab.topic)!;
 ---
 
-<Base title={`${lab.title}（しくみを学ぶ）`} description={lab.catch} current="labs">
+<Base title={`${lab.title}（しくみを学ぶ）`} description={lab.catch} current="joho">
   <main id="main" class="lab" data-codelab>
     <div class="wrap head">
       <h1 class="lab-title">{lab.title}</h1>
       <ol class="crumb">
         <li><a href={href()}>トップ</a></li>
-        <li><a href={modeHref('labs')}>しくみを学ぶ</a></li>
-        <li><a href={modeHref('labs', lab.unit)}>{chapterLabel(lab.unit)}</a></li>
-        <li><a href={topicHref('labs', lab.unit, topic.slug)}>{topic.name}</a></li>
+        <li><a href={fieldsHref(lab.unit)}>{chapterLabel(lab.unit)}</a></li>
+        <li><a href={topicHref('labs', lab.unit, topic.slug)}>{sectionLabel(topic.sec)} {topic.name}</a></li>
       </ol>
     </div>
     <noscript><p class="wrap nojs">この教材を動かすには、JavaScript を有効にしてください。</p></noscript>

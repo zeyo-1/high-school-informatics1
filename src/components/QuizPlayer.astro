@@ -4,19 +4,37 @@
 // 答えるたびに「学習の出来事」（src/scripts/learn.ts）を出す。学習記録の開発版では、これを記録する
 // review：間違えた問題の出題（学習記録の開発版）。はじめは何も出さず、出題する問題を
 //         sawatte:quiz-start イベント（detail.ids に問題の ID）で受け取ってから始める
-import { labHref, type Question, type Lab } from '../lib/catalog';
+// range：任意の範囲。review と同じく sawatte:quiz-start で出題する問題を受け取る
+//        （何度でも受け取れる。受け取るたびに最初から）。解き終わったあとの「解き直す」も出す
+// 選択肢は毎回シャッフルする（ア・イ…は出した順）。
+// 答えたあとは、正解・不正解を ○・× でも見せる（結果の行と、正解の選択肢・選んだまちがいの選択肢）。
+// 解説の「関連」の用語は、押すとページを移らずに、その用語の説明のカード（<dialog>）を出す。カードの ☆ でお気に入りにできる。
+// 出し方の設定（まちがえた問題だけ・正答率の表示・問題のシャッフル）は、ふつうのクイズと range で出す。
+// 設定と、問題ごとの最後の正誤は、この端末のブラウザ（localStorage）にだけ残し、次に開いたときに引き継ぐ
+import { labHref, type Question, type Lab, type Term } from '../lib/catalog';
+import { richHtml } from '../lib/rich';
 import { figHtml } from '../lib/quizfig';
 import { runProgram } from '../scripts/proglang';
 
 interface Props {
   questions: Question[];
   labById: (id: string) => Lab | undefined;
+  termOf: (no: number, term: string) => Term | undefined;
   termHrefOf: (no: number, term: string) => string;
-  more: { label: string; href: string }[]; // 解き終わったあとに出すリンク
+  more: { label: string; href: string; tab?: string }[]; // 解き終わったあとに出すリンク（tab：同じページのタブに切りかえる）
   seeds?: number[]; // 並べかえの問題の、はじめの並びを決める数（ふつうは、細かい分野の中で何問目か）
   review?: boolean;
+  range?: boolean;
 }
-const { questions, labById, termHrefOf, more, seeds, review = false } = Astro.props;
+const { questions, labById, termOf, termHrefOf, more, seeds, review = false, range = false } = Astro.props;
+// 解説の「関連」に出す用語のカード（用語の名前は全体で重ならない）
+const termCards: Record<string, { reading: string; en: string; desc: string }> = {};
+for (const q of questions)
+  for (const name of q.terms) {
+    const t = termOf(q.unit, name);
+    if (t) termCards[name] = { reading: t.reading ?? '', en: t.en ?? '', desc: richHtml(t.desc) };
+  }
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.9l2.79 5.66 6.25.91-4.52 4.4 1.07 6.22L12 17.16l-5.59 2.93 1.07-6.22-4.52-4.4 6.25-.91z"/></svg>';
 const KANA = ['ア', 'イ', 'ウ', 'エ', 'オ', 'カ'];
 // 並べかえの問題の、はじめの並び（毎回同じ。はじめから正解の並びにはしない）
 const flat = (a: string[]) => a.map((x) => x.replace(/\s/g, '')).join('\n');
@@ -57,8 +75,8 @@ const data = questions.map((q, n) => {
 const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 ---
 
-<div class="quiz" data-quiz data-review={review ? '' : undefined}>
-  {!review && <noscript>
+<div class="quiz" data-quiz data-review={review || range ? '' : undefined} data-range={range ? '' : undefined}>
+  {!review && !range && <noscript>
     <ol class="static">
       {
         data.map((d) => (
@@ -87,13 +105,24 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     </ol>
   </noscript>}
 
+  {
+    !review && (
+      <div class="opts" role="group" aria-label="出し方" data-opts hidden>
+        <label><input type="checkbox" data-opt="wrong" />まちがえた問題だけ<span class="opt-n">（<span data-wrong-n>0</span>問）</span></label>
+        <label><input type="checkbox" data-opt="rate" />正答率を表示</label>
+        <label><input type="checkbox" data-opt="qshuf" />問題をシャッフル</label>
+      </div>
+    )
+  }
+
   <div class="app" data-app hidden>
     <div class="qhead">
       <p class="qpos"><span class="no">第<span data-n>1</span>問</span><span class="of">／全<span data-total>{data.length}</span>問</span></p>
       <div class="bar" aria-hidden="true"><span data-bar></span></div>
+      <p class="rate" data-rate hidden>正答率 <b data-rate-v>–</b><span class="rate-n" data-rate-n></span></p>
       {
         hasCode && (
-          <div class="nt" role="group" aria-label="プログラムの書き方">
+          <div class="nt" role="group" aria-label="プログラムの書き方" data-ntbox>
             <button type="button" class="nt-b" data-nt="jp" aria-pressed="true">共通テスト用</button>
             <button type="button" class="nt-b" data-nt="py" aria-pressed="false">Python</button>
           </div>
@@ -111,7 +140,6 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
         <ol class="olines" data-olines aria-label="並べかえるプログラムの行"></ol>
       </div>
     </fieldset>
-    <p class="err" data-err hidden>選択肢を1つ選んでから、答え合わせをしてください。</p>
 
     <div class="result" data-result hidden tabindex="-1">
       <p class="verdict" data-verdict></p>
@@ -121,7 +149,7 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     </div>
 
     <div class="actions">
-      <button type="button" class="btn" data-check>答え合わせ</button>
+      <button type="button" class="btn" data-check>答え</button>
       <button type="button" class="btn" data-next hidden>次の問題へ</button>
     </div>
   </div>
@@ -137,14 +165,26 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       more.length > 0 && (
         <p class="more">
           {more.map((x) => (
-            <a href={x.href}>{x.label}</a>
+            <a href={x.href} data-tab={x.tab}>{x.label}</a>
           ))}
         </p>
       )
     }
   </div>
 
-  <script is:inline type="application/json" data-data set:html={JSON.stringify({ kana: KANA, items: data }).replace(/</g, '\\u003c')} />
+  <dialog class="tcard" data-tcard aria-labelledby="quiz-tc-word">
+    <div class="tc-box">
+      <div class="tc-head">
+        <p class="tc-word" id="quiz-tc-word" data-tc-word></p>
+        <button type="button" class="fav" data-tc-fav aria-pressed="false" aria-label="お気に入り" set:html={STAR} />
+        <button type="button" class="tc-x" data-tc-close aria-label="閉じる">×</button>
+      </div>
+      <p class="tc-meta" data-tc-meta></p>
+      <p class="tc-desc" data-tc-desc></p>
+    </div>
+  </dialog>
+
+  <script is:inline type="application/json" data-data set:html={JSON.stringify({ kana: KANA, items: data, terms: termCards }).replace(/</g, '\\u003c')} />
 </div>
 
 <script>
@@ -168,7 +208,14 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   };
   const root = document.querySelector<HTMLElement>('[data-quiz]');
   if (root) {
-    const { kana, items } = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}') as { kana: string[]; items: Item[] };
+    const { kana, items, terms } = JSON.parse(root.querySelector('[data-data]')!.textContent || '{}') as {
+      kana: string[];
+      items: Item[];
+      terms: Record<string, { reading: string; en: string; desc: string }>;
+    };
+    // 正解・不正解の印
+    const MARK_OK = '<svg class="vmark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/></svg>';
+    const MARK_NG = '<svg class="vmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>';
     const $ = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
     const app = $('[data-app]');
     const end = $('[data-end]');
@@ -177,7 +224,6 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     const figBox = $('[data-fig]');
     const orderBox = $('[data-order]');
     const olines = $('[data-olines]');
-    const err = $('[data-err]');
     const result = $('[data-result]');
     const checkBtn = $<HTMLButtonElement>('[data-check]');
     const nextBtn = $<HTMLButtonElement>('[data-next]');
@@ -188,7 +234,81 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
     let answers: (boolean | null)[] = [];
     let nt: Nt = loadNt();
     let cur: number[] = []; // 並べかえの問題の、いまの並び（lines の番号）
+    let perm: number[] = []; // 選ぶ問題の、選択肢を出す順（choices の番号）
     let checked = false;
+
+    // ---- 出し方の設定と、問題ごとの最後の正誤（この端末のブラウザにだけ残す） ----
+    type Opts = { wrong: boolean; qshuf: boolean; rate: boolean };
+    const OPTS_KEY = 'sawatte.quiz.opts.v1';
+    const HIST_KEY = 'sawatte.quiz.hist.v1';
+    const readJson = (k: string) => {
+      try {
+        const v = JSON.parse(localStorage.getItem(k) || 'null');
+        return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+      } catch {
+        return {};
+      }
+    };
+    const writeJson = (k: string, v: unknown) => {
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+      } catch {}
+    };
+    const reviewMode = root.hasAttribute('data-review');
+    const optsBox = root.querySelector<HTMLElement>('[data-opts]'); // 学習記録の「間違えた問題の出題」では出さない
+    const opts: Opts = { wrong: false, qshuf: false, rate: false, ...(optsBox ? readJson(OPTS_KEY) : {}) };
+    delete (opts as Record<string, unknown>).cshuf; // 前の版の「選択肢をシャッフル」（今は毎回シャッフルする）
+    const hist: Record<string, number> = readJson(HIST_KEY); // 問題の ID → 1（正解）／0（不正解）
+    let pool = items.map((_, i) => i); // 「最初から解く」で出す問題（range では受け取った範囲）
+    let runWrong = false; // いま「まちがえた問題だけ」を出しているか
+    const wrongIn = (list: number[]) => list.filter((i) => hist[items[i].id] === 0);
+    function shuffled<T>(a: T[]) {
+      const o = [...a];
+      for (let i = o.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [o[i], o[j]] = [o[j], o[i]];
+      }
+      return o;
+    }
+    // 設定に合わせて、出す問題とその順番を決める
+    function build(list: number[]) {
+      runWrong = false;
+      if (!optsBox) return list;
+      let l = list;
+      const w = wrongIn(list);
+      if (opts.wrong && w.length) {
+        l = w;
+        runWrong = true;
+      }
+      return opts.qshuf ? shuffled(l) : l;
+    }
+    function syncOpts() {
+      if (!optsBox) return;
+      const n = wrongIn(pool).length;
+      $('[data-wrong-n]').textContent = String(n);
+      optsBox.querySelectorAll<HTMLInputElement>('[data-opt]').forEach((b) => {
+        const k = b.dataset.opt as keyof Opts;
+        b.checked = k === 'wrong' ? runWrong : opts[k];
+        if (k === 'wrong') b.disabled = n === 0 && !runWrong;
+      });
+      $('[data-rate]').hidden = !opts.rate;
+    }
+    function drawRate() {
+      if (!optsBox) return;
+      const done = order.filter((i) => answers[i] !== null);
+      const right = done.filter((i) => answers[i]).length;
+      $('[data-rate-v]').textContent = done.length ? `${Math.round((right / done.length) * 100)}%` : '–';
+      $('[data-rate-n]').textContent = done.length ? `${right}/${done.length}` : '';
+    }
+    optsBox?.addEventListener('change', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLInputElement>('[data-opt]');
+      if (!b) return;
+      const k = b.dataset.opt as keyof Opts;
+      opts[k] = b.checked;
+      writeJson(OPTS_KEY, opts);
+      if (k === 'rate') syncOpts();
+      else start(build(pool)); // 出す問題・順番が変わるので、最初から
+    });
 
     const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
     const cv = (l: string) => convertLine(l, 'jp', nt);
@@ -202,6 +322,8 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       answers = items.map(() => null);
       end.hidden = true;
       app.hidden = false;
+      syncOpts();
+      drawRate();
       show();
     }
 
@@ -210,14 +332,15 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       codeBox.classList.toggle('py', nt === 'py');
       codeBox.innerHTML = (it.code ?? []).map((l, i) => `<li><span class="cno">${no(i)}</span>${codeHtml(l)}</li>`).join('');
     }
+    // 選択肢は perm の順に出す（ア・イ…は出した順。value は choices の番号）
     function drawChoices(it: Item, keep?: number | null) {
-      choicesBox.innerHTML = it.choices
-        .map(
-          (c, i) =>
-            `<label class="choice"><input type="radio" name="choice" value="${i}"${keep === i ? ' checked' : ''}${checked ? ' disabled' : ''}><span class="kana">${kana[i]}</span><span class="ctext">${it.codeChoices ? codeHtml(c) : esc(c)}</span></label>`,
-        )
+      choicesBox.innerHTML = perm
+        .map((i, p) => {
+          const c = it.choices[i];
+          return `<label class="choice"><input type="radio" name="choice" value="${i}"${keep === i ? ' checked' : ''}${checked ? ' disabled' : ''}><span class="kana">${kana[p]}</span><span class="ctext">${it.codeChoices ? codeHtml(c) : esc(c)}</span></label>`;
+        })
         .join('');
-      choicesBox.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => (err.hidden = true)));
+      choicesBox.querySelectorAll('input').forEach((r) => r.addEventListener('change', () => (checkBtn.disabled = false)));
     }
     function drawOrder(it: Item) {
       const lines = it.lines!;
@@ -243,6 +366,9 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       figBox.innerHTML = it.fig ?? '';
       figBox.hidden = !it.fig;
       drawCode(it);
+      // 書き方の切りかえは、プログラムが出る問題のときだけ出す
+      const ntBox = root!.querySelector<HTMLElement>('[data-ntbox]');
+      if (ntBox) ntBox.hidden = !(it.code || it.lines || it.codeChoices);
       const isOrder = it.type === 'order';
       choicesBox.hidden = isOrder;
       orderBox.hidden = !isOrder;
@@ -250,11 +376,14 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
         cur = [...it.start];
         drawOrder(it);
         choicesBox.innerHTML = '';
-      } else drawChoices(it);
-      err.hidden = true;
+      } else {
+        perm = shuffled(it.choices.map((_, i) => i)); // 選択肢は毎回シャッフルする
+        drawChoices(it);
+      }
       result.hidden = true;
       $('[data-ran]').hidden = true;
       checkBtn.hidden = false;
+      checkBtn.disabled = !isOrder; // 選ぶ問題は、選んでから押せる
       nextBtn.hidden = true;
     }
 
@@ -365,13 +494,10 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
         ok = r.ok && flat(r.out) === flat(it.want);
         drawOrder(it);
         verdict.className = ok ? 'verdict ok' : 'verdict ng';
-        verdict.textContent = ok ? '正解です' : '不正解です';
+        verdict.innerHTML = `${ok ? MARK_OK : MARK_NG}<span>${ok ? '正解です' : '不正解です'}</span>`;
       } else {
         const picked = choicesBox.querySelector<HTMLInputElement>('input:checked');
-        if (!picked) {
-          err.hidden = false;
-          return;
-        }
+        if (!picked) return;
         checked = true;
         const val = Number(picked.value);
         ok = val === it.answer;
@@ -383,15 +509,19 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
           if (v === val && !ok) label.classList.add('is-wrong');
         });
         verdict.className = ok ? 'verdict ok' : 'verdict ng';
-        verdict.innerHTML = ok ? '正解です' : `不正解です。正解は ${kana[it.answer]}「${esc(it.codeChoices ? cv(it.choices[it.answer]) : it.choices[it.answer])}」です`;
+        verdict.innerHTML = `${ok ? MARK_OK : MARK_NG}<span>${ok ? '正解です' : `不正解です。正解は ${kana[perm.indexOf(it.answer)]}「${esc(it.codeChoices ? cv(it.choices[it.answer]) : it.choices[it.answer])}」です`}</span>`;
       }
       answers[idx] = ok;
+      hist[it.id] = ok ? 1 : 0;
+      writeJson(HIST_KEY, hist);
+      syncOpts();
+      drawRate();
       // 選んだ答え：選ぶ問題は選択肢の文、並べかえの問題は並べた順（正しい順の何行目か。例：2,1,3）
       const answer = it.type === 'order' ? cur.map((k) => k + 1).join(',') : it.choices[Number(choicesBox.querySelector<HTMLInputElement>('input:checked')!.value)];
       emitLearn({ type: 'quiz-answer', id: it.id, ok, answer });
       $('[data-explain]').textContent = it.explain;
       const rel = [
-        ...it.terms.map((t) => `<a href="${t.href}">用語「${esc(t.term)}」</a>`),
+        ...it.terms.map((t) => `<a href="${t.href}"${terms[t.term] ? ` data-term="${esc(t.term)}"` : ''}>用語「${esc(t.term)}」</a>`),
         ...(it.lab ? [`<a href="${it.lab.href}">しくみを学ぶ「${esc(it.lab.title)}」</a>`] : []),
       ];
       $('[data-rel]').innerHTML = rel.length ? `関連：${rel.join('　')}` : '';
@@ -399,7 +529,64 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       checkBtn.hidden = true;
       nextBtn.hidden = false;
       nextBtn.textContent = step + 1 < order.length ? '次の問題へ' : '結果を見る';
-      nextBtn.focus();
+      // 解説が長いと「次の問題へ」が画面の外に出るので、フォーカスを移すときに画面を動かさない
+      nextBtn.focus({ preventScroll: true });
+    });
+    // ---- 用語のカード（関連の用語を押すと出す。ページは移らない） ----
+    const tcard = $<HTMLDialogElement>('[data-tcard]');
+    const tcFav = $<HTMLButtonElement>('[data-tc-fav]');
+    const FAV_KEY = 'sawatte.fav.v1'; // 用語のお気に入り（TermGlossary と同じ）
+    const readFavs = (): string[] => {
+      try {
+        const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+        return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+      } catch {
+        return [];
+      }
+    };
+    let tcTerm = '';
+    function openTerm(name: string) {
+      const t = terms[name];
+      if (!t) return;
+      tcTerm = name;
+      $('[data-tc-word]').textContent = name;
+      const meta = $('[data-tc-meta]');
+      meta.innerHTML = [t.reading, t.en && `<span lang="en">${esc(t.en)}</span>`].filter(Boolean).map((x) => (x.startsWith('<') ? x : esc(x))).join('　');
+      meta.hidden = !meta.innerHTML;
+      $('[data-tc-desc]').innerHTML = t.desc;
+      tcFav.setAttribute('aria-pressed', String(readFavs().includes(name)));
+      tcard.showModal();
+    }
+    $('[data-rel]').addEventListener('click', (e) => {
+      const a = (e.target as Element).closest<HTMLAnchorElement>('a[data-term]');
+      // Ctrl・⌘ を押しながら・中ボタンのときは、ふつうのリンクとして開く
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      openTerm(a.dataset.term!);
+    });
+    $('[data-tc-close]').addEventListener('click', () => tcard.close());
+    tcard.addEventListener('click', (e) => {
+      if (e.target === tcard) tcard.close(); // カードの外（うしろの暗いところ）を押したら閉じる
+    });
+    tcFav.addEventListener('click', () => {
+      const favs = new Set(readFavs());
+      const on = !favs.has(tcTerm);
+      if (on) favs.add(tcTerm);
+      else favs.delete(tcTerm);
+      try {
+        localStorage.setItem(FAV_KEY, JSON.stringify([...favs]));
+      } catch {}
+      tcFav.setAttribute('aria-pressed', String(on));
+      // 同じページの用語の一覧にも知らせる
+      document.dispatchEvent(new CustomEvent('sawatte:fav', { detail: { term: tcTerm, on } }));
+    });
+
+    // 選択肢を選んだまま Enter で「答え」
+    choicesBox.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || checkBtn.hidden || checkBtn.disabled) return;
+      if (!(e.target as HTMLElement).matches('input[type="radio"]')) return;
+      e.preventDefault();
+      checkBtn.click();
     });
 
     nextBtn.addEventListener('click', () => {
@@ -417,48 +604,58 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
       $('[data-review]').innerHTML = done
         .map((i) => {
           const ok = answers[i] === true;
-          return `<li><span class="badge ${ok ? 'ok' : 'ng'}">${ok ? '正解' : '不正解'}</span><span>${esc(items[i].q)}</span></li>`;
+          return `<li><span class="badge ${ok ? 'ok' : 'ng'}">${ok ? '○ 正解' : '× 不正解'}</span><span>${esc(items[i].q)}</span></li>`;
         })
         .join('');
       const wrong = done.filter((i) => answers[i] !== true);
       retryWrong.hidden = wrong.length === 0;
-      retryWrong.onclick = () => start(wrong);
+      retryWrong.onclick = () => start(optsBox && opts.qshuf ? shuffled(wrong) : wrong);
       app.hidden = true;
       end.hidden = false;
       end.focus();
       emitLearn({ type: 'quiz-end' });
     }
 
-    const reviewMode = root.hasAttribute('data-review');
-    let all = items.map((_, i) => i); // 「最初から解く」で解く問題
-    $('[data-retry]').addEventListener('click', () => start(all));
-    if (!reviewMode) start(order);
+    $('[data-retry]').addEventListener('click', () => start(build(pool)));
+    if (optsBox) optsBox.hidden = false;
+    if (!reviewMode) start(build(pool));
     else
-      // 間違えた問題の出題：出す問題を受け取ってから始める
+      // 間違えた問題の出題・任意の範囲：出す問題を受け取ってから始める
       root.addEventListener('sawatte:quiz-start', (e) => {
         const ids = (e as CustomEvent<{ ids: string[] }>).detail.ids;
-        all = ids.map((id) => items.findIndex((x) => x.id === id)).filter((i) => i >= 0);
-        if (all.length) start(all);
+        pool = ids.map((id) => items.findIndex((x) => x.id === id)).filter((i) => i >= 0);
+        if (pool.length) start(build(pool));
       });
   }
 </script>
 
 <style>
   .quiz { max-width: 760px; }
-  .actions[hidden], .app[hidden], .end[hidden], .result[hidden], .err[hidden], [data-next][hidden], [data-check][hidden], [data-retry-wrong][hidden] { display: none; }
+  .actions[hidden], .app[hidden], .end[hidden], .result[hidden], .opts[hidden], .rate[hidden], .qhead .nt[hidden], [data-next][hidden], [data-check][hidden], [data-retry-wrong][hidden] { display: none; }
+
+  /* 出し方の設定 */
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 18px; font-size: 14px; color: var(--ink-2); }
+  .opts label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+  .opts label:has(input:disabled) { color: var(--faint); cursor: default; }
+  .opts input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .opt-n { font-variant-numeric: tabular-nums; }
 
   .qhead { display: flex; align-items: center; gap: 20px; margin-bottom: 20px; }
+  .rate { margin: 0; flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .rate b { margin-left: 4px; font-size: 16px; color: var(--ink); }
+  .rate-n { margin-left: 6px; }
   .qpos { margin: 0; font-weight: 700; white-space: nowrap; }
   .of { margin-left: 6px; font-weight: 400; color: var(--muted); font-size: 14px; }
   .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
   .bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.25s; }
 
   .q { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .qtext { padding: 0; font-size: 20px; font-weight: 700; line-height: 1.6; font-feature-settings: 'palt' 1; }
+  .qtext { padding: 0; font-size: 20px; font-weight: 700; line-height: 1.6; font-feature-settings: 'palt' 1; overflow-wrap: anywhere; }
+  .choices :global(.ctext) { overflow-wrap: anywhere; }
   .choices { display: grid; gap: 10px; margin-top: 20px; }
   .choices :global(.choice) {
     display: grid;
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
     min-height: 52px;
@@ -478,8 +675,22 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   .choices :global(.choice.is-answer .kana) { color: var(--ok); }
   .choices :global(.choice.is-wrong:has(input)) { border-color: var(--ng); background: var(--ng-tint); }
   .choices :global(.choice.is-wrong .kana) { color: var(--ng); }
+  /* 答えたあとの ○（正解の選択肢）・×（選んだまちがいの選択肢） */
+  .choices :global(.choice)::after { content: ''; width: 24px; height: 24px; }
+  .choices :global(.choice.is-answer)::after,
+  .choices :global(.choice.is-wrong)::after {
+    -webkit-mask: var(--m) center / contain no-repeat;
+    mask: var(--m) center / contain no-repeat;
+  }
+  .choices :global(.choice.is-answer)::after {
+    --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3C/svg%3E");
+    background: var(--ok);
+  }
+  .choices :global(.choice.is-wrong)::after {
+    --m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M5.5 5.5l13 13M18.5 5.5l-13 13'/%3E%3C/svg%3E");
+    background: var(--ng);
+  }
 
-  .err { margin: 12px 0 0; color: var(--ng); font-size: 14px; font-weight: 700; }
 
   /* 問題にそえる図・表（src/lib/quizfig.ts） */
   .qfig { margin: 16px 0 0; }
@@ -540,7 +751,8 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
   .result { margin-top: 20px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-alt); }
   .result:focus { outline: none; }
-  .verdict { margin: 0 0 6px; font-weight: 700; }
+  .verdict { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 700; font-size: 17px; }
+  .verdict :global(.vmark) { flex: none; width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
   .verdict.ok { color: var(--ok); }
   .verdict.ng { color: var(--ng); }
   .explain { margin: 0; }
@@ -549,11 +761,37 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
 
   .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 
+  /* 用語のカード */
+  .tcard {
+    width: min(520px, calc(100% - 32px));
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r);
+    background: var(--bg);
+    color: var(--ink);
+    --star: #f6b40e;
+    --star-line: #b37700;
+  }
+  .tcard::backdrop { background: rgb(15 23 42 / 0.45); }
+  .tc-box { padding: 16px 18px 20px; }
+  .tc-head { display: flex; align-items: flex-start; gap: 2px; }
+  .tc-word { flex: 1; min-width: 0; margin: 4px 0 0; font-size: 21px; font-weight: 700; line-height: 1.4; }
+  .tc-meta { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+  .tc-meta[hidden] { display: none; }
+  .tc-desc { margin: 12px 0 0; line-height: 1.8; }
+  .tc-x { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--ink-2); font-size: 26px; line-height: 1; cursor: pointer; border-radius: var(--r); }
+  .tc-x:hover { background: var(--accent-tint); color: var(--accent); }
+  .fav { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; }
+  .fav :global(svg) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .fav[aria-pressed='true'] :global(svg) { fill: var(--star); stroke: var(--star-line); }
+  .fav:hover { background: var(--bg-alt); color: var(--star-line); }
+
   .end:focus { outline: none; }
   .score { margin: 0; font-size: 18px; font-weight: 700; }
   .score :global(.big) { font-size: 44px; font-variant-numeric: tabular-nums; margin-right: 2px; }
   .review { margin: 18px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-  .review :global(li) { display: grid; grid-template-columns: 4.5em 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .review :global(li > span:last-child) { min-width: 0; overflow-wrap: anywhere; }
+  .review :global(li) { display: grid; grid-template-columns: 5.5em 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
   .review :global(.badge) { align-self: start; text-align: center; font-size: 12px; font-weight: 700; border-radius: 4px; padding: 2px 0; }
   .review :global(.badge.ok) { background: var(--ok-tint); color: var(--ok); }
   .review :global(.badge.ng) { background: var(--ng-tint); color: var(--ng); }
@@ -566,6 +804,8 @@ const hasCode = data.some((d) => d.code || d.lines || d.codeChoices);
   @media (max-width: 600px) {
     .qtext { font-size: 18px; }
     .qfig :global(.fig-table th), .qfig :global(.fig-table td) { padding: 6px 10px; }
-    .qhead { gap: 12px; }
+    .qhead { flex-wrap: wrap; gap: 8px 12px; }
+    .qhead .bar { order: 3; flex-basis: 100%; }
+    .qhead .nt { margin-left: auto; }
   }
 </style>

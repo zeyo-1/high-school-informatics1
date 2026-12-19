@@ -1,5 +1,5 @@
 // 学習記録の画面で使う、教材の一覧（ビルドのときに教材のデータから作り、ページに JSON で埋めこむ）
-import { getCatalog, href, labHref, questHref, topicHref, examHref, patternHref } from '../lib/catalog';
+import { getCatalog, href, fieldsHref, labHref, questHref, topicHref, examHref, patternHref } from '../lib/catalog';
 import { PATTERNS } from '../lib/patterns';
 import { MISSIONS } from '../scripts/codelab';
 import type { ValidIds } from './core';
@@ -46,7 +46,7 @@ export async function recCatalog() {
     pattern: Object.fromEntries(patterns.map((p) => [p.id, p.kinds])),
   };
   // 画面の中で作るリンク（試作ページでは、ここも試作ページのファイルにおきかわる）
-  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: href('quiz/'), nazo: href('nazo/'), labs: href('labs/'), exams: href('exams/') };
+  const links = { me: href('records/'), review: href('records/review/'), teacher: href('records/teacher/'), yearend: href('records/yearend/'), quiz: fieldsHref(), nazo: href('nazo/'), labs: fieldsHref(), exams: href('exams/') };
   return { units, questions, quests, labs, exams, patterns, valid, links };
 }
 export type RecCatalog = Awaited<ReturnType<typeof recCatalog>>;
